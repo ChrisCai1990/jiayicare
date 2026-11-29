@@ -25,10 +25,11 @@ function readAnswers(input) {
 function recommendation(a) {
   if (a.goal === noNeed) return '您的选择已记录。今后有需要，可以再填写。';
   if (a.payment === questions[4].options[0]) return '可以先了解医院挂号方式和选医思路，按指引自行安排。';
-  if (a.payment === questions[4].options[2]) return '先从公益挂号和选医指导入手。工作人员会与您核对最需要帮助的一步和预算，再由您决定是否使用单项服务。';
-  return '工作人员会先核对您的目标，再评估门诊或会诊等方式。按次服务约 300–2000 元，具体以商城对应产品为准。' + (a.duration === questions[3].options[2] ? '您提到需要持续协助，我们会一起确认哪些环节值得持续安排。' : '');
+  if (a.payment === questions[4].options[2]) return '先从公益挂号和选医指导入手。健康规划师会与您核对最需要帮助的一步和预算，再由您决定是否使用单项服务。';
+  return '健康规划师会先核对您的目标，再评估门诊或会诊等方式。按次服务约 300–2000 元，具体以商城对应产品为准。' + (a.duration === questions[3].options[2] ? '您提到需要持续协助，我们会一起确认哪些环节值得持续安排。' : '');
 }
 function inboxScope(staff) {
-  return { tenantId: staff.tenantId, sender: staff.role === 'healthPlanner' ? { $in: [staff._id, null] } : staff._id };
+  if (staff.role !== 'healthPlanner' || !staff.tenantId) throw new Error('仅本机构健康规划师可查看答卷');
+  return { tenantId: staff.tenantId };
 }
 module.exports = { questions, noNeed, readAnswers, recommendation, inboxScope };

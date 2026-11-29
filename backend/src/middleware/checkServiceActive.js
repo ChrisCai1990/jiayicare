@@ -61,6 +61,16 @@ function isWhitelisted(req) {
   return WHITELIST.some(w => (w.method === 'ALL' || w.method === req.method) && url.startsWith(w.prefix));
 }
 
+async function canReachSurveyPlanner(req) {
+  const path = req.originalUrl.split('?')[0];
+  const readThread = req.method === 'GET' && ['/api/messages/thread/planner', '/api/messages/stream/planner'].includes(path);
+  const send = req.method === 'POST' && /^\/api\/messages\/?$/.test(path) && req.body?.to === 'planner';
+  if (!readThread && !send) return false;
+  if (!await require('../models/ServiceNeedsReply').hasPlannerFollowUp(req.user)) return false;
+  req.surveyPlannerChat = true;
+  return true;
+}
+
 async function checkServiceActive(req, res, next) {
   if (isWhitelisted(req)) return next();
   // 已购 IBD 专病服务可上传和管理本人的就诊/检验报告，用于 FC 曲线及专病档案；
@@ -76,13 +86,13 @@ async function checkServiceActive(req, res, next) {
     } catch (error) { return res.status(503).json({ success: false, code: 'SERVICE_ACCESS_UNAVAILABLE', message: '暂时无法核验 IBD 服务状态，请稍后重试' }); }
   }
   if (!require('../utils/healthManagementRollout').enabledForPatient(req.user?._id)) {
-    if (!isServiceExpired(req.user)) return next();
+    if (!isServiceExpired(req.user) || await canReachSurveyPlanner(req)) return next();
     return res.status(403).json({ success: false, code: 'SERVICE_EXPIRED', message: '您的服务已到期，该功能已锁定。如需继续使用请联系健康管理师续费。' });
   }
   try {
     const access = await require('../utils/serviceAccess').resolveServiceAccess(req.user);
     req.serviceAccess = access;
-    if (access.active) return next();
+    if (access.active || await canReachSurveyPlanner(req)) return next();
     return res.status(403).json({
       success: false,
       code: 'SERVICE_EXPIRED',

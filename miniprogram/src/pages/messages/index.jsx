@@ -152,7 +152,8 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
   const [serviceGroups, setServiceGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [threadRole, setThreadRole] = useState(null);
+  const [threadRole, setThreadRole] = useState(() =>
+    !embedded && Taro.getCurrentInstance().router?.params?.conversation === 'planner' ? 'planner' : null);
   const [directMember, setDirectMember] = useState(null);
   const [pageVisible, setPageVisible] = useState(true);
   const conversationUserRef = useRef(user?._id);

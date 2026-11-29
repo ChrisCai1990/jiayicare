@@ -42,6 +42,11 @@ export default function LoginPage() {
   });
 
   const afterLoginSuccess = (user) => {
+    const pages = Taro.getCurrentPages()
+    if (pages[pages.length - 2]?.route === 'pages/service-needs/index') {
+      Taro.navigateBack()
+      return
+    }
     if (user?.onboardingCompleted && (!user?.residence?.province || !user?.residence?.city)) {
       Taro.redirectTo({ url: '/pages/profile/location/index' });
     } else if (user?.onboardingCompleted) {

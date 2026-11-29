@@ -20,12 +20,10 @@ test('低预算和公益指导都有独立的结果', () => {
   assert.match(recommendation({ ...complete, payment: questions[4].options[2] }), /预算/);
 });
 
-test('分享答卷按机构和推送人限定，首页答卷仅规划师额外可见', () => {
+test('仅本机构规划师查看所有来源的答卷', () => {
   const staff = { tenantId: 'institution-a', _id: 'staff-a' };
-  assert.deepEqual(inboxScope(staff), { tenantId: 'institution-a', sender: 'staff-a' });
-  assert.deepEqual(inboxScope({ ...staff, role: 'healthPlanner' }), {
-    tenantId: 'institution-a', sender: { $in: ['staff-a', null] },
-  });
+  assert.throws(() => inboxScope(staff));
+  assert.deepEqual(inboxScope({ ...staff, role: 'healthPlanner' }), { tenantId: 'institution-a' });
 });
 test('目前还不确定必须单选，其他困难可多选', () => {
   const { options, exclusive } = questions.find(q => q.key === 'barriers');

@@ -1022,7 +1022,7 @@ function ThreadVoiceMessage({ message, userId, roleKey }) {
 }
 
 // ── 对话线程弹窗 ──
-function ThreadModal({ userId, userName, roleKey, onClose, onSent, onNavigate }) {
+export function ThreadModal({ userId, userName, roleKey, onClose, onSent, onNavigate }) {
   const androidStaff = navigator.userAgent.includes('JiayiCareStaffAndroid/')
   const staffId = (() => { try { return String(JSON.parse(localStorage.getItem('jy_staff_info'))?._id || '') } catch { return '' } })()
   const tapVoice = window.matchMedia?.('(pointer: coarse)').matches || false

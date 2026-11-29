@@ -3,6 +3,7 @@ import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
 import { Button, Input, Text, Textarea, View } from '@tarojs/components'
 import { serviceNeedsAPI } from '../../services/api'
 
+import { useAuth } from '../../context/AuthContext'
 import cover from './share-cover.png'
 import './index.less'
 
@@ -10,7 +11,7 @@ export default function ServiceNeeds() {
   const from = useRouter().params?.from || ''
   const [form, setForm] = useState(null)
   const [answers, setAnswers] = useState({})
-  const [phone, setPhone] = useState('')
+  const { token, loading } = useAuth()
   const [budget, setBudget] = useState('')
   const [annualBudget, setAnnualBudget] = useState('')
   const [note, setNote] = useState('')
@@ -30,8 +31,14 @@ export default function ServiceNeeds() {
   if (!form || result) return <View className="needs"><View className="needs-card">
     <View className="needs-heading">{result ? '感谢您，问卷已提交' : '健康服务需求问卷'}</View>
     <View className="needs-description">{result || error || '正在打开问卷…'}</View>
+    {result && answers.goal !== form?.noNeed && <Button className="needs-submit" onClick={() => Taro.navigateTo({ url: '/pages/messages/index?conversation=planner' })}>打开健康规划师对话</Button>}
     {result && <Button className="needs-share" openType="share">转发空白问卷</Button>}
     {!result && error && <Button onClick={() => setAttempt(v => v + 1)}>重新加载</Button>}
+  </View></View>
+  if (!token) return <View className="needs"><View className="needs-card">
+    <View className="needs-heading">就医与健康服务需求问卷</View>
+    <View className="needs-description">为自己或家人选择需要的帮助。登录后，健康规划师可以在小程序里回复您。</View>
+    <Button className="needs-submit" disabled={loading} onClick={() => Taro.navigateTo({ url: '/pages/auth/login/index' })}>登录并填写</Button>
   </View></View>
   const wantsHelp = answers.goal !== form.noNeed
   const visible = wantsHelp ? form.questions : form.questions.slice(0, 2)
@@ -53,12 +60,11 @@ export default function ServiceNeeds() {
     if (lock.current) return
     const missing = visible.find(q => !answers[q.key]?.length)
     if (missing) return setError('请先回答：' + missing.title)
-    if (wantsHelp && !/^1\d{10}$/.test(phone)) return setError('请填写可联系到您的手机号码')
-    if (wantsHelp && !consent) return setError('请确认同意工作人员就本次需求联系您')
+    if (wantsHelp && !consent) return setError('请确认同意健康规划师通过站内对话跟进')
     lock.current = true
     setBusy(true)
     try {
-      const r = await serviceNeedsAPI.submit({ from: from || undefined, receipt: form.receipt, answers, phone, budget, annualBudget, note, consent })
+      const r = await serviceNeedsAPI.submit({ from: from || undefined, receipt: form.receipt, answers, contactChannel: 'planner_chat', budget, annualBudget, note, consent })
       setResult(r.data.summary)
     } catch (e) { setError(e.message) }
     finally { lock.current = false; setBusy(false) }
@@ -66,7 +72,7 @@ export default function ServiceNeeds() {
   return <View className="needs">
     <View className="needs-hero"><View className="needs-brand">嘉医汇健康管家</View>
       <View className="needs-title">就医与健康服务需求问卷</View>
-      <View className="needs-intro">可为自己或家人填写。答卷由{form.contact}查看，有服务需求时会与您联系。</View>
+      <View className="needs-intro">可为自己或家人填写。答卷由{form.contact}查看，有服务需求时，规划师会在“健康管家”里回复您。</View>
       <Button className="needs-share" size="mini" openType="share">转发空白问卷 ↗</Button>
     </View>
     {visible.map(q => <View key={q.key} className="needs-card">
@@ -93,11 +99,10 @@ export default function ServiceNeeds() {
         <View className="needs-label">长期管理年度预算上限</View>
         <View className="needs-field"><Input type="number" maxlength={7} value={annualBudget} placeholder="请输入全年预算" onInput={e => setAnnualBudget(e.detail.value)}/><Text>元/年</Text></View>
       </View>
-      <View className="needs-card"><View className="needs-heading">联系与补充</View>
-        <View className="needs-label">您的联系电话</View><View className="needs-field"><Input type="number" maxlength={11} value={phone} placeholder="填写本人的手机号" onInput={e => setPhone(e.detail.value)}/></View>
+      <View className="needs-card"><View className="needs-heading">补充说明</View>
         <View className="needs-label">还有什么希望我们知道？（选填）</View>
         <Textarea className="needs-note" maxlength={200} value={note} placeholder="例如希望何时安排" onInput={e => setNote(e.detail.value)}/>
-        <View className={'needs-consent' + (consent ? ' is-selected' : '')} onClick={() => setConsent(!consent)}><Text className="needs-mark is-square">{consent ? '✓' : ''}</Text>我同意工作人员查看本次答卷并联系我。</View>
+        <View className={'needs-consent' + (consent ? ' is-selected' : '')} onClick={() => setConsent(!consent)}><Text className="needs-mark is-square">{consent ? '✓' : ''}</Text>我同意本机构健康规划师查看答卷，并通过站内对话跟进。</View>
       </View>
     </>}
     {error && <View className="needs-error">{error}</View>}

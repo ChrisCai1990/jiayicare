@@ -99,16 +99,14 @@ function ReminderItemRow({ reminder, isLast }) {
   const time = reminder.reminderTime || '';
   return (
     <View style={{ display: 'flex', alignItems: 'center', gap: `${spacing.sm}px`, padding: '14px 0', borderBottom: isLast ? 'none' : `1px solid ${colors.borderLight}` }}>
-      <View style={{ width: '44px', height: '44px', borderRadius: '13px', backgroundColor: meta.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+      <View style={{ width: '44px', height: '44px', borderRadius: '13px', backgroundColor: '#EAF1EB', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         <Icon name={meta.icon} size={20} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ fontSize: '14px', fontWeight: 600, color: colors.textPrimary, display: 'block' }} numberOfLines={1}>{reminder.title}</Text>
         <Text style={{ fontSize: '12px', color: colors.textMuted, marginTop: '2px' }} numberOfLines={1}>{t('提醒')}{time ? ` · ${time}` : ''}</Text>
       </View>
-      <View style={{ padding: '4px 10px', borderRadius: `${radius.full}px`, backgroundColor: meta.bg, flexShrink: 0 }}>
-        <Text style={{ fontSize: '11px', fontWeight: 700, color: colors.textSecondary }}>{t('提醒')}</Text>
-      </View>
+
     </View>
   );
 }
@@ -329,25 +327,20 @@ export default function HomePage() {
   }
 
   return (
-    <ScrollView scrollY style={{ minHeight: '100vh', backgroundColor: colors.background }}>
-      <View style={{padding:`${statusBarHeight+8}px ${spacing.lg}px 18px`,paddingRight:'112px',backgroundColor:colors.background}}>
+    <ScrollView scrollY style={{ minHeight: '100vh', backgroundColor: '#F5F7F3' }}>
+      <View style={{padding:`${statusBarHeight+8}px ${spacing.lg}px 18px`,paddingRight:'112px',backgroundColor:'#F5F7F3'}}>
         <Text style={{fontSize:'18px',fontWeight:700,color:colors.primary,display:'block'}}>{t('嘉医汇 · 嘉医管家')}</Text>
-        <Text style={{fontSize:'11px',color:colors.textMuted,display:'block',marginTop:'4px'}}>{t('健康有人管，生活更安心')}</Text>
       </View>
       <View style={{ padding: `0 ${spacing.lg}px` }}>
-        <View onClick={() => Taro.navigateTo({ url: '/pages/service-needs/index' })} style={{backgroundColor:'#fff',borderRadius:'14px',padding:'16px',marginBottom:'14px',color:colors.primary}}>就医与健康服务需求问卷 ›</View>
         <View style={{backgroundColor:'#fff',borderRadius:'18px',padding:'18px',marginBottom:'22px'}}>
           <View style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px'}}>
             <View style={{flex:1,minWidth:0}}><Text style={{fontSize:'12px',color:colors.textMuted,display:'block'}}>{name}，{greeting}</Text><Text style={{fontSize:'19px',fontWeight:600,color:colors.textPrimary,display:'block',marginTop:'6px'}}>{t('照顾好今天的你')}</Text></View>
-            <View onClick={openRecordSummary} style={{padding:'8px 10px',borderRadius:'12px',backgroundColor:colors.primary10,textAlign:'center',flexShrink:0}}>
-              <Text style={{fontSize:'14px',fontWeight:600,color:colors.primary,display:'block'}}>{t('记录汇总 ›')}</Text>
-            </View>
+
           </View>
           <View onClick={sectionState.dashboard === 'error' ? loadCore : openRecordSummary} style={{display:'flex',alignItems:'center',gap:'7px',margin:'14px 0'}}><Icon name="📈" size={16} color={colors.textSecondary}/><Text style={{flex:1,fontSize:'12px',color:colors.textSecondary}}>{t(sectionState.dashboard === 'error' ? '健康概览暂未更新' : '查看已记录的数值与变化')}</Text><Text style={{fontSize:'12px',color:colors.primary}}>{t(sectionState.dashboard === 'error' ? '重试 ›' : '查看趋势 ›')}</Text></View>
           <View onClick={()=>Taro.navigateTo({url:'/pages/checkin/index'})} style={{display:'flex',alignItems:'center',gap:'9px',backgroundColor:colors.primary,borderRadius:'12px',padding:'13px 15px'}}>
             <Text style={{fontSize:'22px',color:'#fff'}}>＋</Text><Text style={{flex:1,fontSize:'15px',fontWeight:600,color:'#fff'}}>{t('记录健康数据')}</Text><Text style={{color:'#fff'}}>›</Text>
           </View>
-          <Text style={{fontSize:'11px',color:colors.textMuted,display:'block',textAlign:'center',marginTop:'10px'}}>{growth.totalCheckinDays>0?(language === 'en-US' ? `Recorded on ${growth.totalCheckinDays} of the last 30 days` : `近30天已记录 ${growth.totalCheckinDays} 天`):t('每一次记录，都多一份了解')}</Text>
         </View>
 
         {/* 待办任务：像素级对齐app端TaskItem/ReminderItem图标行+紧急度徽章，
@@ -400,6 +393,7 @@ export default function HomePage() {
         {submittedFeedback.length>0&&<View onClick={()=>Taro.navigateTo({url:'/pages/tasks/index?feedback=1'})} style={{backgroundColor:'#fff',borderRadius:'14px',padding:'14px 16px',marginBottom:'20px',display:'flex',justifyContent:'space-between'}}><Text style={{fontSize:'13px',color:colors.textSecondary}}>{language === 'en-US' ? `Feedback sent · ${submittedFeedback.length} awaiting your care team` : `已提交反馈 · ${submittedFeedback.length} 项待团队处理`}</Text><Text style={{fontSize:'13px',color:colors.primary}}>{t('查看 ›')}</Text></View>}
         <View style={{marginBottom:'24px'}}>
           <Text style={{fontSize:'17px',fontWeight:700,color:colors.textPrimary,display:'block',marginBottom:'12px'}}>{t('我的权益')}</Text>
+          {token && <View onClick={() => Taro.navigateTo({ url: '/pages/service-needs/index' })} style={{padding:'9px 0 14px',color:colors.primary,fontSize:'14px'}}>{language === 'en-US' ? 'Health service questionnaire' : '填写健康服务需求问卷'} ›</View>}
           {join365Plan && <View onClick={() => Taro.navigateTo({ url: `/pages/services/mall/index?productId=${encodeURIComponent(join365Plan.id)}` })} style={{backgroundColor:'#EFF8F1',borderRadius:'18px',padding:'18px',marginBottom:'12px',border:`1px solid ${colors.primary}`}}>
             <Text style={{fontSize:'16px',fontWeight:700,color:colors.textPrimary,display:'block'}}>{t('加入365会员计划')}</Text>
             <Text style={{fontSize:'12px',color:colors.textSecondary,display:'block',marginTop:'5px'}}>{t('当前没有有效年度服务，可查看计划内容并选择加入')}</Text>

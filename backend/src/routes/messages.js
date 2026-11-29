@@ -230,11 +230,19 @@ router.post('/', auth, async (req, res) => {
       const User = require('../models/User');
       const freshUser = await User.findById(req.user._id).select(roleConfig.assignedField);
       const assigned = freshUser?.[roleConfig.assignedField];
-      if (!assigned) {
+      if (!assigned && to === 'planner' && !req.surveyPlannerChat) {
+        req.surveyPlannerChat = !!await require('../models/ServiceNeedsReply').hasPlannerFollowUp(req.user);
+      }
+      if (!assigned && !req.surveyPlannerChat) {
         return res.status(400).json({ success: false, message: `暂未分配${roleConfig.label}，请联系健管专员` });
       }
     }
 
+    if (to === 'planner' && !req.surveyPlannerChat) {
+      req.surveyPlannerChat = !!await require('../models/ServiceNeedsReply').exists({
+        customer: req.user._id, tenantId: req.user.tenantId, followUpRequested: true, handled: false,
+      });
+    }
     const senderName = req.user.name || req.user.phone;
     const conversationId = `${req.user._id}_${to}`;
     const orderAction = to === 'planner'
@@ -302,7 +310,7 @@ router.post('/', auth, async (req, res) => {
 
     // Human-only applies to every role, including nutritionist; no client supplied
     // AI analysis may create an unreviewed assistant message.
-    if (suppressAI || !roleConfig.aiEnabled) return;
+    if (suppressAI || req.surveyPlannerChat || !roleConfig.aiEnabled) return;
     try { await require('../utils/aiDataConsent').assertPermission(String(req.user._id), 'assistant', 'qwen'); }
     catch { return; }
     if (to === 'nutritionist') {
@@ -312,7 +320,7 @@ router.post('/', auth, async (req, res) => {
       return;
     }
     // 就医专员频道只做真人沟通，不生成可能被误认为就医建议的 AI 兜底回复。
-    if (suppressAI || !roleConfig.aiEnabled) return;
+    if (suppressAI || req.surveyPlannerChat || !roleConfig.aiEnabled) return;
 
     // AI立即先回一句安抚（不阻塞响应），医护看到后仍可正常人工回复追加
     require('../utils/aiMessageFallback').replyWithAI({
