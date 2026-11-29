@@ -2761,6 +2761,7 @@ export default function PatientDetailPage() {
   const [ocrPreviewZoom, setOcrPreviewZoom] = useState(100)
   const [ocrPreviewRotations, setOcrPreviewRotations] = useState({})
   const [ocrFocusItemIndex, setOcrFocusItemIndex] = useState(null)
+  const [ocrPendingImagingOnly, setOcrPendingImagingOnly] = useState(false)
   const [ocrSaving, setOcrSaving] = useState(false)
   const [ocrDraftSavedAt, setOcrDraftSavedAt] = useState(null)
   const [ocrClassifySearch, setOcrClassifySearch] = useState({}) // {[rowIndex]: searchText}
@@ -4417,15 +4418,15 @@ export default function PatientDetailPage() {
     if (!ocrReviewReport || ocrFocusItemIndex == null) return
     const focusKey = `${ocrReviewReport._id}:${ocrReviewPage}:${ocrFocusItemIndex}`
     if (ocrFocusHandledRef.current === focusKey) return
-    ocrFocusHandledRef.current = focusKey
     const frame = requestAnimationFrame(() => {
       const body = ocrModalBodyRef.current
       const target = ocrItemRefs.current[ocrFocusItemIndex]
       if (!body || !target) return
+      ocrFocusHandledRef.current = focusKey
       const bodyRect = body.getBoundingClientRect()
       const targetRect = target.getBoundingClientRect()
       // 只滚动弹窗右侧一次；不能用 ref 中的 scrollIntoView，否则每次输入重渲染都会把用户拉回原处。
-      body.scrollTop += targetRect.top - bodyRect.top - (body.clientHeight - targetRect.height) / 2
+      body.scrollTop += targetRect.top - bodyRect.top - Math.max(8, (body.clientHeight - targetRect.height) / 2)
     })
     const timer = setTimeout(() => setOcrFocusItemIndex(null), 2600)
     return () => { cancelAnimationFrame(frame); clearTimeout(timer) }
@@ -4433,12 +4434,13 @@ export default function PatientDetailPage() {
 
   const handleOpenOCRReview = async (r, focusItems = [], options = {}) => {
     ocrFocusHandledRef.current = null
+    setOcrPendingImagingOnly(false)
     setOcrSaving(true)
     // 每次打开先读取服务器最新版，再开放审核窗口；不能先展示旧副本，否则请求返回时
     // 会覆盖用户已经开始输入的内容。
     let latestReport = r
     try {
-      const latestRes = await staffAPI.getReport(r._id)
+      const latestRes = await staffAPI.getReport(r._id, true)
       if (latestRes.data) latestReport = latestRes.data
     } catch (error) {
       setOcrSaving(false)
@@ -13664,6 +13666,11 @@ export default function PatientDetailPage() {
             ...(ocrReviewReport.pageParseStatus?.pageNum ? { [ocrReviewReport.pageParseStatus.pageNum]: ocrReviewReport.pageParseStatus } : {}) },
           ocrReviewReport.parseJob?.failedPages)
         const attentionPages = pageCoverage.filter(row => row.needsAttention)
+        const reviewRows = ocrReviewReport.reviewTextCoverage?.missingRows ?? ocrReviewReport.parseJob?.textCoverage?.missingRows ?? []
+        const sourceIssues = [...reviewRows.map(row => ({ ...row, reason: '原文结果待核对' })),
+          ...attentionPages.flatMap(({ page }) => (currentPageEvidence(ocrReviewReport.imagePageEvidence?.[page],
+            ocrEditItems.filter(it => Number(it.sourcePage) === page))?.uncoveredSections || [])
+            .map(name => ({ page, name, reason: '原文栏目待核对' })))]
         // 专项筛查归类：选项分组 + 手动归类
         // screeningCatalog 来自后端 /screening-catalog，数据源为 admin 配置的「专项筛查项目」（LabTestPackage）
         // 格式：[{ label: 'L1分类名', opts: [{value: 'L1|packageName|itemName', label: '...', groupLabel: 'L1分类名'}] }]
@@ -13692,6 +13699,12 @@ export default function PatientDetailPage() {
           return String(it.name || '').trim() && isClassified(it) && keys.length > 1
             && !(it.classificationSource === 'manual' && (it.classificationReviewedBy || Object.hasOwn(it, 'manualClassificationKeys')))
         })
+        const pendingReviewItems = substantiveItems.filter(({ it }) => it.manualReviewStatus !== 'reviewed')
+          .sort((a, b) => (Number(a.it.sourcePage) || 1) - (Number(b.it.sourcePage) || 1) || a.i - b.i)
+        const needsImagingReview = it => /CT|\bMR(?:I|A)?|磁共振|断层扫描/i.test(it.name || '')
+          || /MR(?:平扫|增强|检查)/i.test(it.name || '')
+        const pendingImaging = pendingReviewItems.filter(({ it }) => needsImagingReview(it))
+        const [firstUnclassified] = unclassifiedItems
         const matchedN = substantiveItems.filter(({ it }) => String(it.name || '').trim() && isClassified(it)).length
         const unclassifiedByPage = unclassifiedItems.reduce((counts, { it }) => {
           const page = Number(it.sourcePage) || 1
@@ -13765,7 +13778,34 @@ export default function PatientDetailPage() {
                 </div>
                 <button className="modal-close" onClick={() => setOcrReviewReport(null)}>✕</button>
               </div>
-              {(attentionPages.length > 0 || unclassifiedN > 0 || ambiguousItems.length > 0) && <div className="ocr-review-notices">
+              {(attentionPages.length > 0 || unclassifiedN > 0 || ambiguousItems.length > 0 || pendingReviewItems.length > 0) && <div className="ocr-review-notices">
+              {sourceIssues.length > 0 && <div className="ocr-review-notice ocr-review-notice-coverage">
+                <strong>具体待核对原文（{sourceIssues.length} 条）</strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 92, overflowY: 'auto', padding: '4px 0' }}>
+                  {sourceIssues.map(({ page, name, value, reason }, k) => {
+                    const matches = substantiveItems.filter(({ it }) => Number(it.sourcePage) === page && [it.name, it.sourceSection].includes(name))
+                    return <button key={k} type="button" style={{ flexShrink: 0 }} onClick={() => {
+                      if (matches.length === 1) jumpToUnclassified(matches[0])
+                      else setOcrReviewPage(page)
+                    }}>第 {page} 页 · {name} {value} · {reason} · {matches.length === 1 ? '定位项目' : '查看原页'}</button>
+                  })}
+                </div>
+              </div>}
+              {pendingReviewItems.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
+                <summary>人工待核对 {pendingReviewItems.length} 项 · 按原页定位</summary>
+                <label><input type="checkbox" checked={ocrPendingImagingOnly} onChange={e => setOcrPendingImagingOnly(e.target.checked)} /> 仅看 CT / 磁共振（{pendingImaging.length} 项）</label>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 104, overflowY: 'auto' }}>
+                  {(ocrPendingImagingOnly ? pendingImaging : pendingReviewItems).map(entry => {
+                    const { it, i } = entry
+                    const imaging = needsImagingReview(it)
+                    const reason = !isClassified(it) ? '未归类' : imaging ? '核对完整所见、结论和归类' : '核对原文和归类'
+                    return <button key={it.itemId || i} type="button" onClick={() => jumpToUnclassified(entry)}>
+                      第 {Number(it.sourcePage) || 1} 页 · {it.name || '未命名项目'} · {reason}
+                    </button>
+                  })}
+                </div>
+              </details>}
+              {unclassifiedN > 0 && <button type="button" onClick={() => jumpToUnclassified(firstUnclassified)}>定位首个未归类项</button>}
               {attentionPages.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
                 <summary>原件覆盖待核对：{attentionPages.length}/{expectedPages.length} 页 <span>展开查看页码</span></summary>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6, maxHeight: 96, overflowY: 'auto' }}>

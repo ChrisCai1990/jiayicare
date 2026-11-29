@@ -27,6 +27,10 @@ function compatibleNode(item, node) {
     if (nameOrgans.length && bodyOrgans.length && !nameOrgans.every(part => bodyOrgans.includes(part))) return false;
     const sourceOrgans = nameOrgans.length ? nameOrgans : bodyOrgans;
     const targetOrgans = organs(node.label);
+    // The catalog groups these urinary ultrasound exams under a single screening
+    // leaf. The report item keeps the narrower name printed in the original.
+    if (sourceMode === 'ultrasound' && node.label === '双肾输尿管膀胱超声'
+        && /^(?:双肾|输尿管[、,，]?膀胱)(?:彩超|超声)(?:检查)?$/.test(item.name)) return true;
     if (sourceOrgans.length && targetOrgans.length
         && (!sourceOrgans.every(part => targetOrgans.includes(part)) || !targetOrgans.every(part => sourceOrgans.includes(part)))) return false;
   }

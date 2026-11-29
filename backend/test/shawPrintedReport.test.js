@@ -47,6 +47,21 @@ test('retains a blank ECG findings column and the separate breath test result', 
   assert.equal(result.items[1].findings, '测定值：8.8\n正常值：<+4.0');
 });
 
+test('splits a four-organ ultrasound in print order with separately numbered conclusions', async () => {
+  const report = await parse('三B、体检检查报告内容', [
+    '【肝,胆,胰,脾彩超检查】', '检查所见      诊断结论',
+    '肝脏外形描述      1.肝内描述      2.胆囊描述',
+    '胆囊外形描述', '脾形态描述', '胰腺外形描述',
+    '备注：', '【男泌尿系统(输尿管,膀胱,前列腺)彩超检查】', '检查所见      诊断结论',
+    '双侧输尿管描述      前列腺结论', '膀胱充盈描述', '前列腺大小描述',
+    '备注：', '【甲状腺彩超检查+双侧颈部淋巴结彩超检查】', '检查所见      诊断结论',
+    '甲状腺形态描述      甲状腺结论', '双侧颈部描述',
+  ].join('\n'));
+  assert.deepEqual(report.items.map(x => x.name), ['肝脏超声','胆囊超声','脾脏超声','胰腺超声',
+    '输尿管膀胱超声','前列腺超声','甲状腺超声','颈部淋巴结超声']);
+  assert.deepEqual(report.items.slice(0, 2).map(x => x.diagnosis), ['1.肝内描述', '2.胆囊描述']);
+});
+
 test('keeps dual-column values, wrapped ranges, flags and printed order', async () => {
   const boxes = [
     ['名称',48,20],['结果',162,20],['参考范围',216,20],

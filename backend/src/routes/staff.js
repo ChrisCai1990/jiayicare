@@ -5770,7 +5770,12 @@ router.get('/medical-reports/:id', staffAuth, async (req, res) => {
   if (require('../utils/pdf').isPdfReport(report)) {
     try {
       const { fetchReportBuffer, getPdfPageCountFromBuffer } = require('../utils/pdf');
-      data.pdfPageCount = await getPdfPageCountFromBuffer(await fetchReportBuffer(report, UPLOADS_DIR));
+      const pdf = await fetchReportBuffer(report, UPLOADS_DIR);
+      data.pdfPageCount = await getPdfPageCountFromBuffer(pdf);
+      const gapPages = data.parseJob?.textCoverage?.pagesWithGaps;
+      if (req.query.reviewDetails === '1' && gapPages?.length) {
+        data.reviewTextCoverage = await require('../utils/reportOcrWords').auditPdfTextCoverage(pdf, data.reportItems, gapPages);
+      }
     } catch (error) {
       data.pdfPageCount = Number(report.pages) || 1;
     }

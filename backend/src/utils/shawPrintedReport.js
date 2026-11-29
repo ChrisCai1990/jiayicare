@@ -70,13 +70,13 @@ function physical(lines, previous) {
 
 function ultrasoundParts(name, findings, diagnosis) {
   let rules;
-  if (/腹部.*肝.*胆.*胰.*脾.*肾/.test(name))
+  if (/肝.*胆.*胰.*脾/.test(name) && /超声|彩超/.test(name))
     rules = [
       [/^肝(?:脏|外形|形态|实质)/, '肝脏超声'],
       [/^胆囊/, '胆囊超声'],
       [/^胰腺/, '胰腺超声'],
       [/^脾(?:脏|形态|大小|外形)/, '脾脏超声'],
-      [/^(?:双|左|右)肾/, '双肾超声'],
+      ...(/肾/.test(name) ? [[/^(?:双|左|右)肾/, '双肾超声']] : []),
     ];
   else if (/输尿管.*膀胱.*前列腺/.test(name))
     rules = [
@@ -100,14 +100,15 @@ function ultrasoundParts(name, findings, diagnosis) {
   if (parts.size !== rules.length) return null;
   const rows = [...parts].map(([part, text]) => imaging(part, text));
   // Preserve combined conclusions verbatim with their printed scope.
-  for (const sentence of diagnosis.split(/(?<=[；;。])/).filter(Boolean)) {
+  for (const sentence of diagnosis.split(/(?<=[；;。])|\s+(?=\d+[.、])/).filter(Boolean)) {
     const targets = rows.filter((row) => {
       const organ = row.name
         .replace(/超声$/, '')
         .replace(/^双肾$/, '肾')
         .replace(/^肝脏$/, '肝')
         .replace(/^颈部淋巴结$/, '淋巴结');
-      return organ === '输尿管膀胱' ? /输尿管|膀胱/.test(sentence) : sentence.includes(organ);
+      if (organ.includes('输尿管')) return /输尿管|膀胱/.test(sentence) || (organ.startsWith('双肾') && /肾/.test(sentence));
+      return sentence.includes(organ.replace(/^脾脏$/, '脾'));
     });
     if (targets.length === 1) targets[0].diagnosis += sentence;
     else
@@ -166,9 +167,9 @@ function exams(lines) {
       continue;
     }
     const pair = line.split(/\s{2,}/);
-    if (pair.length > 2) return null;
+    if (pair.length > 2 && !pair.slice(1).every(cell => /^\d+[.、]/.test(cell))) return null;
     findings.push(pair[0]);
-    if (pair[1]) diagnosis.push(pair[1]);
+    if (pair[1]) diagnosis.push(pair.slice(1).join(' '));
   }
   return flush() && items.length ? items : null;
 }

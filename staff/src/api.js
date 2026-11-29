@@ -335,7 +335,7 @@ export const staffAPI = {
 
   // Medical Reports
   getReports:    (p = {}) => req('/staff/medical-reports?' + qs(p)),
-  getReport:     (id)     => req(`/staff/medical-reports/${id}`),
+  getReport:     (id, reviewDetails = false) => req(`/staff/medical-reports/${id}${reviewDetails ? '?reviewDetails=1' : ''}`),
   resolveReportPlanConflict: (id, data) => req(`/staff/medical-reports/${id}/plan-item-conflict/resolve`, { method: 'POST', body: JSON.stringify(data) }),
   reportReviewActivity: (id, data) => req(`/staff/medical-reports/${id}/review-activity`, { method: 'POST', body: JSON.stringify(data) }),
   uploadReport:  (data)   => req('/staff/medical-reports', { method: 'POST', body: JSON.stringify(data) }),

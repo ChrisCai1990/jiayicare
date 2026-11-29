@@ -289,6 +289,12 @@ function selectMatchesForItem(item, index, inferredPanel = '') {
   index = index.filter(entry => compatibleNode(item, entry.node));
   const learned = index.filter(entry => (entry.node.confirmedRules || []).some(rule => confirmedRuleMatches(item, rule)));
   if (learned.length) return learned.length === 1 ? [{ node: learned[0].node, confidence: 1 }] : [];
+  const namedProject = specificReportCategory(item?.name);
+  if (namedProject) {
+    const exact = matchAllWithIndex(item.name, item.itemType, index, 1, []);
+    if (exact.length) return exact.length === 1 ? exact : [];
+    return selectAdminMatches([namedProject], item.itemType, index);
+  }
   const authoritativePanel = inferredPanel || authoritativePanelClassificationName(item);
   if (authoritativePanel) {
     const panelMatches = selectAdminMatches([authoritativePanel], item?.itemType, index);
@@ -343,6 +349,15 @@ function isStoolRoutineRow(item) {
 
 // 仅对报告中明确标出的检验单类型使用上下文，解决同名单项跨体系误归类。
 // 普通生化项目不走这里，所以“乳酸脱氢酶 + 肝功能栏目”仍严格按项目名称优先。
+function specificReportCategory(value) {
+  const name = String(value || '').trim();
+  if (/^(?:HbA1c|糖化血红蛋白)(?:\s*[（(](?:HbA1c|糖化血红蛋白)[）)])?$/i.test(name)) return '糖化血红蛋白组套';
+  if (/^超声骨(?:密度|质量)(?:检测|测定|检查)?(?:[（(]体检专用[）)])?$/.test(name)) return '超声骨密度';
+  if (/^(?:双肾|输尿管[、,，]?膀胱)(?:彩超|超声)(?:检查)?$/.test(name)) return '双肾输尿管膀胱超声';
+  if (/^(?:双侧)?颈部淋巴结(?:彩超|超声)(?:检查)?$/.test(name)) return '淋巴结超声';
+  return '';
+}
+
 function authoritativePanelClassificationName(item) {
   const name = String(item?.name || '').trim();
   const context = `${String(item?.orderName || '')} ${String(item?.sourceSection || '')}`.trim();

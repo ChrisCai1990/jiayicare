@@ -60,7 +60,7 @@ function parseLayoutResultPairs(layoutText, pageNum) {
   return pairs;
 }
 
-function compareShadowPairsToItems(pairs, reportItems, eyeGaps) {
+function compareShadowPairsToItems(pairs, reportItems, eyeGaps, missingRows) {
   const normalize = value => String(value || '').normalize('NFKC').toLowerCase()
     .replace(/[\s，,、:：;；()（）\[\]【】\-_/]/g, '');
   const existing = new Set((reportItems || []).map(item =>
@@ -85,8 +85,11 @@ function compareShadowPairsToItems(pairs, reportItems, eyeGaps) {
     const page = Number(row.page) || 1;
     const eyePair = normalize(row.name) + '|' + String(row.value).normalize('NFKC').trim();
     if (existing.has(key) || eyeLines.get(page)?.has(eyePair)) matched++;
-    else if (eyeGaps && eyeLines.has(page) && /眼|视力|前房|虹膜|角膜|晶体|玻璃体/.test(row.name))
-      eyeGaps.push({ page, name: row.name, value: row.value });
+    else {
+      const missing = { page, name: row.name, value: row.value };
+      missingRows?.push(missing);
+      if (eyeGaps && eyeLines.has(page) && /眼|视力|前房|虹膜|角膜|晶体|玻璃体/.test(row.name)) eyeGaps.push(missing);
+    }
   }
   return { candidateRows: seen.size, matchedRows: matched, uncoveredRows: seen.size - matched };
 }
@@ -153,7 +156,7 @@ async function auditPdfTextCoverage(pdfBuffer, reportItems, pageNumbers) {
         }
         if (!pairs.length) continue;
         const eyeGaps = [];
-        const counts = compareShadowPairsToItems(pairs, reportItems, eyeGaps);
+        const counts = compareShadowPairsToItems(pairs, reportItems, eyeGaps, result.missingRows ||= []);
         if (eyeGaps.length) (result.eyeGaps ||= []).push(...eyeGaps);
         result.checkedPages++;
         result.candidateRows += counts.candidateRows;
