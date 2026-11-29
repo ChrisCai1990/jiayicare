@@ -235,7 +235,7 @@ function FamilyServiceModal({ data, onClose, onPay, payingOrderId }) {
   );
 }
 
-function LinkCard({ link, onDelete, onView, onArchive, onUpload }) {
+function LinkCard({ onPermission, link, onDelete, onView, onArchive, onUpload }) {
   const u = link.user;
   const icon = REL_ICON[link.relation] || '👤';
   return (
@@ -257,6 +257,7 @@ function LinkCard({ link, onDelete, onView, onArchive, onUpload }) {
         <Text onClick={onArchive} style={{ fontSize: '12px', color: colors.primary, padding: '6px' }}>查看档案</Text>
         <Text onClick={onUpload} style={{ fontSize: '12px', color: colors.primary, padding: '6px' }}>上传报告</Text>
         <Text onClick={onView} style={{ fontSize: '12px', color: colors.primary, padding: '6px' }}>服务与代付</Text>
+        <Text onClick={onPermission} style={{ fontSize: '12px', color: colors.primary, padding: '6px' }}>{link.needsProxyGranted ? '撤销代填授权' : '授权对方替我填问卷'}</Text>
         <Text onClick={onDelete} style={{ fontSize: '15px', color: colors.danger, padding: '6px' }}>🗑</Text>
       </View>
     </View>
@@ -443,7 +444,13 @@ export default function FamilyMembersPage() {
             {!!children.length && <><Text style={{ fontSize: '12px', color: colors.primary, fontWeight: 700, display: 'block', marginBottom: `${spacing.sm}px` }}>我的孩子（{children.length}）</Text>{children.map(child => <View key={child.id} style={{ backgroundColor: '#fff', borderRadius: `${radius.md}px`, padding: `${spacing.md}px`, marginBottom: `${spacing.sm}px` }}><Text style={{ fontSize: '15px', fontWeight: 700, display: 'block' }}>{child.name} · {child.relation}</Text><Text style={{ fontSize: '12px', color: colors.textMuted, display: 'block', marginTop: '4px' }}>{child.birthDate} · {child.ageStage?.label || '年龄待核实'}</Text><View style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '10px' }}><View onClick={() => openMemberArchive(child.id)} style={{ padding: '9px 12px', borderRadius: '8px', backgroundColor: colors.primary10 }}><Text style={{ color: colors.primary, fontSize: '13px' }}>查看档案</Text></View><View onClick={() => openMemberArchive(child.id, true)} style={{ padding: '9px 12px', borderRadius: '8px', backgroundColor: colors.primary10 }}><Text style={{ color: colors.primary, fontSize: '13px' }}>上传报告</Text></View><View onClick={() => handleViewService({ user: { _id: child.id } })} style={{ padding: '9px 12px', borderRadius: '8px', backgroundColor: colors.primary10 }}><Text style={{ color: colors.primary, fontSize: '13px' }}>服务与代付</Text></View><View onClick={() => openChildQuestionnaire(child.id)} style={{ padding: '9px 12px', borderRadius: '8px', backgroundColor: colors.primary10 }}><Text style={{ color: colors.primary, fontSize: '13px' }}>填写问卷</Text></View></View></View>)}</>}
             {!!links.length && <Text style={{ fontSize: '12px', color: colors.textMuted, display: 'block', marginBottom: `${spacing.sm}px` }}>已关联家人（{links.length}）</Text>}
             {links.map((link) => (
-              <LinkCard key={link._id} link={link} onDelete={() => handleDelete(link)} onView={() => handleViewService(link)} onArchive={() => openMemberArchive(link.user._id)} onUpload={() => openMemberArchive(link.user._id, true)} />
+              <LinkCard onPermission={async () => {
+                const allowed = !link.needsProxyGranted;
+                const result = await Taro.showModal({title: allowed ? '授权代填需求问卷' : '撤销代填授权', content: allowed ? '允许' + link.user.name + '替您填写健康服务需求问卷，并在填写时选择由您或对方接收规划师跟进消息。' : '撤销后，对方将无法再为您提交需求问卷。'});
+                if (!result.confirm) return;
+                try { await familyLinksAPI.allowNeeds(link.user._id, allowed); await load(); }
+                catch (e) { Taro.showToast({title: e.message || '更新授权失败', icon:'none'}); }
+              }} key={link._id} link={link} onDelete={() => handleDelete(link)} onView={() => handleViewService(link)} onArchive={() => openMemberArchive(link.user._id)} onUpload={() => openMemberArchive(link.user._id, true)} />
             ))}
           </>
         ) : null}

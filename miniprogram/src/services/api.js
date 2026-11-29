@@ -89,7 +89,7 @@ async function request(path, options = {}) {
 }
 
 export const serviceNeedsAPI = {
-  form: from => request('/service-needs/form' + (from ? '?from=' + encodeURIComponent(from) : '')),
+  form: (from, memberId) => request('/service-needs/form?' + [from && 'from=' + encodeURIComponent(from), memberId && 'memberId=' + encodeURIComponent(memberId)].filter(Boolean).join('&')),
   submit: data => request('/service-needs/submit', { method: 'POST', body: JSON.stringify(data) }),
 };
 
@@ -486,6 +486,7 @@ export const familyAPI = {
 };
 
 export const familyLinksAPI = {
+  allowNeeds: (memberId, allowed) => request('/user/family-links/' + memberId + '/needs-permission', { method: 'PUT', body: JSON.stringify({ allowed }) }),
   list: () => request('/user/family-links'),
   archive: (memberId) => request(`/user/family-links/${memberId}/archive`),
   serviceOverview: (memberId) => request(`/user/family-links/${memberId}/service-overview`),

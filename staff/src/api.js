@@ -470,7 +470,7 @@ export const staffAPI = {
 
   // Questionnaires push
   serviceNeedsPending: () => req('/staff/service-needs/pending-count'),
-  serviceNeedsReplies: page => req('/staff/service-needs/replies?page=' + page),
+  serviceNeedsReplies: (page, customer) => req('/staff/service-needs/replies?page=' + page + (customer ? '&customer=' + encodeURIComponent(customer) : '')),
   serviceNeedsHandled: id => req('/staff/service-needs/replies/' + id + '/handled', { method: 'PUT' }),
   getQuestionnaires:          ()         => req('/staff/questionnaires'),
   pushQuestionnaire:          (id, data) => req(`/staff/questionnaires/${id}/push`, { method: 'POST', body: JSON.stringify(data) }),

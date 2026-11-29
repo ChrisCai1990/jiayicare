@@ -37,3 +37,47 @@ test('不提供问卷推送，答卷接口要求规划师身份', () => {
   guard({staff:{role:'healthPlanner'}},res(),()=>allowed++);
   assert.equal(allowed,1);
 });
+test('客户档案按机构和账号查原始答卷，工作台读取同一集合', async t => {
+  const filters = [];
+  t.mock.method(Reply, 'find', filter => {
+    filters.push(filter);
+    const query = { lean: async () => [] };
+    for (const method of ['populate', 'sort', 'skip', 'limit', 'select']) query[method] = () => query;
+    return query;
+  });
+  const read = staffRouter.stack.find(layer => layer.route?.path === '/replies').route.stack[0].handle;
+  const customer = 'b'.repeat(24);
+  for (const [query, expected] of [[{ customer }, 200], [{}, 200], [{ customer: '' }, 400]]) {
+    const response = res();
+    response.set = () => response;
+    await read({ staff: { role: 'healthPlanner', tenantId: 'tenant' }, query }, response);
+    assert.equal(response.code, expected);
+  }
+  assert.deepEqual(filters, [{ tenantId: 'tenant', customer, $or: [{ submittedBy: { $ne: null } }, { 'answers.subject': { $ne: '家人' } }] }, { tenantId: 'tenant' }]);
+});
+test('监护、成年代填授权与联系人分别核验；旧版家人答卷不能写入本人档案', async t => {
+  const actor = { _id: 'a'.repeat(24), tenantId:'tenant' };
+  const member = { _id: 'b'.repeat(24), familyLinks: [{ linkedUser:actor._id, needsProxyAllowed:false }] };
+  let child = null;
+  t.mock.method(require('../src/utils/guardianChildAccess'), 'guardianChild', async () => child);
+  t.mock.method(require('../src/utils/authorizedFamilyMember'), 'authorizedFamilyMember', async () => member);
+  t.mock.method(Tenant, 'findOne', () => ({ lean: async () => ({ _id:'tenant', code:'jiayihui', name:'测试' }) }));
+  const writes = t.mock.method(Reply,'create',async () => {});
+  const body = { receipt:'a'.repeat(32), consent:true, contactChannel:'planner_chat', answers:Object.fromEntries(questions.map(q=>[q.key,q.multi?[q.options[0]]:q.options[0]])) };
+  body.answers.subject='家人';
+  async function send(extra,expected) {
+    const response=res();
+    await submit.stack[1].handle({user:actor,body:{...body,...extra}},response);
+    assert.equal(response.code,expected);
+  }
+  await send({},400);
+  await send({memberId:member._id},403);
+  member.familyLinks[0].needsProxyAllowed=true;
+  await send({memberId:member._id},200);
+  await send({memberId:member._id,contactPerson:'submitter'},200);
+  member.familyLinks[0].needsProxyAllowed=false;
+  await send({memberId:member._id},403);
+  child={child:member};
+  await send({memberId:member._id},200);
+  assert.deepEqual(writes.mock.calls.map(c=>[c.arguments[0].customer,c.arguments[0].submittedBy,c.arguments[0].contactUser]),[[member._id,actor._id,member._id],[member._id,actor._id,actor._id],[member._id,actor._id,actor._id]]);
+});

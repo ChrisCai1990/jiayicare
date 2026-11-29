@@ -156,6 +156,8 @@ export default function RecordsIndexPage() {
       onChange={event => archive.select(Number(event.detail.value))}>
       <Text style={{ color: colors.primary, fontSize: '16px', fontWeight: 700 }}>{archive.subject ? `${archive.subject.name} · ${archive.subject.kind === 'child' ? '孩子' : '家人'} ▾` : `本人 · ${archive.user?.name || ''} ▾`}</Text>
     </Picker>
+    {archive.user && (!archive.subject || archive.subject.kind === 'child' || archive.subject.canFillNeeds) && <View style={{marginTop:'12px',color:colors.primary}} onClick={() => Taro.navigateTo({url:'/pages/service-needs/index' + (archive.subject ? '?memberId=' + encodeURIComponent(archive.subject.id) : '')})}>填写健康服务需求问卷 ›</View>}
+    {archive.subject?.kind === 'adult' && !archive.subject.canFillNeeds && <Text style={{display:'block',marginTop:'8px',fontSize:'12px'}}>如需代填，请家人在“家庭成员”中授权您代填需求问卷。</Text>}
   </View>;
 
   if (archive.subject) return <View style={{ minHeight: '100vh', backgroundColor: colors.background, padding: `${statusBarHeight + 12}px ${spacing.lg}px ${spacing.xl}px` }}>

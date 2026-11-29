@@ -33,7 +33,7 @@ export default function useArchiveSubject() {
       const childSubjects = childResult.data.map(child => ({ ...child, kind: 'child' }));
       const childIds = new Set(childSubjects.map(child => String(child.id)));
       const adultSubjects = familyResult.data.filter(link => link.user?._id && !childIds.has(String(link.user._id)))
-        .map(link => ({ id: link.user._id, name: link.user.name, kind: 'adult', relation: link.relation }));
+        .map(link => ({ id: link.user._id, name: link.user.name, kind: 'adult', canFillNeeds: link.canFillNeeds, relation: link.relation }));
       const allowed = [...childSubjects, ...adultSubjects];
       const selected = allowed.find(member => String(member.id) === storedArchiveId(user._id)) || null;
       setChildren(childSubjects);

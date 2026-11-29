@@ -342,9 +342,10 @@ export default function HomePage() {
             <Text style={{fontSize:'22px',color:'#fff'}}>＋</Text><Text style={{flex:1,fontSize:'15px',fontWeight:600,color:'#fff'}}>{t('记录健康数据')}</Text><Text style={{color:'#fff'}}>›</Text>
           </View>
           {token && <View onClick={() => Taro.navigateTo({ url: '/pages/service-needs/index' })} style={{display:'flex',alignItems:'center',justifyContent:'space-between',backgroundColor:'#EAF2EB',borderRadius:'12px',padding:'13px 15px',marginTop:'9px',color:colors.primary}}>
-            <Text style={{fontSize:'15px',fontWeight:600}}>{language === 'en-US' ? 'Health service questionnaire' : '健康服务需求问卷'}</Text>
+            <Text style={{fontSize:'15px',fontWeight:600}}>{language === 'en-US' ? 'My service needs' : '填写我的需求问卷'}</Text>
             <Text style={{fontSize:'13px'}}>{language === 'en-US' ? 'Start ›' : '去填写 ›'}</Text>
           </View>}
+          {token && <View style={{color:colors.primary,padding:'10px 15px'}} onClick={() => Taro.navigateTo({url:'/pages/profile/family/index'})}>为家人填写 ›</View>}
         </View>
 
         {/* 待办任务：像素级对齐app端TaskItem/ReminderItem图标行+紧急度徽章，

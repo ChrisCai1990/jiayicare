@@ -8,6 +8,8 @@ import './index.less'
 
 export default function ServiceNeeds() {
   const params = useRouter().params || {}
+  const memberId = params.memberId
+  const [contactPerson,setContactPerson] = useState('self')
   const from = params.from || params.scene || ''
   const [form, setForm] = useState(null)
   const [answers, setAnswers] = useState({})
@@ -24,13 +26,18 @@ export default function ServiceNeeds() {
   useEffect(() => {
     let current = true
     setError('')
-    serviceNeedsAPI.form(from).then(r => current && setForm(r.data)).catch(e => current && setError(e.message))
+    if (!token) return
+    serviceNeedsAPI.form(from, memberId).then(r => current && setForm(r.data)).catch(e => current && setError(e.message))
     return () => { current = false }
-  }, [from, attempt])
+  }, [from, attempt, token, memberId])
+  if (!token) return
+    serviceNeedsAPI.form(from, memberId).then(r => current && setForm(r.data)).catch(e => current && setError(e.message))
+    return () => { current = false }
+  }, [from, attempt, token, memberId])
   if (!form || result) return <View className="needs"><View className="needs-card">
     <View className="needs-heading">{result ? '感谢您，问卷已提交' : '健康服务需求问卷'}</View>
     <View className="needs-description">{result || error || '正在打开问卷…'}</View>
-    {result && answers.goal !== form?.noNeed && <Button className="needs-submit" onClick={() => Taro.navigateTo({ url: '/pages/messages/index?conversation=planner' })}>打开健康规划师对话</Button>}
+    {result && (form.kind !== 'adult' || contactPerson === 'submitter') && answers.goal !== form?.noNeed && <Button className="needs-submit" onClick={() => Taro.navigateTo({ url: '/pages/messages/index?conversation=planner' })}>打开健康规划师对话</Button>}
     {result && <Button className="needs-share" onClick={() => Taro.navigateTo({ url: '/pages/profile/invite/index' })}>分享健康给朋友</Button>}
     {!result && error && <Button onClick={() => setAttempt(v => v + 1)}>重新加载</Button>}
   </View></View>
@@ -40,7 +47,7 @@ export default function ServiceNeeds() {
     <Button className="needs-submit" disabled={loading} onClick={() => Taro.navigateTo({ url: '/pages/auth/login/index' })}>登录并填写</Button>
   </View></View>
   const wantsHelp = answers.goal !== form.noNeed
-  const visible = wantsHelp ? form.questions : form.questions.slice(0, 2)
+  const visible = (wantsHelp ? form.questions : form.questions.slice(0, 2)).filter(q => q.key !== 'subject')
   function choose(q, option) {
     setAnswers(previous => {
       const list = previous[q.key] || []
@@ -63,7 +70,7 @@ export default function ServiceNeeds() {
     lock.current = true
     setBusy(true)
     try {
-      const r = await serviceNeedsAPI.submit({ from: from || undefined, receipt: form.receipt, answers, contactChannel: 'planner_chat', budget, annualBudget, note, consent })
+      const r = await serviceNeedsAPI.submit({ from: from || undefined, receipt: form.receipt, memberId, contactPerson, answers: { ...answers, subject: memberId ? '家人' : '自己' }, contactChannel: 'planner_chat', budget, annualBudget, note, consent })
       setResult(r.data.summary)
     } catch (e) { setError(e.message) }
     finally { lock.current = false; setBusy(false) }
@@ -71,7 +78,7 @@ export default function ServiceNeeds() {
   return <View className="needs">
     <View className="needs-hero"><View className="needs-brand">嘉医汇健康管家</View>
       <View className="needs-title">就医与健康服务需求问卷</View>
-      <View className="needs-intro">可为自己或家人填写。答卷由{form.contact}查看，有服务需求时，规划师会在“健康管家”里回复您。</View>
+      <View className="needs-intro">正在为{form.subjectName}填写。答卷归入此人的健康档案，由{form.contact}查看，有服务需求时，规划师会通过站内会话跟进。</View>
     </View>
     {visible.map(q => <View key={q.key} className="needs-card">
       <View className="needs-heading">{q.title.replace('（可多选）', '')}</View>
@@ -97,6 +104,8 @@ export default function ServiceNeeds() {
         <View className="needs-label">长期管理年度预算上限</View>
         <View className="needs-field"><Input type="number" maxlength={7} value={annualBudget} placeholder="请输入全年预算" onInput={e => setAnnualBudget(e.detail.value)}/><Text>元/年</Text></View>
       </View>
+      {form.kind === 'adult' && <View className="needs-card"><View className="needs-heading">希望规划师联系谁？</View>{[['self',form.subjectName + '（服务对象）'],['submitter','我（代填人）']].map(([value,label]) => <View key={value} className={'needs-option' + (contactPerson === value ? ' is-selected' : '')} onClick={() => setContactPerson(value)}>{label}</View>)}</View>}
+      {form.kind === 'child' && <View className="needs-description">规划师将通过您的监护人账号跟进。</View>}
       <View className="needs-card"><View className="needs-heading">补充说明</View>
         <View className="needs-label">还有什么希望我们知道？（选填）</View>
         <Textarea className="needs-note" maxlength={200} value={note} placeholder="例如希望何时安排" onInput={e => setNote(e.detail.value)}/>

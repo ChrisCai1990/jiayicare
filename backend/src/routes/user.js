@@ -1830,11 +1830,13 @@ router.get('/family-links', auth, async (req, res) => {
     const targets = (u?.familyLinks || []).map(link => link.linkedUser?._id).filter(Boolean);
     const reciprocals = targets.length ? await User.find({ _id: { $in: targets },
       tenantId: req.user.tenantId || null, patientCategory: { $ne: 'child' }, isDeleted: { $ne: true },
-      'familyLinks.linkedUser': req.user._id }).select('_id').lean() : [];
+      'familyLinks.linkedUser': req.user._id }).select('_id familyLinks').lean() : [];
     const authorized = new Set(reciprocals.map(member => String(member._id)));
     const links = (u?.familyLinks || []).filter(l => l.linkedUser && !l.linkedUser.isDeleted &&
       authorized.has(String(l.linkedUser._id))).map(l => ({
       _id: l._id,
+      needsProxyGranted: l.needsProxyAllowed === true,
+      canFillNeeds: reciprocals.some(member => String(member._id) === String(l.linkedUser._id) && member.familyLinks.some(other => String(other.linkedUser) === String(req.user._id) && other.needsProxyAllowed === true)),
       relation: l.relation,
       createdAt: l.createdAt,
       user: l.linkedUser ? {
@@ -1867,6 +1869,16 @@ router.get('/family-links/:memberId/archive', auth, async (req, res) => {
       weight: member.weight || null, lifestyle: member.lifestyle || {},
     } });
   } catch (err) { res.status(500).json({ success: false, message: '读取家庭成员档案失败' }); }
+});
+
+router.put('/family-links/:memberId/needs-permission', auth, async (req, res) => {
+  const { memberId } = req.params;
+  if (!/^[a-f0-9]{24}$/i.test(memberId) || typeof req.body.allowed !== 'boolean') return res.status(400).json({ message: '无效的授权设置' });
+  const member = await require('../utils/authorizedFamilyMember').authorizedFamilyMember(req.user, memberId);
+  if (!member) return res.status(403).json({ message: '家庭关系已失效' });
+  const updated = await User.updateOne({ _id: req.user._id, 'familyLinks.linkedUser': memberId }, { $set: { 'familyLinks.$.needsProxyAllowed': req.body.allowed } });
+  if (!updated.matchedCount) return res.status(409).json({ message: '请重新确认家庭关系' });
+  res.json({ success: true });
 });
 
 // GET /api/user/family-links/search?q=手机号或姓名 — 搜索已注册用户

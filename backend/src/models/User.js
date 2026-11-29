@@ -364,6 +364,7 @@ const userSchema = new mongoose.Schema({
   }],
   // ── 系统内家庭成员关联（需求18）───────────────────────────────────
   familyLinks: [{
+    needsProxyAllowed: { type: Boolean, default: false },
     linkedUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     relation:   { type: String, default: '' },
     createdAt:  { type: Date, default: Date.now },

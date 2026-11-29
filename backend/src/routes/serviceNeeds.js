@@ -25,10 +25,22 @@ async function source(token) {
   const staff = await Admin.findOne({ _id: share.sender, tenantId: tenant._id, staffStatus: { $ne: 'inactive' } }).select('name').lean();
   return staff && { tenantId: tenant._id, sender: staff._id, contact: tenant.name + '健康规划师' };
 }
-router.get('/form', async (req, res) => {
+async function needsSubject(actor, memberId) {
+  if (memberId === undefined) return { customer: actor, kind: 'self' };
+  if (typeof memberId !== 'string' || !/^[a-f0-9]{24}$/i.test(memberId)) return null;
+  const child = await require('../utils/guardianChildAccess').guardianChild(actor, memberId);
+  if (child) return { customer: child.child, kind: 'child' };
+  const member = await require('../utils/authorizedFamilyMember').authorizedFamilyMember(actor, memberId);
+  if (member?.familyLinks.some(link => String(link.linkedUser) === String(actor._id) && link.needsProxyAllowed === true)) return { customer: member, kind: 'adult' };
+  return null;
+}
+router.get('/form', auth, async (req, res) => {
   const owner = await source(req.query.from);
   if (!owner) return res.status(404).json({ message: '此分享入口已失效' });
-  res.set('Cache-Control', 'no-store').json({ data: { questions, noNeed, receipt: random(), contact: owner.contact } });
+  if (String(owner.tenantId) !== String(req.user.tenantId)) return res.sendStatus(403);
+  const subject = await needsSubject(req.user, req.query.memberId);
+  if (!subject) return res.status(403).json({ message: '请先确认家庭关系和代填授权' });
+  res.set('Cache-Control', 'no-store').json({ data: { subjectName: subject.customer.name || '本人', kind: subject.kind, questions, noNeed, receipt: random(), contact: owner.contact } });
 });
 router.post('/submit', auth, async (req, res) => {
   const { from, receipt, budget = '', monthlyBudget = '', annualBudget = '', note = '', consent } = req.body;
@@ -36,17 +48,21 @@ router.post('/submit', auth, async (req, res) => {
   if (!owner) return res.status(404).json({ message: '此分享入口已失效' });
   if (String(owner.tenantId) !== String(req.user.tenantId)) return res.status(403).json({ message: '请使用该机构的账号填写问卷' });
   if (req.body.contactChannel !== 'planner_chat') return res.status(400).json({ message: '问卷已升级，请打开新版小程序填写' });
-  const answers = readAnswers(req.body.answers);
+  const subject = await needsSubject(req.user, req.body.memberId);
+  if (!subject) return res.status(403).json({ message: '家庭关系或代填授权已失效，请返回档案' });
+  if (!req.body.memberId && req.body.answers?.subject === '家人') return res.status(400).json({ message: '请从家人的健康档案打开新版问卷' });
+  const answers = readAnswers({ ...req.body.answers, subject: subject.kind === 'self' ? '自己' : '家人' });
+  const contact = subject.kind === 'child' || (subject.kind === 'adult' && req.body.contactPerson === 'submitter') ? req.user._id : subject.customer._id;
   if (!answers || typeof receipt !== 'string' || !/^[a-f0-9]{32}$/.test(receipt)) return res.status(400).json({ message: '请填写完整后提交' });
   const wantsHelp = answers.goal !== noNeed;
   if (wantsHelp && consent !== true) return res.status(400).json({ message: '请确认由健康规划师通过站内会话跟进' });
   if (typeof note !== 'string' || note.length > 200 || ![budget, monthlyBudget, annualBudget].every(amount => typeof amount === 'string' && /^\d{0,7}$/.test(amount))) return res.status(400).json({ message: '请检查预算或补充说明' });
   if (!req.user.invitedBy && (req.user.pendingInviteCode || req.user.pendingInviter)) await bindInvitationAtLogin(req.user);
   try {
-    await Reply.create({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, answers, customer: req.user._id, followUpRequested: wantsHelp, budget: wantsHelp ? budget : '', monthlyBudget: wantsHelp ? monthlyBudget : '', annualBudget: wantsHelp ? annualBudget : '', note: wantsHelp ? note : '', handled: !wantsHelp });
+    await Reply.create({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, answers, customer: subject.customer._id, submittedBy: req.user._id, contactUser: contact, followUpRequested: wantsHelp, budget: wantsHelp ? budget : '', monthlyBudget: wantsHelp ? monthlyBudget : '', annualBudget: wantsHelp ? annualBudget : '', note: wantsHelp ? note : '', handled: !wantsHelp });
   } catch (error) {
     if (error.code !== 11000) throw error;
-    const prior = await Reply.findOne({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, customer: req.user._id }).select('answers').lean();
+    const prior = await Reply.findOne({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, customer: subject.customer._id, submittedBy: req.user._id }).select('answers').lean();
     if (!prior) return res.status(409).json({ message: '请重新打开问卷' });
     return res.json({ data: { summary: recommendation(prior.answers) } });
   }
@@ -63,7 +79,13 @@ staffRouter.get('/pending-count', async (req, res) => {
 staffRouter.get('/replies', async (req, res) => {
   const page = Math.max(1, Math.min(100000, parseInt(req.query.page, 10) || 1));
   const filter = inboxScope(req.staff);
-  const rows = await Reply.find(filter).populate({ path: 'customer', select: 'name', match: { tenantId: req.staff.tenantId, isDeleted: { $ne: true } } }).sort({ handled: 1, createdAt: -1, _id: -1 }).skip((page - 1) * 20).limit(21).select('-tenantId').lean();
+  const customer = req.query.customer;
+  if (customer !== undefined) {
+    if (typeof customer !== 'string' || !/^[0-9a-f]{24}$/i.test(customer)) return res.status(400).json({ message: '无效的客户档案' });
+    filter.customer = customer;
+    filter.$or = [{ submittedBy: { $ne: null } }, { 'answers.subject': { $ne: '家人' } }];
+  }
+  const rows = await Reply.find(filter).populate({ path: 'customer', select: 'name', match: { tenantId: req.staff.tenantId, isDeleted: { $ne: true } } }).populate({ path: 'submittedBy contactUser', select: 'name', match: { tenantId: req.staff.tenantId, isDeleted: { $ne: true } } }).sort(customer ? { createdAt: -1, _id: -1 } : { handled: 1, createdAt: -1, _id: -1 }).skip((page - 1) * 20).limit(21).select('-tenantId').lean();
   res.set('Cache-Control', 'no-store').json({ data: { rows: rows.slice(0, 20), more: rows.length > 20, questions } });
 });
 staffRouter.put('/replies/:id/handled', async (req, res) => {

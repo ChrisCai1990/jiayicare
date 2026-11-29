@@ -1,3 +1,5 @@
+import ServiceNeedsPanel from '../components/ServiceNeedsPanel'
+import { hasModulePermission } from '../modulePermission'
 import checkupReviewGate from '../../../shared/checkupReviewGate.cjs'
 import { useEntryView } from '../../../shared/useEntryView'
 import { returnToEntry } from '../../../shared/returnNavigation.mjs'
@@ -5451,7 +5453,7 @@ export default function PatientDetailPage() {
             ...(user.phaseAssessmentEnabled === true ? [{ key: 'aiReview', label: '阶段性评估与复盘' }] : []),
           ] },
           { key: 'serviceExecution', label: '服务执行', tabs: [{ key: 'followups', label: '执行任务' }] },
-          { key: 'serviceArchive', label: '服务档案', tabs: [{ key: 'serviceRecords', label: '服务档案' }, ...(staff?.role === 'familyDoctor' && String(user.assignedFamilyDoctor?._id || user.assignedFamilyDoctor || '') === String(staff?._id) ? [{ key: 'psychology', label: '心理咨询' }] : [])] },
+          { key: 'serviceArchive', label: '服务档案', tabs: [{ key: 'serviceRecords', label: '服务档案' }, ...(staff?.role === 'healthPlanner' && hasModulePermission(staff, 'questionnaires', 'view') ? [{ key: 'serviceNeeds', label: '健康服务需求问卷' }] : []), ...(staff?.role === 'familyDoctor' && String(user.assignedFamilyDoctor?._id || user.assignedFamilyDoctor || '') === String(staff?._id) ? [{ key: 'psychology', label: '心理咨询' }] : [])] },
           { key: 'referrals', label: '转介记录', tabs: [{ key: 'referrals', label: '转介记录' }] },
           { key: 'consumption', label: '消费记录', tabs: [{ key: 'consumption', label: '消费记录' }] },
           { key: 'family', label: '家庭信息', tabs: [{ key: 'family', label: '家庭信息' }] },
@@ -11561,6 +11563,7 @@ export default function PatientDetailPage() {
       })()}
 
       {/* ── Service Records Tab ── */}
+      {tab === 'serviceNeeds' && id && <ServiceNeedsPanel key={id} customerId={id} planner={staff?.role === 'healthPlanner' && hasModulePermission(staff, 'questionnaires', 'view')} />}
       {tab === 'serviceRecords' && (() => {
         // 评估入口负责生成和审核；服务档案保留审核后的正式结果，两者通过来源 ID 互通。
         const CATS = ['营养干预', '运动评估与复健', '专病管理', '医院就医', '阶段性健康评估', '历史季度稿']
