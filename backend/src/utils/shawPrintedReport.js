@@ -285,6 +285,7 @@ function startsWithExamBody(lines) {
 
 async function readPrintedPage(pdf, page, api) {
   const layout = await api.readPdfPageLayout(pdf, page);
+  if (layout && !footer.test(layout)) return require('./mingzhouPrintedPage').readMingzhouPage(pdf, page, api, layout);
   const part = layout.match(footer)?.[1] || '';
   if (/^二、体检小结内容$/.test(part)) return { skip: true, items: [] };
   if (!/^三[ABC]、体检/.test(part)) return null;
@@ -384,4 +385,11 @@ async function mergePrintedExamAttachments(printed, remaining, lastPrintedPage, 
   return result;
 }
 
-module.exports = { readPrintedPage, mergePrintedExamAttachments };
+// Older comprehensive PDFs can be stored as "other" without a document category.
+// They may probe the printed layout; each accepted page still needs its own template evidence.
+function canReadPrintedReport(report) {
+  return report.type === 'annual' || report.documentCategory === 'physical_exam'
+    || (report.type === 'other' && !report.documentCategory);
+}
+
+module.exports = { canReadPrintedReport, readPrintedPage, mergePrintedExamAttachments };

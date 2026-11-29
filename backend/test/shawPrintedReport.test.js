@@ -1,6 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readPrintedPage, mergePrintedExamAttachments } = require('../src/utils/shawPrintedReport');
+const { canReadPrintedReport, readPrintedPage, mergePrintedExamAttachments } = require('../src/utils/shawPrintedReport');
+
+test('legacy other reports can probe the printed template without reclassifying explicit clinical documents', () => {
+  assert.equal(canReadPrintedReport({type:'other'}), true);
+  assert.equal(canReadPrintedReport({type:'other', documentCategory:'outpatient_record'}), false);
+  assert.equal(canReadPrintedReport({type:'other', documentCategory:'physical_exam'}), true);
+});
 
 test('only folds an exact scan copy into a unique printed bone-density exam', async () => {
   const original = { sourcePage: 6, name: '腰椎骨密度检查', itemType: 'imaging', status: 'unknown',
@@ -28,6 +34,57 @@ function parse(part, text, boxes = [], previous = '') {
     readPdfPageTextBoxes: async () => boxes,
   });
 }
+
+test('Mingzhou signed continuation keeps pelvic findings and their diagnoses together, apart from urinary findings', async () => {
+  const footer = '\n守护健康 美满人生 病案号: 示例';
+  const headings = '肝胆胰脾双肾彩超、双侧输尿管膀胱彩超（女）、双侧甲状腺彩超、双侧颈动脉彩超、乳腺超声、子宫附件彩超（女）';
+  const pages = ['', '杭州明州医院影像检查报告\n检查项目：'+headings+'\n检查所见：\n'+
+    ['双侧甲状腺所见','左侧颈总动脉所见','双乳所见','双肾所见','肝脏所见','胆囊所见','胰腺所见','脾脏所见',
+      '双侧输尿管所见','膀胱所见','经阴道扫查：子宫后位','左侧卵巢所见'].join('\n')+
+    '\n影像诊断：\n肝脏、胆囊、胰腺、脾脏、左肾未见明显异常\n子宫诊断'+footer,
+    '左侧附件区诊断\n报告审核医生：示例'+footer];
+  const api = {readPdfPageLayout: async (_,n)=>pages[n] || ''};
+  const first = await readPrintedPage(null,1,api), second = await readPrintedPage(null,2,api);
+  assert.equal(first.items.length,9);
+  assert.equal(first.items.find(x=>x.name==='输尿管膀胱超声').findings,'双侧输尿管所见膀胱所见');
+  assert.match(first.items.find(x=>x.name==='胆囊超声').diagnosis,/联合结论：肝脏、胆囊/);
+  assert.deepEqual(second.items.map(x=>[x.sourcePage,x.findings,x.diagnosis]),[[2,'经阴道扫查：子宫后位左侧卵巢所见','子宫诊断\n左侧附件区诊断']]);
+  pages[2]='另一份独立资料'+footer;
+  assert.equal(await readPrintedPage(null,1,api),null);
+});
+
+test('Mingzhou lab continuation preserves current value, multiline reference and unit but excludes history', async () => {
+  const layout = '检 验 报 告\n守护健康 美满人生 病案号: 示例';
+  const boxes = rows => rows.map(([text,x,y,width=20]) => ({text,x,y,width}));
+  const previous = boxes([['生化26项',56.88,630],['分析项目',59.64,652],['检查结果',228.48,652],
+    ['参考值',329.28,652],['单位',411.96,652],['上次检查结果',463.92,652]]);
+  const next = boxes([['检',254,42],['示例项目',59,78],['1.2',235,78],['↑',265,78,8],
+    ['范围一',320,72],['范围二',320,84],['IU/L',406,78],['0.5',489,78],['报告者：',406,103],['守护健康',66,799]]);
+  const api = {readPdfPageLayout:async()=>layout, readPdfPageTextBoxes:async(_,p)=>p===1?previous:next};
+  const page = await readPrintedPage(null,2,api);
+  assert.deepEqual(page.items.map(x=>[x.sourceSection,x.name,x.value,x.referenceRange,x.unit,x.status]),
+    [['生化26项','示例项目','1.2','范围一 范围二','IU/L','abnormal']]);
+  previous.push({text:'报告者：',x:406,y:720,width:40});
+  assert.equal(await readPrintedPage(null,2,api),null);
+});
+
+test('Mingzhou continuation reads current results only and retains a single ECG conclusion', async () => {
+  const footer = '\n守护健康 美满人生  病案号: 示例';
+  const pages = ['', '分 检 报 告\n妇科常规检查' + footer,
+    '分 检 报 告\n项目名称 检查结果 上次检查结果\n常规心电图' + footer];
+  const boxes = [['项目名称',60,70],['检查结果',276,70],['上次检查结果',453,65],
+    ['宫颈',63,90],['本次描述',245,90],['旧描述',450,90],['附件区',63,110],['仅旧结果',450,110],
+    ['常规心电图',60,150],['检查结论',62,170],['心律描述',140,170],
+    ['检查结论',62,195],['心律描述',140,195],['检查者：',450,220]]
+    .map(([text,x,y]) => ({text,x,y,width:36}));
+  const api = { readPdfPageLayout: async (_,n) => pages[n], readPdfPageTextBoxes: async () => boxes };
+  const page = await readPrintedPage(null,2,api);
+  assert.deepEqual(page.items.map(x => [x.name,x.findings,x.diagnosis]), [
+    ['妇科常规检查','宫颈　本次描述',''],['常规心电图','','心律描述']]);
+  pages[1] = '本次检查建议：\n建议：复查' + footer;
+  pages[2] = '建议：随诊' + footer;
+  assert.deepEqual(await readPrintedPage(null,2,api), {skip:true,items:[]});
+});
 
 test('skips explicitly identified summaries and declines other layouts', async () => {
   assert.deepEqual(await parse('二、体检小结内容', '检查建议'), { skip: true, items: [] });
