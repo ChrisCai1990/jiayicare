@@ -62,7 +62,11 @@ staffRouter.post('/share', checkPermission('questionnaires', 'send'), async (req
     if (error.code !== 11000) throw error;
     share = await Share.findOne(scope);
   }
-  res.json({ data: { url: await serviceNeedsLink(share.token) } });
+  try {
+    res.set('Cache-Control', 'no-store').json({ data: await serviceNeedsLink(share.token) });
+  } catch {
+    res.status(502).json({ message: '微信分享入口暂时不可用，请稍后重试。' });
+  }
 });
 staffRouter.use((req, res, next) => req.staff.role === 'healthPlanner'
   ? next() : res.status(403).json({ message: '答卷仅供本机构健康规划师查看' }));

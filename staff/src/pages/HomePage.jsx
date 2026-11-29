@@ -191,7 +191,7 @@ export default function HomePage() {
       </div>}
 
       <GeoReviewPanel compact={hasWorkbenchNav && !showWorkbenchView('todo', 'geo')} onCountChange={setGeoCount} onOpen={() => { setAdvisorArea('todo'); setAdvisorTodoView('geo') }} />
-      {staff && staff.role !== 'psychologist' && hasModulePermission(staff, 'questionnaires', 'view') && <ServiceNeedsPanel planner={staff.role === 'healthPlanner'} allowShare={hasModulePermission(staff, 'questionnaires', 'send')} />}
+      {staff?.role === 'healthPlanner' && hasModulePermission(staff, 'questionnaires', 'view') && <ServiceNeedsPanel planner />}
 
       <div style={{ display: showWorkbenchView('todo', 'review') ? undefined : 'none' }}><SymptomTodosPanel /></div>
       {isAdvisor && <div style={{ display: showWorkbenchView('progress', 'overview') ? undefined : 'none' }}><ServiceSupervisionPanel /></div>}

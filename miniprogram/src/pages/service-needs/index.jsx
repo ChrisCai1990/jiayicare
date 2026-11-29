@@ -8,7 +8,8 @@ import cover from './share-cover.png'
 import './index.less'
 
 export default function ServiceNeeds() {
-  const from = useRouter().params?.from || ''
+  const params = useRouter().params || {}
+  const from = params.from || params.scene || ''
   const [form, setForm] = useState(null)
   const [answers, setAnswers] = useState({})
   const { token, loading } = useAuth()

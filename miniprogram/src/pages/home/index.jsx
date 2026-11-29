@@ -341,6 +341,10 @@ export default function HomePage() {
           <View onClick={()=>Taro.navigateTo({url:'/pages/checkin/index'})} style={{display:'flex',alignItems:'center',gap:'9px',backgroundColor:colors.primary,borderRadius:'12px',padding:'13px 15px'}}>
             <Text style={{fontSize:'22px',color:'#fff'}}>＋</Text><Text style={{flex:1,fontSize:'15px',fontWeight:600,color:'#fff'}}>{t('记录健康数据')}</Text><Text style={{color:'#fff'}}>›</Text>
           </View>
+          {token && <View onClick={() => Taro.navigateTo({ url: '/pages/service-needs/index' })} style={{display:'flex',alignItems:'center',justifyContent:'space-between',backgroundColor:'#EAF2EB',borderRadius:'12px',padding:'13px 15px',marginTop:'9px',color:colors.primary}}>
+            <Text style={{fontSize:'15px',fontWeight:600}}>{language === 'en-US' ? 'Health service questionnaire' : '健康服务需求问卷'}</Text>
+            <Text style={{fontSize:'13px'}}>{language === 'en-US' ? 'Start ›' : '去填写 ›'}</Text>
+          </View>}
         </View>
 
         {/* 待办任务：像素级对齐app端TaskItem/ReminderItem图标行+紧急度徽章，
@@ -393,7 +397,6 @@ export default function HomePage() {
         {submittedFeedback.length>0&&<View onClick={()=>Taro.navigateTo({url:'/pages/tasks/index?feedback=1'})} style={{backgroundColor:'#fff',borderRadius:'14px',padding:'14px 16px',marginBottom:'20px',display:'flex',justifyContent:'space-between'}}><Text style={{fontSize:'13px',color:colors.textSecondary}}>{language === 'en-US' ? `Feedback sent · ${submittedFeedback.length} awaiting your care team` : `已提交反馈 · ${submittedFeedback.length} 项待团队处理`}</Text><Text style={{fontSize:'13px',color:colors.primary}}>{t('查看 ›')}</Text></View>}
         <View style={{marginBottom:'24px'}}>
           <Text style={{fontSize:'17px',fontWeight:700,color:colors.textPrimary,display:'block',marginBottom:'12px'}}>{t('我的权益')}</Text>
-          {token && <View onClick={() => Taro.navigateTo({ url: '/pages/service-needs/index' })} style={{padding:'9px 0 14px',color:colors.primary,fontSize:'14px'}}>{language === 'en-US' ? 'Health service questionnaire' : '填写健康服务需求问卷'} ›</View>}
           {join365Plan && <View onClick={() => Taro.navigateTo({ url: `/pages/services/mall/index?productId=${encodeURIComponent(join365Plan.id)}` })} style={{backgroundColor:'#EFF8F1',borderRadius:'18px',padding:'18px',marginBottom:'12px',border:`1px solid ${colors.primary}`}}>
             <Text style={{fontSize:'16px',fontWeight:700,color:colors.textPrimary,display:'block'}}>{t('加入365会员计划')}</Text>
             <Text style={{fontSize:'12px',color:colors.textSecondary,display:'block',marginTop:'5px'}}>{t('当前没有有效年度服务，可查看计划内容并选择加入')}</Text>

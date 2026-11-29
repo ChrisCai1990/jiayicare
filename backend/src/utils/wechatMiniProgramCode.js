@@ -72,7 +72,13 @@ async function serviceNeedsLink(from) {
     body: { path: 'pages/service-needs/index', query: 'from=' + from, env_version: 'release', expire_type: 1, expire_interval: 30 },
   });
   const data = JSON.parse(response.body.toString('utf8'));
-  if (!data.url_link) throw new Error('微信未生成问卷链接：' + (data.errmsg || '请稍后再试'));
-  return data.url_link;
+  if (data.url_link) return { url: data.url_link };
+  if (!/invalid (weapp )?pagepath/i.test(data.errmsg || '')) throw new Error('微信暂时未能生成分享链接，请稍后重试');
+  const preview = await request('https://api.weixin.qq.com/wxa/getwxacodeunlimit?access_token=' + encodeURIComponent(token), {
+    method: 'POST',
+    body: { scene: from, page: 'pages/service-needs/index', env_version: 'develop', check_path: false, width: 430 },
+  });
+  if (preview.status !== 200 || !preview.contentType.startsWith('image/')) throw new Error('问卷尚未正式发布，微信暂时未能生成开发预览码');
+  return { previewImage: 'data:' + preview.contentType + ';base64,' + preview.body.toString('base64') };
 }
 module.exports = { ENTRY_SOURCES, entryCode, serviceNeedsLink };
