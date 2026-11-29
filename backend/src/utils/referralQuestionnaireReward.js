@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const Message = require('../models/Message');
+const { bindInvitationAtLogin } = require('./invitationBinding');
 const SystemConfig = require('../models/SystemConfig');
 const HealthFundTransaction = require('../models/HealthFundTransaction');
 
@@ -49,6 +50,11 @@ async function grantFirstQuestionnaireReward(userId) {
 async function grantReferralQuestionnaireReward(userId) {
   const cfg = (await SystemConfig.findOne({ key: 'healthFundPolicy' }).lean())?.value || {};
   if (cfg.inviteEnabled !== true) return false;
+
+  const pending = await User.findOne({ _id: userId, invitedBy: null, $or: [
+    { pendingInviteCode: { $type: 'string', $ne: '' } }, { pendingInviter: { $ne: null } },
+  ] }).select('tenantId referralCode pendingInviter pendingInviteCode');
+  if (pending) await bindInvitationAtLogin(pending);
 
   const candidate = await User.findOne({
     _id: userId,

@@ -25,9 +25,9 @@ test('identity merge preserves a previously granted invitation reward', () => {
 
 test('login fixes inviter without granting activation fund', () => {
   assert.match(authRoute, /await bindInvitationAtLogin\(user, inviteCode\)/);
-  assert.match(authRoute, /invitedBy: inviter\._id/);
+  assert.match(authRoute, /require\('\.\.\/utils\/invitationBinding'\)/);
   assert.doesNotMatch(authRoute, /grantActivationReward\(user\._id\)/);
-  assert.match(userRoute, /applyOnboardingRewards\(user, pendingInviteCode, pendingInviterId\)/);
+  assert.match(userRoute, /bindInvitationAtLogin\(user, pendingInviteCode, pendingInviterId\)/);
   assert.match(userRoute, /grantActivationReward\(user\._id\)/);
 });
 

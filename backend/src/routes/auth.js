@@ -108,21 +108,8 @@ async function beginLoginSession(req, user, method) {
   return sessionId;
 }
 
-async function bindInvitationAtLogin(user, inviteCode) {
-  const code = String(inviteCode || user.pendingInviteCode || '').trim().toLowerCase();
-  if (user.invitedBy || (!code && !user.pendingInviter)) return;
-  let inviter = user.pendingInviter
-    ? await User.findOne({ _id: user.pendingInviter, tenantId: user.tenantId, isDeleted: { $ne: true } }).select('_id')
-    : null;
-  if (inviter && String(inviter._id) === String(user._id)) inviter = null;
-  if (!inviter && code) inviter = await User.findOne({ referralCode: code, tenantId: user.tenantId, isDeleted: { $ne: true }, _id: { $ne: user._id } }).select('_id');
-  if (!inviter) return;
-  const now = new Date();
-  await User.findOneAndUpdate(
-    { _id: user._id, invitedBy: null },
-    { $set: { invitedAt: now, invitedBy: inviter._id }, $unset: { pendingInviteCode: 1, pendingInviter: 1 } },
-  );
-}
+const { bindInvitationAtLogin } = require('../utils/invitationBinding');
+
 
 // 计算用户健康基金汇总（与 /user/me 保持一致）
 async function computeHealthFund(user) {
