@@ -347,6 +347,7 @@ test('single-page route stops before coverage/classification and preserves exist
     findByIdAndUpdate: async (_, update) => writes.push(update),
     findOneAndUpdate: async (_, update) => { writes.push(update); return report; } };
   const modules = {
+    '../utils/shawPrintedReport': require('../src/utils/shawPrintedReport'),
     '../utils/aiBudget': { assertSupplementCallCapacity: async () => {} },
     '../utils/ai': { parseImage: async (_, prompt) => { calls++; return JSON.stringify(prompt === IMAGE_EVIDENCE_PROMPT ? imageOnly : { items: [narrative] }); } },
     '../utils/reportImageEvidence': require('../src/utils/reportImageEvidence'),
@@ -386,6 +387,7 @@ for (const imageSize of [250000, 520000, 648096]) test(`annual PDF supplement us
   const report = { _id: 'fixture', user: 'synthetic', type: 'annual', title: '测试体检', reportItems: [] };
   let bands = 0, requiredCalls = 0, modelCalls = 0;
   const modules = {
+    '../utils/shawPrintedReport': require('../src/utils/shawPrintedReport'),
     '../utils/aiBudget': { assertSupplementCallCapacity: async (_, __, calls) => { requiredCalls = calls; } },
     '../utils/ai': { parseImage: async (_, prompt) => {
       modelCalls++;
@@ -425,6 +427,7 @@ test('exceptionally large annual page uses four bands without hospital template 
   const end = source.indexOf('// POST /api/staff/medical-reports/:id/parse-ai', start);
   let bands = 0, requiredCalls = 0, modelCalls = 0;
   const modules = {
+    '../utils/shawPrintedReport': require('../src/utils/shawPrintedReport'),
     '../utils/aiBudget': { assertSupplementCallCapacity: async (_, __, calls) => { requiredCalls = calls; } },
     '../utils/ai': { parseImage: async (_, prompt) => {
       modelCalls++;
@@ -467,6 +470,7 @@ test('annual supplement targets only rows missed by the first pass and keeps lat
   const missing = { name: '尿素', itemType: 'lab', value: '4.2', unit: 'mmol/L', sourceSection: '生化' };
   const calls = [];
   const modules = {
+    '../utils/shawPrintedReport': require('../src/utils/shawPrintedReport'),
     '../utils/aiBudget': { assertSupplementCallCapacity: async (_, __, count) => { calls.push(count); } },
     '../utils/ai': { parseImage: async (image, prompt) => {
       if (prompt === IMAGE_EVIDENCE_PROMPT) return JSON.stringify({ hasMedicalImages: false, readability: 'clear', sections: image === 'top'
@@ -509,6 +513,7 @@ test('image-only upper crop does not discard lower crop lab results', async () =
   const end = source.indexOf('// POST /api/staff/medical-reports/:id/parse-ai', start);
   const lab = { name: '血糖', itemType: 'lab', value: '5.1', unit: 'mmol/L' };
   const modules = {
+    '../utils/shawPrintedReport': require('../src/utils/shawPrintedReport'),
     '../utils/aiBudget': { assertSupplementCallCapacity: async () => {} },
     '../utils/ai': { parseImage: async (image, prompt) => {
       if (prompt === IMAGE_EVIDENCE_PROMPT) return JSON.stringify(image === 'top' ? imageOnly
@@ -572,6 +577,7 @@ for (const mode of ['normal', 'legacy', 'budget-pause', 'page-budget', 'page-cir
     },
   };
   const modules = {
+    '../utils/shawPrintedReport': require('../src/utils/shawPrintedReport'),
     '../utils/ai': { parseImage: async (_, prompt) => { calls++; if (mode === 'budget-pause') throw new (require('../src/utils/aiBudgetPolicy').AiControlError)('预算不足'); if (mode === 'page-budget') throw new (require('../src/utils/aiBudgetPolicy').AiControlError)('第1页调用次数不足', 'AI_PAGE_BUDGET_PAUSED'); if (mode === 'page-circuit') throw new (require('../src/utils/aiBudgetPolicy').AiControlError)('本报告第 1 页连续调用异常', 'AI_PAGE_CIRCUIT_PAUSED'); return JSON.stringify(prompt === IMAGE_EVIDENCE_PROMPT ? imageOnly : { items: [narrative] }); } },
     '../utils/reportImageEvidence': require('../src/utils/reportImageEvidence'),
     '../utils/reportPageSupplement': require('../src/utils/reportPageSupplement'),
