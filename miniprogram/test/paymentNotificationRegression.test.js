@@ -10,6 +10,7 @@ test('cancelled cashier retries the same mall order and double tap cannot create
   const end = source.indexOf('\n  if (submitted)', start);
   let created = 0; let retried = 0; let success = false; const errors = [];
   const ctx = {
+    beneficiaryUserId:'', pushRecordId:'', partnerCode:'', familyPayment:false, sharedApplied:0, useSharedFund:false,
     submittingRef: { current: false }, pendingOrderRef: { current: null }, requiresServiceDetails: true,
     desiredServiceDate: '2026-09-30', serviceRequirements: '浙一', serviceAgreed: true,
     setSubmitting() {}, setErrMsg: error => errors.push(error), setSubmitted: value => { success = value; },
@@ -17,7 +18,7 @@ test('cancelled cashier retries the same mall order and double tap cannot create
     item: { id: 'product' }, fundApplied: 0, couponId: null, payMethod: 'wechat_pay', shareToken: '',
     checkoutUser: {}, setCheckoutUser() {}, updateUser() {},
     authAPI: { bindWechat: async () => ({ success: true, data: {} }) },
-    servicesAPI: { order: async (...args) => { created++; assert.equal(args.at(-1), 20000); return { success: true, data: { orderId: 'o', paymentParams: {} } }; } },
+    servicesAPI: { order: async (...args) => { created++; assert.equal(args[9], 20000); return { success: true, data: { orderId: 'o', paymentParams: {} } }; } },
     paymentsAPI: { retry: async id => { retried++; assert.equal(id, 'o'); return { success: true, data: { order: { _id: 'o' }, paymentParams: {} } }; } },
     requestWechatPayment: async () => { throw new Error('取消支付'); }, waitForPayment: async () => {},
   };
@@ -31,7 +32,7 @@ test('cancelled cashier retries the same mall order and double tap cannot create
 test('opening notifications clears previous product detail; hiding clears stale overlays but preserves active cashier', async () => {
   const source = read('pages/messages/index.jsx');
   const state = { detail: { _id: 'old' }, shown: false };
-  const ctx = { setDetailMsg: value => { state.detail = value; }, setShowNotif: value => { state.shown = value; },
+  const ctx = { embedded:false, setDetailMsg: value => { state.detail = value; }, setShowNotif: value => { state.shown = value; },
     setNotifTab() {}, notificationsForTab: () => [], paymentActivityRef: { current: false },
     setPageVisible() {}, listRequestRef: { current: 0 }, listLoadingRef: { current: false },
     clearInterval() {}, listPollRef: { current: null }, useDidHide: callback => { ctx.hide = callback; } };

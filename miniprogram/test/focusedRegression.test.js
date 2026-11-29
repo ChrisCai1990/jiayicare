@@ -76,7 +76,7 @@ test('mall supports keyword search and explicit product sharing', () => {
   assert.match(source, /openType="share"/);
   assert.match(source, /分享当前服务给好友/);
   assert.match(source, /`productId=\$\{detailService\.id\}`/);
-  assert.match(source, /shareReady=\{!user \|\| !!shareToken\}/);
+  assert.match(source, /shareReady=\{!user \|\| !!shareToken \|\| !!detailService\.servicePackage\}/);
 });
 
 test('all check-in dialogs support record dates and optional camera uploads', () => {
@@ -84,7 +84,9 @@ test('all check-in dialogs support record dates and optional camera uploads', ()
   assert.match(source, /renderDatePicker\(measureModal\.color\)/);
   assert.match(source, /renderDatePicker\(colors\.danger\)/);
   assert.match(source, /renderImagePicker\(measureImages/);
-  assert.match(source, /!\['bloodPressure', 'bloodSugar', 'weight'\]\.includes/);
+  assert.match(source, /!\['bloodPressure', 'bloodSugar', 'weight', 'waist'\]\.includes/);
+  assert.match(source, /measureModal.measureType === 'waist' && <WaistPhoto/);
+  assert.match(read('src/components/WaistPhoto.jsx'), /sourceType: \['album', 'camera'\]/);
   assert.match(source, /renderImagePicker\(symptomImages/);
   assert.match(source, /sourceType: \['album', 'camera'\]/);
 });

@@ -86,3 +86,25 @@ test('监护、成年代填授权与联系人分别核验；旧版家人答卷�
   assert.equal(receiptWrite.mock.calls[0].arguments[1].$setOnInsert.conversationId, member._id + '_planner');
   assert.deepEqual(writes.mock.calls.map(c=>[c.arguments[0].customer,c.arguments[0].submittedBy,c.arguments[0].contactUser]),[[member._id,actor._id,member._id],[member._id,actor._id,actor._id],[member._id,actor._id,actor._id]]);
 });
+test('重新进入时按机构和档案读取历史，代填人仅查看自己提交的答卷', async t => {
+  const actor = { _id:'a'.repeat(24), tenantId:'tenant', name:'本人' };
+  const member = { _id:'b'.repeat(24),name:'家人' };
+  t.mock.method(Tenant,'findOne',()=>({lean:async()=>({_id:'tenant',code:'jiayihui',name:'机构'})}));
+  t.mock.method(require('../src/utils/guardianChildAccess'),'guardianChild',async()=>({child:member}));
+  const filters = [];
+  t.mock.method(Reply,'find',filter=>{
+    filters.push(filter);
+    const q={lean:async()=>[{answers:{goal:'安排就医或复查'},createdAt:'2026-11-29'}]};
+    for(const k of ['sort','limit','skip','select']) q[k]=()=>q;
+    return q;
+  });
+  const route=router.stack.find(l=>l.route?.path==='/form').route;
+  assert.equal(route.stack[0].handle,auth);
+  for(const query of [{},{memberId:member._id}]) {
+    const response=res(); response.set=()=>response;
+    await route.stack[1].handle({user:actor,query},response);
+    assert.equal(response.body.data.history[0].createdAt,'2026-11-29');
+  }
+  assert.equal(filters[0].customer,actor._id);
+  assert.deepEqual(filters[1],{tenantId:'tenant',customer:member._id,submittedBy:actor._id});
+});
