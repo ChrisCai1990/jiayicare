@@ -74,18 +74,18 @@ router.post('/submit', auth, async (req, res) => {
   }
   if (saved.followUpRequested && saved.contactUser) {
     const conversationId = saved.contactUser + '_planner';
-    const summary = recommendation(saved.answers);
+    const opening = require('../utils/serviceNeedsDialogue').opening(saved.answers);
     const key = 'needs-receipt:' + receipt;
     const message = { user: saved.contactUser, type: 'planner', sender: '健康规划师 · 自动接待', conversationId,
-      content: '健康服务需求问卷已收到。您最想解决的是“' + saved.answers.goal + '”。' + summary + ' 您可以回复“公益指导”“服务费用”或“人工跟进”，也可以直接补充您的需求。' };
+      action: { type:'service_needs_dialogue', receipt, step:'confirm' }, content: opening };
     const Message = require('../models/Message');
     try { await Message.updateOne({ dedupeKey: key }, { $setOnInsert: message }, { upsert: true }); }
     catch (e) { if (e.code !== 11000 || !await Message.exists({ dedupeKey: key })) throw e; }
   }
-  res.json({ data: { summary: recommendation(saved.answers), openPlanner: !!saved.followUpRequested && String(saved.contactUser) === String(req.user._id) } });
+  res.json({ data: { summary: saved.followUpRequested ? '问卷已收到，健康规划师会通过选定联系人的会话确认需求。' : recommendation(saved.answers), openPlanner: !!saved.followUpRequested && String(saved.contactUser) === String(req.user._id) } });
 });
 const staffRouter = express.Router();
-staffRouter.use(staffAuth, checkPermission('questionnaires', 'view'));
+staffRouter.use(staffAuth, checkPermission('followups', 'view'));
 staffRouter.use((req, res, next) => req.staff.role === 'healthPlanner'
   ? next() : res.status(403).json({ message: '答卷仅供本机构健康规划师查看' }));
 staffRouter.get('/pending-count', async (req, res) => {

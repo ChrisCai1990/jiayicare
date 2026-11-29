@@ -2311,7 +2311,8 @@ router.get('/today-issued-tasks', staffAuth, checkPermission('followups', 'view'
   const start = new Date(day + 'T00:00:00+08:00');
   const range = { $gte: start, $lt: new Date(start.getTime() + 86400000) };
   const { humanFollowUpQuery } = require('../utils/humanFollowUpQuery');
-  const [tasks, referrals] = await Promise.all([
+  const [needs, tasks, referrals] = await Promise.all([
+    req.staff.role === 'healthPlanner' ? require('../models/ServiceNeedsReply').find({tenantId:req.staff.tenantId,createdAt:range,followUpRequested:true}).select('createdAt handled answers.goal').lean() : [],
     FollowUp.find({
       assignedTo: req.staff._id, isBlocked: { $ne: true }, aiStatus: { $ne: 'pending' },
       $or: [{ assignedAt: range }, { assignedAt: null, createdAt: range }],
@@ -2323,6 +2324,7 @@ router.get('/today-issued-tasks', staffAuth, checkPermission('followups', 'view'
       .select('patientId reason content status createdAt').populate('patientId', 'name').lean(),
   ]);
   const items = [
+    ...needs.map(row => ({id:row._id,kind:'serviceNeeds',title:'健康服务需求问卷',details:row.answers?.goal,issued:row.createdAt,status:row.handled?'completed':'pending'})),
     ...tasks.map(t => ({ id: String(t._id), kind: 'task', title: t.theme || '指派任务', details: t.plannedContent || t.content,
       patient: t.patientId?.name, scheduled: t.date, issued: t.assignedAt || t.createdAt, status: t.status })),
     ...referrals.map(r => ({ id: String(r._id), kind: 'referral', title: r.reason || '岗位转介', details: r.content,
@@ -9647,7 +9649,7 @@ router.get('/notifications', staffAuth, async (req, res) => {
   let serviceNeedsCount;
   if (staff.role === 'healthPlanner' && staff.tenantId) {
     const role = staff.customRoleId && await require('../models/StaffRole').findById(staff.customRoleId).select('permissions').lean();
-    if (!role || role.permissions?.questionnaires?.view) serviceNeedsCount = await require('../models/ServiceNeedsReply').countDocuments({tenantId: staff.tenantId, handled: false});
+    if (!role || role.permissions?.followups?.view) serviceNeedsCount = await require('../models/ServiceNeedsReply').countDocuments({tenantId: staff.tenantId, handled: false});
   }
   let metabolicHelps = [], metabolicHelpCount = 0;
   if (staff.role === 'healthManager') {

@@ -146,7 +146,7 @@ export default function HomePage() {
       </div>
 
       {workbenchReminder.error && <div role="alert" className="workbench-reminder-error">部分待办未能刷新{workbenchReminder.failedSources?.length ? `（${workbenchReminder.failedSources.join('、')}）` : ''}，已保留上次结果。<button className="btn btn-secondary btn-sm" onClick={workbenchReminder.refresh}>刷新待办</button></div>}
-      {staff?.role === 'healthPlanner' && hasModulePermission(staff, 'questionnaires', 'view') && <ServiceNeedsPanel planner />}
+      {staff?.role === 'healthPlanner' && hasModulePermission(staff, 'followups', 'view') && <ServiceNeedsPanel planner />}
       {/* 数据卡片 */}
       <div className="stats-grid home-stats">
         <StatCard icon="📞" label="今日随访" value={reports?.today ? <FollowUpStatValue {...reports.today} /> : '-'} color="#0077B6" compact />
@@ -166,9 +166,9 @@ export default function HomePage() {
           {issuedTasks.data?.items.length === 0 && !issuedTasks.error && <p>今天还没有下达给你的新任务。</p>}
           {issuedTasks.data?.items.map(item => <article key={item.kind + item.id}>
             <strong>{item.patient && item.patient + ' · '}{item.title}</strong>
-            <div className="issued-task-meta">{item.kind === 'referral' ? '岗位转介' : '指派任务'} · {ISSUED_STATUS[item.status] || item.status} · {issuedTime.format(new Date(item.issued))} 下达
+            <div className="issued-task-meta">{item.kind === 'serviceNeeds' ? '客户提交问卷' : item.kind === 'referral' ? '岗位转介' : '指派任务'} · {ISSUED_STATUS[item.status] || item.status} · {issuedTime.format(new Date(item.issued))} 下达
               {item.scheduled && ' · 计划执行 ' + scheduledDate.format(new Date(item.scheduled))}</div>
-            {item.details && <div className="issued-task-details">{item.details}</div>}
+            {item.kind === 'serviceNeeds' && <button onClick={() => nav('/notifications', {state:{tab:'serviceNeeds'}})}>查看需求答卷</button>}{item.details && <div className="issued-task-details">{item.details}</div>}
           </article>)}
         </div>
       </section>}

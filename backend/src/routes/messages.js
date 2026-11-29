@@ -309,14 +309,12 @@ router.post('/', auth, async (req, res) => {
     // Human-only applies to every role, including nutritionist; no client supplied
     // AI analysis may create an unreviewed assistant message.
     if (req.surveyPlannerChat && to === 'planner') {
-      const scripts = {
-        公益指导: '公益指导可以帮助您了解医院挂号方式和选择医生。请告诉我您打算去哪家医院，或想了解哪个科室。',
-        服务费用: '按次服务约 300–2000 元，具体以商城产品为准。您想先了解一次门诊协助，还是按年持续管理？',
-        人工跟进: '您的人工跟进请求已收到。健康规划师可以在这个会话中查看问卷并回复您。'
-      };
-      const answer = Object.hasOwn(scripts, content.trim()) && scripts[content.trim()];
+      const latest = await Message.findOne({conversationId, type:'planner', $or:[{'action.type':'service_needs_dialogue'},{dedupeKey:/^needs-receipt:/}]}).sort({createdAt:-1,_id:-1}).select('action dedupeKey').lean();
+      const receipt = latest?.action?.receipt || latest?.dedupeKey?.slice('needs-receipt:'.length);
+      const survey = receipt && await require('../models/ServiceNeedsReply').findOne({_id:receipt,contactUser:req.user._id,tenantId:req.user.tenantId,handled:false}).select('answers').lean();
+      const answer = survey && require('../utils/serviceNeedsDialogue').respond(content,latest.action?.step || 'confirm',survey.answers);
       if (answer) {
-        const reply = await Message.create({ user: req.user._id, conversationId, type: 'planner', sender: '健康规划师 · 自动接待', content: answer });
+        const reply = await Message.create({user:req.user._id, conversationId, type:'planner', sender:'健康规划师 · 自动接待', content:answer.text, action:{type:'service_needs_dialogue',receipt,step:answer.step}});
         ssePublish(conversationId, { type: 'message', data: reply });
         return;
       }
