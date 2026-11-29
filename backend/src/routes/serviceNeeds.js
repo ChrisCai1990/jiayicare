@@ -13,7 +13,7 @@ const shareSchema = new mongoose.Schema({ _id: String, tenantId: { type: id, req
 const Share = mongoose.model('ServiceNeedsShare', shareSchema);
 const replySchema = new mongoose.Schema({
   tenantId: { type: id, required: true }, sender: { type: id, default: null },
-  _id: String, answers: Object, phone: String, budget: String,
+  _id: String, answers: Object, phone: String, budget: String, monthlyBudget: String,
   note: String, handled: { type: Boolean, default: false }
 }, { timestamps: true });
 replySchema.index({ tenantId: 1, sender: 1, createdAt: -1 });
@@ -36,16 +36,16 @@ router.get('/form', async (req, res) => {
   res.set('Cache-Control', 'no-store').json({ data: { questions, noNeed, receipt: random(), contact: owner.contact } });
 });
 router.post('/submit', async (req, res) => {
-  const { from, receipt, phone = '', budget = '', note = '', consent } = req.body;
+  const { from, receipt, phone = '', budget = '', monthlyBudget = '', note = '', consent } = req.body;
   const owner = await source(from);
   if (!owner) return res.status(404).json({ message: '此分享入口已失效' });
   const answers = readAnswers(req.body.answers);
   if (!answers || typeof receipt !== 'string' || !/^[a-f0-9]{32}$/.test(receipt)) return res.status(400).json({ message: '请填写完整后提交' });
   const wantsHelp = answers.goal !== noNeed;
   if (wantsHelp && (consent !== true || typeof phone !== 'string' || !/^1\d{10}$/.test(phone))) return res.status(400).json({ message: '请确认联系电话和联系授权' });
-  if (typeof note !== 'string' || note.length > 200 || typeof budget !== 'string' || (budget && !/^\d{1,7}$/.test(budget))) return res.status(400).json({ message: '请检查预算或补充说明' });
+  if (typeof note !== 'string' || note.length > 200 || ![budget, monthlyBudget].every(amount => typeof amount === 'string' && /^\d{0,7}$/.test(amount))) return res.status(400).json({ message: '请检查预算或补充说明' });
   try {
-    await Reply.create({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, answers, phone: wantsHelp ? phone : '', budget: wantsHelp ? budget : '', note: wantsHelp ? note : '', handled: !wantsHelp });
+    await Reply.create({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, answers, phone: wantsHelp ? phone : '', budget: wantsHelp ? budget : '', monthlyBudget: wantsHelp ? monthlyBudget : '', note: wantsHelp ? note : '', handled: !wantsHelp });
   } catch (error) {
     if (error.code !== 11000) throw error;
     const prior = await Reply.findOne({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender }).select('answers').lean();

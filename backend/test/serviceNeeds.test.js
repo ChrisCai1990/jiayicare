@@ -27,3 +27,9 @@ test('分享答卷按机构和推送人限定，首页答卷仅规划师额外�
     tenantId: 'institution-a', sender: { $in: ['staff-a', null] },
   });
 });
+test('目前还不确定必须单选，其他困难可多选', () => {
+  const { options, exclusive } = questions.find(q => q.key === 'barriers');
+  assert.equal(readAnswers({ ...complete, barriers: [exclusive, options[0]] }), null);
+  assert.deepEqual(readAnswers({ ...complete, barriers: [exclusive] }).barriers, [exclusive]);
+  assert.deepEqual(readAnswers({ ...complete, barriers: options.slice(0, 2) }).barriers, options.slice(0, 2));
+});
