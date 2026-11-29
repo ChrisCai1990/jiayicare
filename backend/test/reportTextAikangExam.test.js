@@ -54,4 +54,8 @@ test('ordinary chest CT is not classified as low-dose screening CT', () => {
   const lowDose = { node: { id: '肺癌早筛|胸部（低剂量螺旋）CT' } };
   assert.deepEqual(filterUnsupportedCtProtocol({ itemType: 'imaging', name: '胸部（CT）' }, [lowDose]), []);
   assert.deepEqual(filterUnsupportedCtProtocol({ itemType: 'imaging', name: '胸部低剂量CT' }, [lowDose]), [lowDose]);
+  const configured = { node: { ...lowDose.node, aliases: ['（体检专用）胸部CT平扫'] } };
+  const item = { itemType: 'imaging', name: '(体检专用)胸部 CT 平扫' };
+  assert.deepEqual(filterUnsupportedCtProtocol(item, [configured]), [configured]);
+  assert.deepEqual(filterUnsupportedCtProtocol({ ...item, name: '胸部CT增强' }, [configured]), []);
 });
