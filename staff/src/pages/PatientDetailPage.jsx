@@ -3316,10 +3316,16 @@ export default function PatientDetailPage() {
       document.getElementById('customer-chat-images')?.scrollIntoView({ block: 'start' })
     }
   }, [tab, focusedChatImageId, chatImagesLoading])
+  const removeReviewedChatImage = messageId => {
+    setChatImages(previous => previous.filter(item => String(item._id) !== String(messageId)))
+    if (focusedChatImageId) nav(`/patients/${id}?tab=reports`, { replace: true, state: {} })
+    else loadChatImages(1)
+  }
   const archiveChatImage = async messageId => {
     setArchivingChatImageId(String(messageId))
     try {
       const result = await staffAPI.archiveChatImageReport(id, messageId)
+      removeReviewedChatImage(messageId)
       await loadReports()
       toast(result.duplicate ? '这组图片已在原始资料中' : '已归入原始资料，请核对资料类型与日期')
     } catch (error) { toast('归档失败：' + (error.message || '请稍后重试')) }
@@ -3329,9 +3335,8 @@ export default function PatientDetailPage() {
     setReviewingChatImageId(String(messageId))
     try {
       const result = await staffAPI.setChatImageDisposition(id, messageId, action)
-      setChatImages(previous => action === 'exclude' ? previous.filter(item => String(item._id) !== String(messageId))
-        : previous.map(item => String(item._id) === String(messageId) ? { ...item, ...result.data } : item))
-      if (action === 'exclude' && focusedChatImageId === String(messageId)) nav(`/patients/${id}?tab=reports`, { replace: true, state: {} })
+      if (action === 'exclude') removeReviewedChatImage(messageId)
+      else setChatImages(previous => previous.map(item => String(item._id) === String(messageId) ? { ...item, ...result.data } : item))
       toast(action === 'exclude' ? '已从原始资料区域移除，图片仍保留在客户对话中' : '已恢复待处理')
     } catch (error) { toast('处理失败：' + (error.message || '请稍后重试')) }
     finally { setReviewingChatImageId('') }
@@ -11369,19 +11374,18 @@ export default function PatientDetailPage() {
             <div className="card" id="customer-chat-images" style={{ marginBottom: 16, padding: 16 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <div><strong>待核对会话图片</strong><span style={{ color: '#789287', fontSize: 12, marginLeft: 8 }}>核对后归入报告审核，或选择暂不纳入；后者仅保留在原对话中</span></div>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadChatImages(1)} disabled={chatImagesLoading}>刷新</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadChatImages(1, focusedChatImageId)} disabled={chatImagesLoading}>刷新</button>
               </div>
               {chatImagesError && <div role="alert" style={{ color: '#B42318', marginTop: 10 }}>{chatImagesError}</div>}
               {focusedChatImageId && <div style={{ marginTop: 10, fontSize: 12, color: '#4A6558' }}>正在查看工作台指定图片。<button type="button" className="btn btn-secondary btn-sm" onClick={() => nav(`/patients/${id}?tab=reports`, { replace: true, state: {} })}>查看全部会话图片</button></div>}
-              {!chatImagesLoading && !chatImages.length && !chatImagesError && <div style={{ color: '#789287', marginTop: 12 }}>{focusedChatImageId ? '指定的会话图片不存在或已撤回' : '暂无客户会话图片'}</div>}
+              {!chatImagesLoading && !chatImages.length && !chatImagesError && <div style={{ color: '#789287', marginTop: 12 }}>{focusedChatImageId ? '指定图片已处理、已撤回或不存在' : '暂无待核对的会话图片'}</div>}
               {chatImages.map(message => {
-                const archived = reports.some(report => String(report.sourceChatMessageId || '') === String(message._id))
                 return <div key={message._id} style={{ borderTop: '1px solid #E6EEE9', paddingTop: 12, marginTop: 12 }}>
                   <div style={{ fontSize: 12, color: '#789287', marginBottom: 8 }}>{new Date(message.createdAt).toLocaleString('zh-CN')} · 客户发送至{({ manager: '健管专员', doctor: '健康顾问', nutritionist: '营养师', planner: '健康规划师', medicalAssistant: '就医专员' })[message.recipient] || '医护端'}</div>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{message.imageUrls.map((url, index) => <button type="button" key={`${message._id}-${index}`} onClick={() => setPreviewImageUrl(url)} style={{ border: 0, padding: 0, background: 'none', cursor: 'zoom-in' }} aria-label={`查看会话图片 ${index + 1}`}><img src={url} alt={`客户会话图片 ${index + 1}`} style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8 }} /></button>)}</div>
                   {message.content && <div style={{ fontSize: 12, color: '#4A6558', marginTop: 6 }}>{message.content}</div>}
                   {['healthManager', 'superadmin'].includes(staff?.role) && <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
-                    {archived ? <span style={{ color: '#1E6B50', fontSize: 12 }}>已归入报告</span> : <><button type="button" className="btn btn-secondary btn-sm" disabled={archivingChatImageId === String(message._id) || reviewingChatImageId === String(message._id)} onClick={() => archiveChatImage(message._id)}>{archivingChatImageId === String(message._id) ? '归档中…' : '归入报告审核'}</button><button type="button" className="btn btn-secondary btn-sm" disabled={archivingChatImageId === String(message._id) || reviewingChatImageId === String(message._id)} onClick={() => reviewChatImage(message._id, 'exclude')}>暂不纳入</button></>}
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={archivingChatImageId === String(message._id) || reviewingChatImageId === String(message._id)} onClick={() => archiveChatImage(message._id)}>{archivingChatImageId === String(message._id) ? '归档中…' : '归入报告审核'}</button><button type="button" className="btn btn-secondary btn-sm" disabled={archivingChatImageId === String(message._id) || reviewingChatImageId === String(message._id)} onClick={() => reviewChatImage(message._id, 'exclude')}>暂不纳入</button>
                   </div>}
                 </div>
               })}

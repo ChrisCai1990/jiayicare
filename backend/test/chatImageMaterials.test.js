@@ -36,7 +36,7 @@ function fixture({ assigned = true, messageUser = patientId, existing = null, cr
     mongoose: { isValidObjectId: value => /^[a-f0-9]{24}$/.test(String(value)) },
     User: { findOne: () => ({ select: () => ({ lean: async () => ({ _id: patientId, tenantId, assignedHealthManager: assigned ? staffId : 'eeeeeeeeeeeeeeeeeeeeeeee' }) }) }) },
     Message: {
-      find: filter => { listFilter = filter; return { select: () => ({ sort: () => ({ skip: () => ({ limit: () => ({ lean: async () => disposition === 'excluded' && filter.materialDisposition?.$ne === 'excluded' ? [] : [{ _id: messageId, imageUrls: urls, createdAt: new Date(), recipient: 'manager' }] }) }) }) }) }; },
+      find: filter => { listFilter = filter; return { select: () => ({ sort: () => ({ skip: () => ({ limit: () => ({ lean: async () => (filter._id.$nin.includes(messageId) || disposition === 'excluded' && filter.materialDisposition?.$ne === 'excluded') ? [] : [{ _id: messageId, imageUrls: urls, createdAt: new Date(), recipient: 'manager' }] }) }) }) }) }; },
       findOne: () => ({ select: () => ({ lean: async () => messageUser === patientId ? { imageUrls: urls, createdAt: new Date(), materialDisposition: disposition } : null }) }),
       findOneAndUpdate: (filter, update) => {
         reviewUpdate = { filter, update };
@@ -44,6 +44,11 @@ function fixture({ assigned = true, messageUser = patientId, existing = null, cr
       },
     },
     MedicalReport: {
+      distinct: async (field, filter) => {
+        assert.equal(field, 'sourceChatMessageId');
+        assert.equal(filter.user, patientId);
+        return existing ? [messageId] : [];
+      },
       findOne: async () => existing,
       exists: async () => !!existing,
       create: async value => { if (createFails) throw new Error('database unavailable'); created = value; return { _id: 'ffffffffffffffffffffffff', ...value }; },
@@ -86,7 +91,7 @@ test('workbench can open one specific pending image', async () => {
   assert.equal(result.code, 200);
   assert.equal(result.payload.data[0]._id, messageId);
   assert.equal(result.payload.hasMore, false);
-  assert.equal(f.listFilter._id, messageId);
+  assert.equal(f.listFilter._id.$eq, messageId);
 });
 
 test('another staff member cannot read or archive images', async () => {
@@ -145,4 +150,14 @@ test('another staff member cannot mark an image excluded', async () => {
   const f = fixture({ assigned: false });
   assert.equal((await f.call('patch', { body: { action: 'exclude' } })).code, 403);
   assert.equal(f.reviewUpdate, undefined);
+});
+
+test('previously archived images are absent from both the queue and a focused link', async () => {
+  const f = fixture({ existing: { sourceChatMessageId: messageId } });
+  for (const query of [{}, { messageId }]) {
+    const result = await f.call('get', { query });
+    assert.equal(result.code, 200);
+    assert.equal(result.payload.data.length, 0);
+    assert.equal(result.payload.hasMore, false);
+  }
 });

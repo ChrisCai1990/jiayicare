@@ -14105,7 +14105,12 @@ router.get('/patients/:id/chat-images', staffAuth, async (req, res) => {
     if (focusId && !mongoose.isValidObjectId(focusId)) return res.status(400).json({ success: false, message: '会话消息无效' });
     const page = Math.max(1, Math.min(1000, Number.parseInt(req.query.page, 10) || 1));
     const limit = 30;
-    const filter = { user: patient._id, type: 'user', recalled: { $ne: true }, materialDisposition: { $ne: 'excluded' }, ...(focusId ? { _id: focusId } : {}), $or: [{ imageUrl: { $type: 'string', $ne: '' } }, { 'imageUrls.0': { $exists: true } }] };
+    const archivedIds = await MedicalReport.distinct('sourceChatMessageId', {
+      user: patient._id, sourceChatMessageId: focusId || { $type: 'string' },
+    });
+    const messageIdFilter = { $nin: archivedIds.filter(id => mongoose.isValidObjectId(id)) };
+    if (focusId) messageIdFilter.$eq = focusId;
+    const filter = { user: patient._id, type: 'user', recalled: { $ne: true }, materialDisposition: { $ne: 'excluded' }, _id: messageIdFilter, $or: [{ imageUrl: { $type: 'string', $ne: '' } }, { 'imageUrls.0': { $exists: true } }] };
     const rows = await Message.find(filter).select('_id content createdAt recipient imageUrl imageUrls materialDisposition materialDispositionAt').sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit + 1).lean();
     const { signStoredUrl } = require('../utils/oss');
     res.json({ success: true, data: rows.slice(0, limit).map(row => ({
