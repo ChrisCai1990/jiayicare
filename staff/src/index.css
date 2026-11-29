@@ -648,6 +648,12 @@ textarea.form-control { resize: vertical; }
 .issued-tasks .card-body { max-height: 50vh; overflow-y: auto; }
 .issued-tasks article { padding: 12px 0; overflow-wrap: anywhere; }
 .issued-tasks article + article { border-top: 1px solid #e3ece7; }
+.issued-card-summary { margin-top: 4px; font-size: 13px; font-weight: 600; color: #334d42; }
+.issued-task-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.issued-status { padding: 3px 10px; border-radius: 12px; background: #fff0d4; color: #784400; font-size: 13px; font-weight: 700; }
+.issued-status-completed { color: #145139; background: #dff3e6; }
+.issued-status-in_progress, .issued-status-accepted { color: #184a78; background: #e4f1fb; }
+.issued-status-cancelled, .issued-status-rejected { color: #525759; background: #eceeee; }
 .issued-task-meta { color: #52685d; margin: 4px 0; font-size: 13px; }
 .issued-task-details { white-space: pre-wrap; }
 .home-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
