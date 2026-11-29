@@ -65,4 +65,14 @@ async function entryCode(source) {
   return { source: sourceKey, label: ENTRY_SOURCES[sourceKey], image: response.body };
 }
 
-module.exports = { ENTRY_SOURCES, entryCode };
+async function serviceNeedsLink(from) {
+  const token = await accessToken();
+  const response = await request('https://api.weixin.qq.com/wxa/generate_urllink?access_token=' + encodeURIComponent(token), {
+    method: 'POST',
+    body: { path: 'pages/service-needs/index', query: 'from=' + from, env_version: 'release', expire_type: 1, expire_interval: 30 },
+  });
+  const data = JSON.parse(response.body.toString('utf8'));
+  if (!data.url_link) throw new Error('微信未生成问卷链接：' + (data.errmsg || '请稍后再试'));
+  return data.url_link;
+}
+module.exports = { ENTRY_SOURCES, entryCode, serviceNeedsLink };

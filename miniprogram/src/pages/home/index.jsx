@@ -335,6 +335,7 @@ export default function HomePage() {
         <Text style={{fontSize:'11px',color:colors.textMuted,display:'block',marginTop:'4px'}}>{t('健康有人管，生活更安心')}</Text>
       </View>
       <View style={{ padding: `0 ${spacing.lg}px` }}>
+        <View onClick={() => Taro.navigateTo({ url: '/pages/service-needs/index' })} style={{backgroundColor:'#fff',borderRadius:'14px',padding:'16px',marginBottom:'14px',color:colors.primary}}>就医与健康服务需求问卷 ›</View>
         <View style={{backgroundColor:'#fff',borderRadius:'18px',padding:'18px',marginBottom:'22px'}}>
           <View style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:'10px'}}>
             <View style={{flex:1,minWidth:0}}><Text style={{fontSize:'12px',color:colors.textMuted,display:'block'}}>{name}，{greeting}</Text><Text style={{fontSize:'19px',fontWeight:600,color:colors.textPrimary,display:'block',marginTop:'6px'}}>{t('照顾好今天的你')}</Text></View>

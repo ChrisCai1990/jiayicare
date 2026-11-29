@@ -68,6 +68,9 @@ app.get('/api/health', (req, res) => {
 
 // 路由
 app.use('/api/auth',    require('./routes/auth'));
+const serviceNeeds = require('./routes/serviceNeeds');
+app.use('/api/service-needs', serviceNeeds.router);
+app.use('/api/staff/service-needs', serviceNeeds.staffRouter);
 app.use('/api/account-deletion', require('./routes/accountDeletion'));
 app.use('/api/push-devices', require('./routes/pushDevices'));
 app.use('/api/staff/push-devices', require('./routes/staffPushDevices'));

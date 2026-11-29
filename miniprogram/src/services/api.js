@@ -88,6 +88,11 @@ async function request(path, options = {}) {
   }
 }
 
+export const serviceNeedsAPI = {
+  form: from => request('/service-needs/form' + (from ? '?from=' + encodeURIComponent(from) : '')),
+  submit: data => request('/service-needs/submit', { method: 'POST', body: JSON.stringify(data) }),
+};
+
 export const metabolicPilotAPI = {
   get: () => request('/metabolic-pilot/me'),
   action: data => request('/metabolic-pilot/me', {method:'POST',body:JSON.stringify(data)}),

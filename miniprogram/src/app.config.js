@@ -36,6 +36,7 @@ export default defineAppConfig({
     'pages/profile/invite/index',
     'pages/profile/partner-promotion/index',
     'pages/questionnaire/index',
+    'pages/service-needs/index',
     'pages/records/ai-health/index',
     'pages/records/medical-reports/index',
     'pages/records/ibd-fc/index',

@@ -9,6 +9,8 @@ import { getToken } from '../api'
 import { loadFollowUpPages } from '../utils/loadFollowUpPages.mjs'
 import { useWorkbenchReminder } from '../components/WorkbenchReminder'
 import ConsultationTodosPanel from '../components/ConsultationTodosPanel'
+import ServiceNeedsPanel from '../components/ServiceNeedsPanel'
+import { hasModulePermission } from '../modulePermission'
 import OrderShipmentsPanel from '../components/OrderShipmentsPanel'
 import InventoryDispatchPanel from '../components/InventoryDispatchPanel'
 import orderShipping from '../../../shared/orderShipping.cjs'
@@ -189,6 +191,7 @@ export default function HomePage() {
       </div>}
 
       <GeoReviewPanel compact={hasWorkbenchNav && !showWorkbenchView('todo', 'geo')} onCountChange={setGeoCount} onOpen={() => { setAdvisorArea('todo'); setAdvisorTodoView('geo') }} />
+      {staff && staff.role !== 'psychologist' && hasModulePermission(staff, 'questionnaires', 'view') && <ServiceNeedsPanel allowShare={hasModulePermission(staff, 'questionnaires', 'send')} />}
 
       <div style={{ display: showWorkbenchView('todo', 'review') ? undefined : 'none' }}><SymptomTodosPanel /></div>
       {isAdvisor && <div style={{ display: showWorkbenchView('progress', 'overview') ? undefined : 'none' }}><ServiceSupervisionPanel /></div>}
