@@ -1,6 +1,26 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readPrintedPage } = require('../src/utils/shawPrintedReport');
+const { readPrintedPage, mergeBoneDensityAttachments } = require('../src/utils/shawPrintedReport');
+
+test('only folds an exact scan copy into a unique printed bone-density exam', async () => {
+  const original = { sourcePage: 6, name: '腰椎骨密度检查', itemType: 'imaging', status: 'unknown',
+    findings: '腰椎骨密度总T值：0.6', diagnosis: '腰椎骨量正常' };
+  const copy = { ...original, sourcePage: 16, value: '0.6', unit: 'T值', status: 'normal', bodyPart: '腰椎' };
+  const unique = { sourcePage: 20, name: '维生素B12', value: '486', unit: 'pg/mL' };
+  const merge = (remaining, layout = '', printed = [original]) =>
+    mergeBoneDensityAttachments(printed, remaining, 12, async () => layout);
+  const rows = await merge([copy, unique]);
+  assert.deepEqual(rows.map(row => row.sourcePage), [6, 20]);
+  assert.equal(rows[0].value, '0.6');
+  assert.equal(rows[0].unit, 'T值');
+  assert.deepEqual(rows[1], unique);
+  for (const change of [{ examDate: '2026-02-28' }, { value: '-0.6' }, { diagnosis: '不同结论' },
+    { findings: '腰椎骨密度总T值：0.6\n另一项结果' }, { referenceRange: '-1 至 1' }]) {
+    assert.equal((await merge([{ ...copy, ...change }])).length, 2);
+  }
+  for (const layout of [null, '另一次检查']) assert.equal((await merge([copy], layout)).length, 2);
+  assert.equal((await merge([copy], '', [original, { ...original, sourcePage: 7 }])).length, 3);
+});
 
 function parse(part, text, boxes = [], previous = '') {
   return readPrintedPage(Buffer.alloc(0), 2, {

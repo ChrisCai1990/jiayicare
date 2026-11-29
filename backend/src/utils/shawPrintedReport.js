@@ -279,4 +279,44 @@ async function readPrintedPage(pdf, page, api) {
   };
 }
 
-module.exports = { readPrintedPage };
+// A scan may repeat a printed bone-density exam while also putting its T score
+// in a separate value field. Compare the full exam before folding that field in.
+async function mergeBoneDensityAttachments(printed, remaining, lastPrintedPage, readLayout) {
+  const clean = value => String(value ?? '').normalize('NFKC').replace(/\s+/g, '');
+  const printedRows = printed.map(row => ({ ...row }));
+  const result = [...printedRows];
+  const layoutByPage = new Map();
+  for (const row of remaining) {
+    const page = Number(row.sourcePage);
+    const value = clean(row.value);
+    if (page > lastPrintedPage && row.itemType === 'imaging' && clean(row.name) === '腰椎骨密度检查'
+        && /^[+-]?\d+(?:\.\d+)?$/.test(value) && clean(row.unit) === 'T值'
+        && clean(row.findings) === '腰椎骨密度总T值:' + value && clean(row.diagnosis)
+        && (!row.conclusion || clean(row.conclusion) === clean(row.diagnosis)) && !row.referenceRange
+        && (!row.bodyPart || clean(row.bodyPart) === '腰椎') && !row.reviewIssues?.length) {
+      const originals = printedRows.filter(item => Number(item.sourcePage) <= lastPrintedPage
+        && item.itemType === row.itemType && clean(item.name) === clean(row.name)
+        && clean(item.findings) === clean(row.findings) && clean(item.diagnosis) === clean(row.diagnosis)
+        && ['examDate', 'institution', 'specimen', 'modality'].every(key => clean(item[key]) === clean(row[key]))
+        && (!item.value || clean(item.value) === value) && (!item.unit || clean(item.unit) === 'T值')
+        && (!row.screeningKey || row.screeningKey === item.screeningKey)
+        && (!item.status || item.status === 'unknown' || !row.status || row.status === 'unknown' || item.status === row.status));
+      if (originals.length === 1) {
+        if (!layoutByPage.has(page)) layoutByPage.set(page, await readLayout(page));
+        const layout = layoutByPage.get(page);
+        if (typeof layout === 'string' && !layout.trim()) {
+          const original = originals[0];
+          original.value = row.value;
+          original.unit = row.unit;
+          if (!original.bodyPart) original.bodyPart = row.bodyPart;
+          if (!original.status || original.status === 'unknown') original.status = row.status || original.status;
+          continue;
+        }
+      }
+    }
+    result.push(row);
+  }
+  return result;
+}
+
+module.exports = { readPrintedPage, mergeBoneDensityAttachments };

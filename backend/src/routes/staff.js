@@ -19965,10 +19965,12 @@ async function runReportParseControlled(reportId) {
         }
         const printedRows = [...printedPages.values()].flatMap(page => page.items);
         const matched = await classifyItemsAsync(printedRows);
-        classified = sortReportItemsBySource([
-          ...classified.filter(row => !printedPages.has(Number(row.sourcePage))),
-          ...matched.map(normalizeExplicitNormalStatus),
-        ]);
+        const merged = await require('../utils/shawPrintedReport').mergeBoneDensityAttachments(
+          matched.map(normalizeExplicitNormalStatus),
+          classified.filter(row => !printedPages.has(Number(row.sourcePage))),
+          Math.max(...printedPages.keys()),
+          page => require('../utils/reportOcrWords').readPdfPageLayout(pdfBuf, page).catch(() => null));
+        classified = sortReportItemsBySource(merged);
       }
       const parsedItemDates = [...new Set(classified.map(item => normalizeReportDate(item.examDate)).filter(Boolean))];
       const resolvedCheckDate = parsedItemDates.length === 1 ? parsedItemDates[0] : parsedItemDates.length > 1 ? '' : normalizeReportDate(checkDate);
