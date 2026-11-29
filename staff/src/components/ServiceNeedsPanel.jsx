@@ -42,7 +42,8 @@ export default function ServiceNeedsPanel({ allowShare }) {
         <p>{row.sender?'我的分享':'小程序首页'} · {new Date(row.createdAt).toLocaleString()}</p>
         {data.questions.filter(q=>row.answers[q.key]).map(q=><div key={q.key}>{q.title}　{[].concat(row.answers[q.key]).join('、')}</div>)}
         {row.phone && <div>联系电话　{row.phone}</div>}{row.budget && <div>单次预算上限　{row.budget} 元</div>}
-        {row.monthlyBudget && <div>长期管理预算上限　{row.monthlyBudget} 元/月</div>}
+        {row.annualBudget && <div>长期管理年度预算上限　{row.annualBudget} 元/年</div>}
+        {row.monthlyBudget && <div>长期管理预算（原按月填写）　{row.monthlyBudget} 元/月</div>}
         {row.note && <p>{row.note}</p>}
         {!row.handled && <button className="btn btn-secondary" onClick={()=>handled(row._id)}>标记已处理</button>}
       </article>)}

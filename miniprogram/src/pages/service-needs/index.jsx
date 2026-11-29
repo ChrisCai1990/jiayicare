@@ -12,7 +12,7 @@ export default function ServiceNeeds() {
   const [answers, setAnswers] = useState({})
   const [phone, setPhone] = useState('')
   const [budget, setBudget] = useState('')
-  const [monthlyBudget, setMonthlyBudget] = useState('')
+  const [annualBudget, setAnnualBudget] = useState('')
   const [note, setNote] = useState('')
   const [consent, setConsent] = useState(false)
   const [error, setError] = useState('')
@@ -58,7 +58,7 @@ export default function ServiceNeeds() {
     lock.current = true
     setBusy(true)
     try {
-      const r = await serviceNeedsAPI.submit({ from: from || undefined, receipt: form.receipt, answers, phone, budget, monthlyBudget, note, consent })
+      const r = await serviceNeedsAPI.submit({ from: from || undefined, receipt: form.receipt, answers, phone, budget, annualBudget, note, consent })
       setResult(r.data.summary)
     } catch (e) { setError(e.message) }
     finally { lock.current = false; setBusy(false) }
@@ -90,8 +90,8 @@ export default function ServiceNeeds() {
         <View className="needs-description">两项均为选填，可只填写您考虑的服务。</View>
         <View className="needs-label">单次服务预算上限</View>
         <View className="needs-field"><Input type="number" maxlength={7} value={budget} placeholder="请输入金额" onInput={e => setBudget(e.detail.value)}/><Text>元/次</Text></View>
-        <View className="needs-label">长期管理预算上限</View>
-        <View className="needs-field"><Input type="number" maxlength={7} value={monthlyBudget} placeholder="请输入每月金额" onInput={e => setMonthlyBudget(e.detail.value)}/><Text>元/月</Text></View>
+        <View className="needs-label">长期管理年度预算上限</View>
+        <View className="needs-field"><Input type="number" maxlength={7} value={annualBudget} placeholder="请输入全年预算" onInput={e => setAnnualBudget(e.detail.value)}/><Text>元/年</Text></View>
       </View>
       <View className="needs-card"><View className="needs-heading">联系与补充</View>
         <View className="needs-label">您的联系电话</View><View className="needs-field"><Input type="number" maxlength={11} value={phone} placeholder="填写本人的手机号" onInput={e => setPhone(e.detail.value)}/></View>
