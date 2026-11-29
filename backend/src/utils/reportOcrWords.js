@@ -60,18 +60,33 @@ function parseLayoutResultPairs(layoutText, pageNum) {
   return pairs;
 }
 
-function compareShadowPairsToItems(pairs, reportItems) {
+function compareShadowPairsToItems(pairs, reportItems, eyeGaps) {
   const normalize = value => String(value || '').normalize('NFKC').toLowerCase()
     .replace(/[\s，,、:：;；()（）\[\]【】\-_/]/g, '');
   const existing = new Set((reportItems || []).map(item =>
     `${Number(item.sourcePage) || 1}|${normalize(item.name)}|${normalize(item.value)}`));
+  const eyeLines = new Map();
+  for (const item of reportItems || []) {
+    if (item.itemType !== 'imaging' || !/^眼科(?:体检|检查)?$/.test(item.name)) continue;
+    const page = Number(item.sourcePage) || 1;
+    const lines = eyeLines.get(page) || new Set();
+    for (const line of String(item.findings || '').split(/\r?\n/)) {
+      const cells = line.normalize('NFKC').trim().match(/^(.+?)(?:\s*:\s*|\s+)([^\s:]+)$/);
+      if (cells) lines.add(normalize(cells[1]) + '|' + cells[2]);
+    }
+    eyeLines.set(page, lines);
+  }
   const seen = new Set();
   let matched = 0;
   for (const row of pairs || []) {
     const key = `${Number(row.page) || 1}|${normalize(row.name)}|${normalize(row.value)}`;
     if (!normalize(row.name) || !normalize(row.value) || seen.has(key)) continue;
     seen.add(key);
-    if (existing.has(key)) matched++;
+    const page = Number(row.page) || 1;
+    const eyePair = normalize(row.name) + '|' + String(row.value).normalize('NFKC').trim();
+    if (existing.has(key) || eyeLines.get(page)?.has(eyePair)) matched++;
+    else if (eyeGaps && eyeLines.has(page) && /眼|视力|前房|虹膜|角膜|晶体|玻璃体/.test(row.name))
+      eyeGaps.push({ page, name: row.name, value: row.value });
   }
   return { candidateRows: seen.size, matchedRows: matched, uncoveredRows: seen.size - matched };
 }
@@ -137,7 +152,9 @@ async function auditPdfTextCoverage(pdfBuffer, reportItems, pageNumbers) {
             ...structured.items.map(item => ({ page, name: item.name, value: item.value, source: 'pdf_text_table' })));
         }
         if (!pairs.length) continue;
-        const counts = compareShadowPairsToItems(pairs, reportItems);
+        const eyeGaps = [];
+        const counts = compareShadowPairsToItems(pairs, reportItems, eyeGaps);
+        if (eyeGaps.length) (result.eyeGaps ||= []).push(...eyeGaps);
         result.checkedPages++;
         result.candidateRows += counts.candidateRows;
         result.matchedRows += counts.matchedRows;

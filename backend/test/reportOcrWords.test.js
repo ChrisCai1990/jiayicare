@@ -53,6 +53,23 @@ test('shadow coverage counts unique same-page name and value pairs only', () => 
   ]), { candidateRows: 2, matchedRows: 1, uncoveredRows: 1 });
 });
 
+test('eye coverage checks each same-page label and its entire signed value', () => {
+  const pairs = parseLayoutResultPairs('左眼裸视力    1.1\n右眼裸视力    1.0', 4);
+  for (const [findings, names] of [
+    ['左眼裸视力　1.1\n右眼裸视力　1.0', []],
+    ['左眼裸视力　1.1', ['右眼裸视力']],
+    ['左眼裸视力　1.0\n右眼裸视力　1.1', ['左眼裸视力', '右眼裸视力']],
+    ['左眼裸视力　-1.1\n右眼裸视力　1.01', ['左眼裸视力', '右眼裸视力']],
+  ]) {
+    const gaps = [];
+    const item = { name: '眼科体检', itemType: 'imaging', sourcePage: 4, findings };
+    const otherPage = { ...item, sourcePage: 5, findings: '右眼裸视力　1.0' };
+    const result = compareShadowPairsToItems(pairs, [item, otherPage], gaps);
+    assert.equal(result.uncoveredRows, names.length);
+    assert.deepEqual(gaps.map(row => row.name), names);
+  }
+});
+
 test('OCR adapters reject invalid input before invoking local binaries', async () => {
   await assert.rejects(readPdfPageTextBoxes(Buffer.from('pdf'), 0), /页码/);
   await assert.rejects(readScanImageWords(Buffer.alloc(0)), /内容无效/);

@@ -13892,6 +13892,7 @@ export default function PatientDetailPage() {
                   const attN = abn.filter(it => it.status === 'attention').length
                   const rangeMismatches = reportRangeMismatches(labRows.map(({ it }) => it))
                   const textLayerGap = ocrReviewReport.parseJob?.textCoverage?.pagesWithGaps?.includes(activePage)
+                  const eyeGaps = ocrReviewReport.parseJob?.textCoverage?.eyeGaps?.filter(row => row.page === activePage) || []
                   return (
                     <>
                       {(() => {
@@ -13940,6 +13941,7 @@ export default function PatientDetailPage() {
                       {/* 异常快览仅适用于检验数值，不用于处方。 */}
                       {!isPrescription && <div style={{ padding: '12px 14px', background: abn.length ? '#FFF7F5' : '#F3FAF6', borderRadius: 8, marginBottom: 12, border: `1px solid ${abn.length ? '#FAD9D2' : '#CDEBDD'}` }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: '#1A2B24', marginBottom: abn.length ? 8 : 0 }}>
+                          {eyeGaps.length > 0 && <div>请核对眼科原文：{eyeGaps.map(row => `${row.name} ${row.value}`).join('、')}</div>}
                           本页检验指标 {labRows.length} 项{imgRows.length > 0 ? ` · 本页影像/检查 ${imgRows.length} 项` : ''}
                           {abnN > 0 && <span style={{ color: '#DC3545', marginLeft: 8 }}>异常 {abnN}</span>}
                           {attN > 0 && <span style={{ color: '#D97706', marginLeft: 8 }}>注意 {attN}</span>}
