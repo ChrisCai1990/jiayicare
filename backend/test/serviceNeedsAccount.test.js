@@ -108,3 +108,25 @@ test('重新进入时按机构和档案读取历史，代填人仅查看自己�
   assert.equal(filters[0].customer,actor._id);
   assert.deepEqual(filters[1],{tenantId:'tenant',customer:member._id,submittedBy:actor._id});
 });
+test('开始或恢复跟进均保留待办，完成才关闭；旧页面不能覆盖别人的新状态', async t => {
+  const route=staffRouter.stack.find(l=>l.route?.path==='/replies/:id/follow-up').route;
+  const write=t.mock.method(Reply,'updateOne',async()=>({matchedCount:1}));
+  const change=async(previous,next)=>{
+    const response=res();
+    await route.stack[0].handle({params:{id:'a'.repeat(32)},body:{previous,next},staff:{role:'healthPlanner',tenantId:'tenant'}},response);
+    return response.code;
+  };
+  for(const previous of ['pending','completed']) {
+    assert.equal(await change(previous,'active'),200);
+    const [filter,update]=write.mock.calls.at(-1).arguments;
+    assert.equal(filter.tenantId,'tenant');
+    assert.equal(filter.handled,previous==='completed');
+    assert.equal(update.$set.handled,false);
+    assert.ok(update.$set.followUpStartedAt instanceof Date);
+  }
+  assert.equal(await change('active','completed'),200);
+  assert.equal(write.mock.calls.at(-1).arguments[1].$set.handled,true);
+  assert.equal(await change('pending','completed'),400);
+  write.mock.mockImplementation(async()=>({matchedCount:0}));
+  assert.equal(await change('active','completed'),409);
+});

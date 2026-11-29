@@ -104,6 +104,22 @@ staffRouter.get('/replies', async (req, res) => {
   const rows = await Reply.find(filter).populate({ path: 'customer', select: 'name', match: { tenantId: req.staff.tenantId, isDeleted: { $ne: true } } }).populate({ path: 'submittedBy contactUser', select: 'name', match: { tenantId: req.staff.tenantId, isDeleted: { $ne: true } } }).sort(customer ? { createdAt: -1, _id: -1 } : { handled: 1, createdAt: -1, _id: -1 }).skip((page - 1) * 20).limit(21).select('-tenantId').lean();
   res.set('Cache-Control', 'no-store').json({ data: { rows: rows.slice(0, 20), more: rows.length > 20, questions } });
 });
+staffRouter.put('/replies/:id/follow-up', async (req, res) => {
+  const { previous, next } = req.body;
+  const states = {
+    pending: { handled: false, followUpStartedAt: null },
+    active: { handled: false, followUpStartedAt: { $ne: null } },
+    completed: { handled: true },
+  };
+  const allowed = (next === 'active' && ['pending', 'completed'].includes(previous))
+    || (previous === 'active' && next === 'completed');
+  if (!/^[a-f0-9]{32}$/.test(req.params.id) || !allowed) return res.status(400).json({ message: '无效的跟进状态变更' });
+  const scope = { ...inboxScope(req.staff), _id: req.params.id, followUpRequested: { $ne: false }, 'answers.goal': { $ne: noNeed } };
+  const update = next === 'active' ? { handled: false, followUpStartedAt: new Date() } : { handled: true };
+  const result = await Reply.updateOne({ ...scope, ...states[previous] }, { $set: update });
+  if (!result.matchedCount) return res.status(409).json({ message: '状态已更新或答卷无需跟进，请刷新答卷' });
+  res.json({ success: true });
+});
 staffRouter.put('/replies/:id/handled', async (req, res) => {
   if (!/^[a-f0-9]{32}$/.test(req.params.id)) return res.status(400).json({ message: '无效记录' });
   const updated = await Reply.updateOne({ ...inboxScope(req.staff), _id: req.params.id }, { $set: { handled: true } });
