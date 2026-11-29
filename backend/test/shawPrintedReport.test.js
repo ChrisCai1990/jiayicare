@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readPrintedPage, mergeBoneDensityAttachments } = require('../src/utils/shawPrintedReport');
+const { readPrintedPage, mergePrintedExamAttachments } = require('../src/utils/shawPrintedReport');
 
 test('only folds an exact scan copy into a unique printed bone-density exam', async () => {
   const original = { sourcePage: 6, name: '腰椎骨密度检查', itemType: 'imaging', status: 'unknown',
@@ -8,7 +8,7 @@ test('only folds an exact scan copy into a unique printed bone-density exam', as
   const copy = { ...original, sourcePage: 16, value: '0.6', unit: 'T值', status: 'normal', bodyPart: '腰椎' };
   const unique = { sourcePage: 20, name: '维生素B12', value: '486', unit: 'pg/mL' };
   const merge = (remaining, layout = '', printed = [original]) =>
-    mergeBoneDensityAttachments(printed, remaining, 12, async () => layout);
+    mergePrintedExamAttachments(printed, remaining, 12, async () => layout);
   const rows = await merge([copy, unique]);
   assert.deepEqual(rows.map(row => row.sourcePage), [6, 20]);
   assert.equal(rows[0].value, '0.6');
@@ -75,4 +75,26 @@ test('keeps dual-column values, wrapped ranges, flags and printed order', async 
   assert.equal(result.items[1].status,'abnormal');
   assert.deepEqual([result.items[2].value,result.items[2].referenceRange,result.items[2].unit], ['145','137-147','mmol/L']);
   assert.equal(await parse('三C、体检检验内容','『电解质』',boxes.filter(word=>word.text!=='参考范围')),null);
+});
+
+test('unnamed modality in a printed abdominal exam and one shared urinary conclusion', async () => {
+  const result = await parse('三B、体检检查报告内容', [
+    '【腹部(肝、胆、胰、脾、双肾)】','检查所见      诊断结论','肝外形描述      肝内描述',
+    '胆囊描述','脾形态描述','胰腺描述','双肾描述','备注：',
+    '【男泌尿系统(输尿管,膀胱,前列腺)彩超】','检查所见      诊断结论',
+    '输尿管描述      输尿管、膀胱、前列腺超声未见明显异常','膀胱描述','前列腺描述',
+  ].join('\n'));
+  assert.deepEqual(result.items.map(x => x.name), ['肝脏超声','胆囊超声','脾脏超声','胰腺超声','双肾超声','输尿管膀胱超声','前列腺超声']);
+  assert.equal(result.items.filter(x => x.diagnosis.includes('输尿管、膀胱、前列腺超声未见明显异常')).length, 1);
+});
+
+test('paired liver measurements in a scan must be fully represented in the printed exam', async () => {
+  const original = { sourcePage: 7, itemType: 'imaging', name: '无创肝纤维化及脂肪变性检测（肝病感染科检查）',
+    diagnosis: '检测结果：脂肪衰减：230 dB/m 肝脏硬度：5.6 kpa。门诊复诊。' };
+  const scan = { ...original, sourcePage: 17, findings: '脂肪衰减：230 dB/m；肝脏硬度：5.6 kPa', diagnosis: '门诊复诊。' };
+  for (const [change, count] of [[{}, 1], [{ diagnosis: '另有发现' }, 2], [{ examDate: '2026-02-01' }, 2],
+    [{ findings: scan.findings.replace('5.6','6.6') }, 2], [{ status: 'abnormal' }, 2]]) {
+    const rows = await mergePrintedExamAttachments([original], [{ ...scan, ...change }], 12, async () => '');
+    assert.equal(rows.length, count);
+  }
 });

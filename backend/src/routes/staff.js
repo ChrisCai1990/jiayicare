@@ -19976,11 +19976,12 @@ async function runReportParseControlled(reportId) {
         }
         const printedRows = [...printedPages.values()].flatMap(page => page.items);
         const matched = await classifyItemsAsync(printedRows);
-        const merged = await require('../utils/shawPrintedReport').mergeBoneDensityAttachments(
+        const merged = await require('../utils/shawPrintedReport').mergePrintedExamAttachments(
           matched.map(normalizeExplicitNormalStatus),
           classified.filter(row => !printedPages.has(Number(row.sourcePage))),
           Math.max(...printedPages.keys()),
-          page => require('../utils/reportOcrWords').readPdfPageLayout(pdfBuf, page).catch(() => null));
+          page => require('../utils/reportOcrWords').readPdfPageLayout(pdfBuf, page).catch(() => null),
+          institution || report.institution || report.hospital);
         classified = sortReportItemsBySource(merged);
       }
       const parsedItemDates = [...new Set(classified.map(item => normalizeReportDate(item.examDate)).filter(Boolean))];

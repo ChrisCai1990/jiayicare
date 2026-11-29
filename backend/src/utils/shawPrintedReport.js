@@ -70,7 +70,8 @@ function physical(lines, previous) {
 
 function ultrasoundParts(name, findings, diagnosis) {
   let rules;
-  if (/肝.*胆.*胰.*脾/.test(name) && /超声|彩超/.test(name))
+  if (/肝.*胆.*胰.*脾/.test(name) && (/超声|彩超/.test(name)
+      || /^腹部[(（]肝[、,，]胆[、,，]胰[、,，]脾[、,，]双肾[)）]$/.test(name)))
     rules = [
       [/^肝(?:脏|外形|形态|实质)/, '肝脏超声'],
       [/^胆囊/, '胆囊超声'],
@@ -111,10 +112,7 @@ function ultrasoundParts(name, findings, diagnosis) {
       return sentence.includes(organ.replace(/^脾脏$/, '脾'));
     });
     if (targets.length === 1) targets[0].diagnosis += sentence;
-    else
-      for (const row of targets.length ? targets : rows) {
-        row.diagnosis += name + '（联合结论）：' + sentence;
-      }
+    else (targets[0] || rows[0]).diagnosis += name + '（联合结论）：' + sentence;
   }
   return rows;
 }
@@ -282,14 +280,36 @@ async function readPrintedPage(pdf, page, api) {
 
 // A scan may repeat a printed bone-density exam while also putting its T score
 // in a separate value field. Compare the full exam before folding that field in.
-async function mergeBoneDensityAttachments(printed, remaining, lastPrintedPage, readLayout) {
+async function mergePrintedExamAttachments(printed, remaining, lastPrintedPage, readLayout, reportInstitution = '') {
   const clean = value => String(value ?? '').normalize('NFKC').replace(/\s+/g, '');
   const printedRows = printed.map(row => ({ ...row }));
   const result = [...printedRows];
   const layoutByPage = new Map();
+  async function scanPage(page) {
+    if (!layoutByPage.has(page)) layoutByPage.set(page, await readLayout(page));
+    const layout = layoutByPage.get(page);
+    return typeof layout === 'string' && !layout.trim();
+  }
   for (const row of remaining) {
     const page = Number(row.sourcePage);
     const value = clean(row.value);
+    if (page > lastPrintedPage && row.itemType === 'imaging' && /肝纤维化.*脂肪变性/.test(row.name)
+        && !value && !row.referenceRange && !row.unit && !row.reviewIssues?.length) {
+      const compact = text => clean(text).toLowerCase().replace(/[。；;，,：:]/g, '');
+      const fields = [row.findings, row.diagnosis, row.conclusion].map(compact).filter(Boolean);
+      const measurements = fields.join(' ');
+      if (/脂肪衰减\d+(?:\.\d+)?db\/m/.test(measurements) && /肝脏硬度\d+(?:\.\d+)?kpa/.test(measurements)) {
+        const originals = printedRows.filter(item => item.itemType === row.itemType
+          && clean(item.name).replace(/\(肝病感染科检查\)$/, '') === clean(row.name).replace(/\(肝病感染科检查\)$/, '')
+          && ['examDate', 'specimen', 'modality'].every(key => clean(item[key]) === clean(row[key]))
+          && clean(item.institution || reportInstitution) === clean(row.institution || reportInstitution)
+          && (!row.screeningKey || item.screeningKey === row.screeningKey)
+          && (!row.bodyPart || ['肝', '肝脏', clean(item.bodyPart)].includes(clean(row.bodyPart)))
+          && (!row.status || row.status === 'unknown' || row.status === item.status)
+          && fields.every(field => [item.findings, item.diagnosis, item.conclusion].some(text => compact(text).includes(field))));
+        if (originals.length === 1 && await scanPage(page)) continue;
+      }
+    }
     if (page > lastPrintedPage && row.itemType === 'imaging' && clean(row.name) === '腰椎骨密度检查'
         && /^[+-]?\d+(?:\.\d+)?$/.test(value) && clean(row.unit) === 'T值'
         && clean(row.findings) === '腰椎骨密度总T值:' + value && clean(row.diagnosis)
@@ -303,9 +323,7 @@ async function mergeBoneDensityAttachments(printed, remaining, lastPrintedPage, 
         && (!row.screeningKey || row.screeningKey === item.screeningKey)
         && (!item.status || item.status === 'unknown' || !row.status || row.status === 'unknown' || item.status === row.status));
       if (originals.length === 1) {
-        if (!layoutByPage.has(page)) layoutByPage.set(page, await readLayout(page));
-        const layout = layoutByPage.get(page);
-        if (typeof layout === 'string' && !layout.trim()) {
+        if (await scanPage(page)) {
           const original = originals[0];
           original.value = row.value;
           original.unit = row.unit;
@@ -320,4 +338,4 @@ async function mergeBoneDensityAttachments(printed, remaining, lastPrintedPage, 
   return result;
 }
 
-module.exports = { readPrintedPage, mergeBoneDensityAttachments };
+module.exports = { readPrintedPage, mergePrintedExamAttachments };
