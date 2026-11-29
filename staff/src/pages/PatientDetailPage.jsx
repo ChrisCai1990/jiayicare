@@ -1,3 +1,4 @@
+import checkupReviewGate from '../../../shared/checkupReviewGate.cjs'
 import { useEntryView } from '../../../shared/useEntryView'
 import { returnToEntry } from '../../../shared/returnNavigation.mjs'
 import SleepAssessmentPreparation from '../components/SleepAssessmentPreparation'
@@ -13693,9 +13694,10 @@ export default function PatientDetailPage() {
           const identityChanged = original && ['name', 'bodyPart', 'orderName', 'sourceSection', 'specimen', 'modality', 'unit'].some(field => String(original[field] || '') !== String(it[field] || ''))
           return Boolean((it?.screeningKey || (Array.isArray(it?.screeningKeys) && it.screeningKeys.length)) && (!identityChanged || it.classificationSource === 'manual'))
         }
-        const isSubstantiveItem = it => [it.name, it.value, it.findings, it.diagnosis, it.conclusion].some(value => String(value || '').trim())
+        const isSubstantiveItem = checkupReviewGate.hasReviewContent
+        const requireChecked = checkupReviewGate.needsCheckupReview(ocrReviewReport) && !ocrReviewReport._screeningRecordEdit
         const substantiveItems = ocrEditItems.map((it, i) => ({ it, i })).filter(({ it }) => isSubstantiveItem(it))
-        const unclassifiedItems = substantiveItems.filter(({ it }) => String(it.name || '').trim() && !isClassified(it))
+        const unclassifiedItems = substantiveItems.filter(({ it }) => String(it.name || '').trim() ? !isClassified(it) : requireChecked)
         const unclassifiedN = ocrReviewReport.documentCategory === 'prescription_order' ? 0 : unclassifiedItems.length
         const ambiguousItems = ocrReviewReport.documentCategory === 'prescription_order' ? [] : substantiveItems.filter(({ it }) => {
           const keys = [...new Set([...(Array.isArray(it.screeningKeys) ? it.screeningKeys : []), it.screeningKey].filter(Boolean))]
@@ -13706,7 +13708,6 @@ export default function PatientDetailPage() {
           .sort((a, b) => (Number(a.it.sourcePage) || 1) - (Number(b.it.sourcePage) || 1) || a.i - b.i)
         const isImaging = it => it.itemType === 'imaging' || (it.value || '').length > 40
         const pendingImaging = pendingReviewItems.filter(({ it }) => isImaging(it))
-        const [firstUnclassified] = unclassifiedItems
         const matchedN = substantiveItems.filter(({ it }) => String(it.name || '').trim() && isClassified(it)).length
         const unclassifiedByPage = unclassifiedItems.reduce((counts, { it }) => {
           const page = Number(it.sourcePage) || 1
@@ -13757,20 +13758,9 @@ export default function PatientDetailPage() {
           // 审核AI识别结果、会长时间编辑的弹窗，之前漏改了）
           <div className="modal-overlay ocr-review-overlay">
             <div className="modal ocr-review-modal">
-              <ReportReviewQuality report={ocrReviewReport} items={ocrEditItems} onChange={patch => {
-                setOcrReviewReport(current => ({ ...current, ...patch }))
-                // The save handlers read ocrReportMeta. Keep the header edits in that
-                // same state so a draft save or review submission cannot drop them.
-                if (Object.prototype.hasOwnProperty.call(patch, 'checkDate') || Object.prototype.hasOwnProperty.call(patch, 'institution')) {
-                  setOcrReportMeta(current => ({ ...current,
-                    ...(Object.prototype.hasOwnProperty.call(patch, 'checkDate') ? { checkDate: patch.checkDate } : {}),
-                    ...(Object.prototype.hasOwnProperty.call(patch, 'institution') ? { institution: patch.institution } : {}),
-                  }))
-                }
-              }} onFocus={index => { setOcrReviewPage(Number(ocrEditItems[index]?.sourcePage) || 1); setOcrFocusItemIndex(index) }} />
               <div className="modal-header" style={{ flexShrink: 0 }}>
                 <h3 className="modal-title">{ocrReviewReport._screeningRecordEdit ? '修改筛查项目归类' : '审核AI识别结果'} · {ocrReviewReport.title}</h3>
-                {/识别失败|待核对/.test(ocrReviewReport.parseJob?.message || '') && <span style={{ fontSize: 12, color: '#B86A19', marginLeft: 12 }}>首轮：{ocrReviewReport.parseJob.message}；当前草稿 {ocrEditItems.filter(isSubstantiveItem).length} 项，补提项仍需核对原件。</span>}
+
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto', marginRight: 12 }}>
                   <button className="btn btn-secondary btn-sm" disabled={activePage <= firstSourcePage} onClick={() => setOcrReviewPage(p => Math.max(firstSourcePage, (p || firstSourcePage) - 1))}>上一页</button>
                   <select value={activePage} onChange={e => setOcrReviewPage(Number(e.target.value))} style={{ padding: '5px 8px', border: '1px solid #D8EDE3', borderRadius: 6 }}>
@@ -13780,22 +13770,9 @@ export default function PatientDetailPage() {
                 </div>
                 <button className="modal-close" onClick={() => setOcrReviewReport(null)}>✕</button>
               </div>
-              {(attentionPages.length > 0 || unclassifiedN > 0 || ambiguousItems.length > 0 || pendingReviewItems.length > 0) && <div className="ocr-review-notices">
-              {sourceIssues.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
-                <summary>原文与草稿未能自动对应（{sourceIssues.length} 条）</summary>
-                <div>请对照原页确认是否漏提或错位。下方“人工待核对”记录逐项审核进度。</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 92, overflowY: 'auto', padding: '4px 0' }}>
-                  {sourceIssues.map(({ page, name, value, reason }, k) => {
-                    const matches = substantiveItems.filter(({ it }) => Number(it.sourcePage) === page && [it.name, it.sourceSection].includes(name))
-                    return <button key={k} type="button" style={{ flexShrink: 0 }} onClick={() => {
-                      if (matches.length === 1) jumpToUnclassified(matches[0])
-                      else setOcrReviewPage(page)
-                    }}>第 {page} 页 · {name} {value} · {reason} · {matches.length === 1 ? '定位项目' : '查看原页'}</button>
-                  })}
-                </div>
-              </details>}
-              {pendingReviewItems.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
-                <summary>人工待核对 {pendingReviewItems.length} 项 · 按原页定位</summary>
+              <div className="ocr-review-notices">
+              <details className="ocr-review-notice ocr-review-notice-coverage">
+                <summary>待核对 {pendingReviewItems.length} 项</summary>
                 <label>显示范围 <select value={ocrPendingImagingOnly ? 'exam' : 'all'} onChange={e => setOcrPendingImagingOnly(e.target.value === 'exam')}>
                   <option value="all">全部待核对（{pendingReviewItems.length} 项）</option>
                   <option value="exam">仅看待核对检查（{pendingImaging.length} 项）</option>
@@ -13810,36 +13787,17 @@ export default function PatientDetailPage() {
                     </button>
                   })}
                 </div>
-              </details>}
-              {unclassifiedN > 0 && <button type="button" onClick={() => jumpToUnclassified(firstUnclassified)}>定位首个未归类项</button>}
-              {attentionPages.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
-                <summary>原件覆盖待核对：{attentionPages.length}/{expectedPages.length} 页 <span>展开查看页码</span></summary>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6, maxHeight: 96, overflowY: 'auto' }}>
-                  {attentionPages.map(row => <button key={row.page} type="button" onClick={() => setOcrReviewPage(row.page)}
-                    style={{ border: '1px solid #FCD34D', borderRadius: 5, padding: '4px 8px', background: activePage === row.page ? '#FEF3C7' : '#fff', color: '#92400E', cursor: 'pointer', textAlign: 'left' }}>
-                    第 {row.page} 页 · {row.reasons.join('；')}
-                  </button>)}
-                </div>
-                <div style={{ marginTop: 4 }}>无提取数据仅表示草稿为空，请对照原件判断该页是否有检查结果。</div>
-              </details>}
-              {unclassifiedN > 0 && <details className="ocr-review-notice ocr-review-notice-unclassified">
-                <summary>⚠ 未归类 {unclassifiedN} 项：可保存草稿，全部归类后才能提交审核 <span>展开定位项目</span></summary>
+              </details>
+              <details className="ocr-review-notice ocr-review-notice-unclassified">
+                <summary>待归类 {unclassifiedN + ambiguousItems.length} 项</summary>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 104, overflowY: 'auto' }}>
-                  {unclassifiedItems.map(entry => <button key={entry.it.itemId || entry.i} type="button" onClick={() => jumpToUnclassified(entry)}
-                    style={{ color: '#B42318', border: '1px solid #FCA5A5', background: '#fff', borderRadius: 5, padding: '4px 8px', cursor: 'pointer', fontSize: 12, textAlign: 'left', maxWidth: '100%' }}>
-                    第 {Number(entry.it.sourcePage) || 1} 页 · {entry.it.sourceSection || entry.it.orderName || '未识别栏目'} · <strong>{entry.it.name || '未命名项目'}</strong>
-                  </button>)}
+                  {[...(unclassifiedN ? unclassifiedItems : []), ...ambiguousItems].sort((a,b) => (Number(a.it.sourcePage) || 1) - (Number(b.it.sourcePage) || 1) || a.i - b.i).map(entry =>
+                    <button key={entry.it.itemId || entry.i} type="button" onClick={() => jumpToUnclassified(entry)}>
+                      第 {Number(entry.it.sourcePage) || 1} 页 · {entry.it.name || '缺少项目名称'} · {isClassified(entry.it) && entry.it.name ? '确认分类' : '选择归类'}
+                    </button>)}
                 </div>
-              </details>}
-              {ambiguousItems.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
-                <summary>⚠ {ambiguousItems.length} 项匹配多个分类，须逐项核对后提交 <span>展开定位项目</span></summary>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6, maxHeight: 104, overflowY: 'auto' }}>
-                  {ambiguousItems.map(entry => <button key={entry.it.itemId || entry.i} type="button" onClick={() => jumpToUnclassified(entry)} style={{ border: '1px solid #FCD34D', borderRadius: 5, padding: '4px 8px', background: '#fff', color: '#92400E', cursor: 'pointer', textAlign: 'left' }}>
-                    第 {Number(entry.it.sourcePage) || 1} 页 · {entry.it.name}：{reportClassificationLabels(entry.it, screeningCatalog).join('；')}
-                  </button>)}
-                </div>
-              </details>}
-              </div>}
+              </details>
+              </div>
               <div className="ocr-review-layout" style={{ display: 'flex', flex: 1, overflow: 'hidden', minHeight: 0 }}>
                 {/* 左：原始报告预览 */}
                 {(() => {
@@ -13912,6 +13870,17 @@ export default function PatientDetailPage() {
                   )
                 })()}
               <div className="modal-body ocr-review-fields" ref={ocrModalBodyRef} style={{ overflowY: 'auto', flex: 1, minWidth: 0 }}>
+              <ReportReviewQuality report={ocrReviewReport} items={ocrEditItems} onChange={patch => {
+                setOcrReviewReport(current => ({ ...current, ...patch }))
+                // The save handlers read ocrReportMeta. Keep the header edits in that
+                // same state so a draft save or review submission cannot drop them.
+                if (Object.prototype.hasOwnProperty.call(patch, 'checkDate') || Object.prototype.hasOwnProperty.call(patch, 'institution')) {
+                  setOcrReportMeta(current => ({ ...current,
+                    ...(Object.prototype.hasOwnProperty.call(patch, 'checkDate') ? { checkDate: patch.checkDate } : {}),
+                    ...(Object.prototype.hasOwnProperty.call(patch, 'institution') ? { institution: patch.institution } : {}),
+                  }))
+                }
+              }} onFocus={index => { setOcrReviewPage(Number(ocrEditItems[index]?.sourcePage) || 1); setOcrFocusItemIndex(index) }} />
                 {activePageParse && activePageParse.status !== 'image_only'
                   && !(activePageParse.status === 'needs_review' && activeImageEvidence !== ocrReviewReport.imagePageEvidence?.[activePage]) && (
                   <div style={{ margin: '10px 12px 0', padding: '9px 12px', borderRadius: 7, fontSize: 12, background: pageParsing || activePageParse.status === 'needs_review' ? '#FFF8E6' : activePageParse.status === 'success' ? '#F0FDF4' : '#FFF0F0', color: pageParsing || activePageParse.status === 'needs_review' ? '#9A6700' : activePageParse.status === 'success' ? '#1E6B50' : '#B42318' }}>
@@ -13979,6 +13948,11 @@ export default function PatientDetailPage() {
                         </details>
                       </div>
                       })()}
+                      {sourceIssues.some(issue => issue.page === activePage) && <details className="ocr-review-notice">
+                        <summary>本页原文比对提示</summary>
+                        {sourceIssues.filter(issue => issue.page === activePage).map((issue, i) =>
+                          <div key={i}>{issue.name} {issue.value} · {issue.reason}</div>)}
+                      </details>}
                       <ReportImageEvidenceNotice evidence={activeImageEvidence} hasItems={indexed.length > 0} />
                       {rangeMismatches.length > 0 && <div role="alert" style={{ padding: '10px 14px', marginBottom: 12, border: '1px solid #F3C3A8', borderRadius: 8, background: '#FFF7ED', color: '#9A3412', fontSize: 12 }}>
                         本页 {rangeMismatches.length} 项录入数值超出录入的参考范围，但未标为异常：{rangeMismatches.map(it => it.name).join('、')}。请逐项对照原件核对数值、参考范围和异常状态；已核对项目不会自动改写。
@@ -13994,7 +13968,7 @@ export default function PatientDetailPage() {
                             ? <span style={{ color: '#D97706', marginLeft: 8, fontWeight: 400 }}>· 本页尚不能判定无异常，请核对原件</span>
                             : <span style={{ color: '#22A06B', marginLeft: 8, fontWeight: 400 }}>· 已核对项目未见异常标记</span>)}
                           <span style={{ marginLeft: 8, fontWeight: 400, color: '#1E6B50' }}>· 整份报告已归类 {matchedN} 项（提交审核后写入专项筛查）</span>
-                          <span style={{ marginLeft: 8, fontWeight: 400, color: reviewedCount === indexedAll.length ? '#16A34A' : '#D97706' }}>· 整份报告人工已核对 {reviewedCount}/{indexedAll.length}（仅记录核对进度，不阻止保存）</span>
+                          <span style={{ marginLeft: 8, fontWeight: 400, color: reviewedCount === indexedAll.length ? '#16A34A' : '#D97706' }}>· 整份报告人工已核对 {reviewedCount}/{indexedAll.length}</span>
                         </div>
                         {abn.length > 0 && (
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -14250,8 +14224,8 @@ export default function PatientDetailPage() {
                 </button>}
                 {ocrDraftSavedAt && <span style={{ alignSelf: 'center', color: '#16845B', fontSize: 11, whiteSpace: 'nowrap' }}>已保存 {ocrDraftSavedAt.toLocaleTimeString('zh-CN')}</span>}
                 <button className="btn btn-primary" style={{ flex: 1, background: '#22A06B', border: 'none' }}
-                  disabled={ocrSaving || (!ocrReviewReport._screeningRecordEdit && unclassifiedN > 0) || ambiguousItems.length > 0} onClick={handleApproveOCR}
-                  title={ambiguousItems.length > 0 ? `还有 ${ambiguousItems.length} 项多分类待确认` : unclassifiedN > 0 && !ocrReviewReport._screeningRecordEdit ? `还有 ${unclassifiedN} 项未归类，请先归类或保存草稿` : undefined}>
+                  disabled={ocrSaving || (requireChecked && pendingReviewItems.length > 0) || (!ocrReviewReport._screeningRecordEdit && unclassifiedN > 0) || ambiguousItems.length > 0} onClick={handleApproveOCR}
+                  title={requireChecked && pendingReviewItems.length > 0 ? '完成逐项核对和归类后可提交审核' : ambiguousItems.length > 0 ? `还有 ${ambiguousItems.length} 项多分类待确认` : unclassifiedN > 0 && !ocrReviewReport._screeningRecordEdit ? `还有 ${unclassifiedN} 项未归类，请先归类或保存草稿` : undefined}>
                   {ocrSaving ? '保存中…' : ocrReviewReport._screeningRecordEdit ? '✓ 保存重新归类' : '✓ 提交审核（写入专项筛查）'}
                 </button>
                 {!ocrReviewReport._screeningRecordEdit && <button className="btn btn-sm" style={{ flex: 0.4, background: '#fff0f0', color: '#c00', border: '1px solid #fcc' }}
