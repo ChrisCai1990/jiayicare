@@ -96,6 +96,8 @@ staffRouter.get('/replies', async (req, res) => {
   const page = Math.max(1, Math.min(100000, parseInt(req.query.page, 10) || 1));
   const filter = inboxScope(req.staff);
   const customer = req.query.customer;
+  if (req.query.queue === 'pending') filter.handled = false;
+  if (req.query.queue === 'processed') filter.handled = true;
   if (customer !== undefined) {
     if (typeof customer !== 'string' || !/^[0-9a-f]{24}$/i.test(customer)) return res.status(400).json({ message: '无效的客户档案' });
     filter.customer = customer;

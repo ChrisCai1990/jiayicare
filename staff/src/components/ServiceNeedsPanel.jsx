@@ -3,10 +3,17 @@ import { staffAPI } from '../api'
 
 import { ThreadModal } from '../pages/NotificationsPage'
 
-export default function ServiceNeedsPanel({ planner, customerId }) {
+export default function ServiceNeedsPanel({ planner, customerId, workbench }) {
   const [thread, setThread] = useState(null)
   const [count, setCount] = useState(null)
-  const [open, setOpen] = useState(true)
+  const [queue, setQueue] = useState(workbench ? null : 'all')
+  const open = Boolean(queue)
+  function toggleQueue(next) {
+    setData(null)
+    setError('')
+    setPage(1)
+    setQueue(queue === next ? null : next)
+  }
   const [page, setPage] = useState(1)
   const [version, reload] = useState(0)
   const [data, setData] = useState(null)
@@ -16,9 +23,9 @@ export default function ServiceNeedsPanel({ planner, customerId }) {
     let current = true
     setData(null)
     setError('')
-    staffAPI.serviceNeedsReplies(page, customerId).then(r => current && setData(r.data)).catch(e => current && setError(e.message))
+    staffAPI.serviceNeedsReplies(page, customerId, workbench ? queue : undefined).then(r => current && setData(r.data)).catch(e => current && setError(e.message))
     return () => { current = false }
-  }, [open, page, version, planner, customerId, count])
+  }, [open, queue, page, version, planner, customerId, count, workbench])
   useEffect(() => {
     if (!planner || customerId) return
     let current = true
@@ -33,6 +40,7 @@ export default function ServiceNeedsPanel({ planner, customerId }) {
     setSaving(true)
     try {
       await staffAPI.serviceNeedsTransition(row._id, previous, next)
+      setPage(1)
       window.dispatchEvent(new Event('notif-refresh'))
       reload(v => v + 1)
       if (next === 'active' && row.followUpRequested) setThread(row.contactUser || (!row.submittedBy && row.customer) || null)
@@ -42,12 +50,19 @@ export default function ServiceNeedsPanel({ planner, customerId }) {
   }
   if (!planner) return null
   return <section className="card" style={{padding:16,marginBottom:16}}>
-    {customerId ? <h3>健康服务需求问卷</h3> : <button className="btn btn-secondary" onClick={() => setOpen(!open)}>健康服务需求问卷 · 待跟进任务{count != null && ' · ' + count}　{open?'收起':'查看'}</button>}
+    {!workbench ? <h3>健康服务需求问卷</h3> : <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
+      <button className="btn btn-secondary" aria-expanded={queue === 'pending'} onClick={() => toggleQueue('pending')}>
+        健康服务需求问卷 · 待跟进{count != null && ' ' + count}　{queue === 'pending' ? '收起' : '查看'}
+      </button>
+      <button className="btn btn-secondary btn-sm" aria-expanded={queue === 'processed'} onClick={() => toggleQueue('processed')}>
+        {queue === 'processed' ? '收起已处理问卷' : '查看已处理问卷'}
+      </button>
+    </div>}
     {open && <div style={{marginTop:12}}>
       {planner && <button className="btn btn-secondary" onClick={()=>reload(v=>v+1)}>刷新答卷</button>}
       {error && <p role="alert">{error}</p>}
       {planner && !data && !error && <p>正在读取答卷…</p>}
-      {data && !data.rows.length && <p>{customerId ? '这位客户尚未提交健康服务需求问卷' : '暂无答卷'}</p>}
+      {data && !data.rows.length && <p>{customerId ? '这位客户尚未提交健康服务需求问卷' : !workbench ? '暂无答卷' : queue === 'processed' ? '暂无已处理问卷' : '暂无待跟进问卷'}</p>}
       {data?.rows.map(row=>{
         const needsHelp = row.followUpRequested !== false && row.answers.goal !== '暂时没有需要'
         const status = row.handled ? 'completed' : row.followUpStartedAt ? 'active' : 'pending'

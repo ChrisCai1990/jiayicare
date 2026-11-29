@@ -204,7 +204,7 @@ export default function HomePage() {
         {progressTabs.map(([key, label]) => <button key={key} type="button" className={advisorProgressView === key ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'} aria-pressed={advisorProgressView === key} onClick={() => setAdvisorProgressView(key)}>{label}</button>)}
       </div>}
 
-      {showWorkbenchView('todo', 'service') && staff?.role === 'healthPlanner' && hasModulePermission(staff, 'followups', 'view') && <ServiceNeedsPanel planner />}
+      {showWorkbenchView('todo', 'service') && staff?.role === 'healthPlanner' && hasModulePermission(staff, 'followups', 'view') && <ServiceNeedsPanel planner workbench />}
       <GeoReviewPanel compact={hasWorkbenchNav && !showWorkbenchView('todo', 'geo')} onCountChange={setGeoCount} onOpen={() => { setAdvisorArea('todo'); setAdvisorTodoView('geo') }} />
 
       <div style={{ display: showWorkbenchView('todo', 'review') ? undefined : 'none' }}><SymptomTodosPanel /></div>
