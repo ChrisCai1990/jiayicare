@@ -75,3 +75,12 @@ test('OCR adapters reject invalid input before invoking local binaries', async (
   await assert.rejects(readScanImageWords(Buffer.alloc(0)), /内容无效/);
   await assert.rejects(readScanImageWords(Buffer.from('image'), { language: 'chi_sim;rm' }), /语言参数/);
 });
+
+test('aligns units and full analyte names while retaining real discrepancies', () => {
+  const pairs = parseLayoutResultPairs('身高(cm)   171\nγ-谷氨酰转肽酶   52\n胰岛素-0小时   7.26\n25-羟基维生素D   23.01\n阴性(-)   阴性', 4);
+  assert.deepEqual(pairs.map(row => row.name), ['身高(cm)', 'γ-谷氨酰转肽酶', '胰岛素-0小时', '25-羟基维生素D']);
+  const item = { sourcePage: 4, name: '身高', unit: 'cm', value: '171', manualReviewStatus: 'reviewed' };
+  for (const [change, gaps] of [[{}, 0], [{ unit: 'mm' }, 1], [{ value: '-171' }, 1], [{ sourcePage: 5 }, 1]]) {
+    assert.equal(compareShadowPairsToItems(pairs.slice(0, 1), [{ ...item, ...change }]).uncoveredRows, gaps);
+  }
+});

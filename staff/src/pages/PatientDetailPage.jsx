@@ -13660,13 +13660,16 @@ export default function PatientDetailPage() {
           && Date.now() - pageParseStartedAt >= 0
           && Date.now() - pageParseStartedAt < 15 * 60 * 1000
         const pageParseStale = activePageParse?.status === 'processing' && !pageParsing
+        const refreshedCoverage = ocrReviewReport.reviewTextCoverage
+        const textCoverage = refreshedCoverage && !refreshedCoverage.unavailablePages?.length
+          ? refreshedCoverage : ocrReviewReport.parseJob?.textCoverage
         const pageCoverage = summarizeReportPages(expectedPages, ocrEditItems,
-          ocrReviewReport.imagePageEvidence, ocrReviewReport.parseJob?.textCoverage,
+          ocrReviewReport.imagePageEvidence, textCoverage,
           { ...ocrReviewReport.pageParseStatusByPage,
             ...(ocrReviewReport.pageParseStatus?.pageNum ? { [ocrReviewReport.pageParseStatus.pageNum]: ocrReviewReport.pageParseStatus } : {}) },
           ocrReviewReport.parseJob?.failedPages)
         const attentionPages = pageCoverage.filter(row => row.needsAttention)
-        const reviewRows = ocrReviewReport.reviewTextCoverage?.missingRows ?? ocrReviewReport.parseJob?.textCoverage?.missingRows ?? []
+        const reviewRows = textCoverage?.missingRows ?? []
         const sourceIssues = [...reviewRows.map(row => ({ ...row, reason: '原文结果待核对' })),
           ...attentionPages.flatMap(({ page }) => (currentPageEvidence(ocrReviewReport.imagePageEvidence?.[page],
             ocrEditItems.filter(it => Number(it.sourcePage) === page))?.uncoveredSections || [])
@@ -13778,8 +13781,9 @@ export default function PatientDetailPage() {
                 <button className="modal-close" onClick={() => setOcrReviewReport(null)}>✕</button>
               </div>
               {(attentionPages.length > 0 || unclassifiedN > 0 || ambiguousItems.length > 0 || pendingReviewItems.length > 0) && <div className="ocr-review-notices">
-              {sourceIssues.length > 0 && <div className="ocr-review-notice ocr-review-notice-coverage">
-                <strong>具体待核对原文（{sourceIssues.length} 条）</strong>
+              {sourceIssues.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
+                <summary>原文与草稿未能自动对应（{sourceIssues.length} 条）</summary>
+                <div>请对照原页确认是否漏提或错位。下方“人工待核对”记录逐项审核进度。</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 92, overflowY: 'auto', padding: '4px 0' }}>
                   {sourceIssues.map(({ page, name, value, reason }, k) => {
                     const matches = substantiveItems.filter(({ it }) => Number(it.sourcePage) === page && [it.name, it.sourceSection].includes(name))
@@ -13789,7 +13793,7 @@ export default function PatientDetailPage() {
                     }}>第 {page} 页 · {name} {value} · {reason} · {matches.length === 1 ? '定位项目' : '查看原页'}</button>
                   })}
                 </div>
-              </div>}
+              </details>}
               {pendingReviewItems.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
                 <summary>人工待核对 {pendingReviewItems.length} 项 · 按原页定位</summary>
                 <label>显示范围 <select value={ocrPendingImagingOnly ? 'exam' : 'all'} onChange={e => setOcrPendingImagingOnly(e.target.value === 'exam')}>
@@ -13932,8 +13936,8 @@ export default function PatientDetailPage() {
                   const abnN = abn.filter(it => it.status === 'abnormal').length
                   const attN = abn.filter(it => it.status === 'attention').length
                   const rangeMismatches = reportRangeMismatches(labRows.map(({ it }) => it))
-                  const textLayerGap = ocrReviewReport.parseJob?.textCoverage?.pagesWithGaps?.includes(activePage)
-                  const eyeGaps = ocrReviewReport.parseJob?.textCoverage?.eyeGaps?.filter(row => row.page === activePage) || []
+                  const textLayerGap = textCoverage?.pagesWithGaps?.includes(activePage)
+                  const eyeGaps = textCoverage?.eyeGaps?.filter(row => row.page === activePage) || []
                   return (
                     <>
                       {(() => {
