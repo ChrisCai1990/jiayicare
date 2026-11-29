@@ -159,7 +159,6 @@ export default function HomePage() {
       </div>
 
       {workbenchReminder.error && <div role="alert" className="workbench-reminder-error">部分待办未能刷新{workbenchReminder.failedSources?.length ? `（${workbenchReminder.failedSources.join('、')}）` : ''}，已保留上次结果。<button className="btn btn-secondary btn-sm" onClick={workbenchReminder.refresh}>刷新待办</button></div>}
-      {staff?.role === 'healthPlanner' && hasModulePermission(staff, 'followups', 'view') && <ServiceNeedsPanel planner />}
       {/* 数据卡片 */}
       <div className="stats-grid home-stats">
         <StatCard icon="📞" label="今日随访" value={reports?.today ? <FollowUpStatValue {...reports.today} /> : '-'} color="#0077B6" compact />
@@ -205,6 +204,7 @@ export default function HomePage() {
         {progressTabs.map(([key, label]) => <button key={key} type="button" className={advisorProgressView === key ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'} aria-pressed={advisorProgressView === key} onClick={() => setAdvisorProgressView(key)}>{label}</button>)}
       </div>}
 
+      {showWorkbenchView('todo', 'service') && staff?.role === 'healthPlanner' && hasModulePermission(staff, 'followups', 'view') && <ServiceNeedsPanel planner />}
       <GeoReviewPanel compact={hasWorkbenchNav && !showWorkbenchView('todo', 'geo')} onCountChange={setGeoCount} onOpen={() => { setAdvisorArea('todo'); setAdvisorTodoView('geo') }} />
 
       <div style={{ display: showWorkbenchView('todo', 'review') ? undefined : 'none' }}><SymptomTodosPanel /></div>
