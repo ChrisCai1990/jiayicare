@@ -115,6 +115,7 @@ router.post('/member-invite', requireUser, async (req, res) => {
   res.json({ success: true });
 });
 
+
 // 计算用户健康基金汇总（与 /user/me 保持一致）
 async function computeHealthFund(user) {
   try {

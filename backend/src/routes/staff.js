@@ -6491,6 +6491,10 @@ router.patch('/medical-reports/:id', staffAuth, async (req, res) => {
       report.reportItems = await require('../utils/reportClassificationReview').collapseStaleAutomaticCandidates(
         report.reportItems, require('../utils/screeningMatch').classifyItemsAsync
       );
+      if (aiStatus === 'reviewed' && !screeningReclassification) {
+        const reviewError = require('../../../shared/checkupReviewGate.cjs').checkupSubmissionError(report);
+        if (reviewError) return res.status(400).json({ success: false, ...reviewError });
+      }
       const unclassified = require('../utils/screeningMatch').findUnclassifiedNamedItems(report.reportItems);
       if (aiStatus === 'reviewed' && unclassified.length) return res.status(400).json({
         success: false,
@@ -6995,6 +6999,8 @@ router.patch('/medical-reports/:id/audit', staffAuth, checkPermission('reports',
       report.reportItems = await require('../utils/reportClassificationReview').collapseStaleAutomaticCandidates(
         report.reportItems, require('../utils/screeningMatch').classifyItemsAsync
       );
+      const reviewError = require('../../../shared/checkupReviewGate.cjs').checkupSubmissionError(report);
+      if (reviewError) return res.status(400).json({ success: false, ...reviewError });
       const unclassified = require('../utils/screeningMatch').findUnclassifiedNamedItems(report.reportItems);
       if (unclassified.length) return res.status(400).json({
         success: false, code: 'REPORT_ITEMS_UNCLASSIFIED',

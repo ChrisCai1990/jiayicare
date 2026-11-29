@@ -55,6 +55,7 @@ const wechatPay = require('../utils/wechatPay');
 
 const { bindInvitationAtLogin } = require('../utils/invitationBinding');
 
+
 router.get('/referrals', auth, async (req, res) => {
   try {
     const [invitees, policyRow] = await Promise.all([
