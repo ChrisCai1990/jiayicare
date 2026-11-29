@@ -103,3 +103,17 @@ test('项目名未命中时禁止使用混合套餐名猜分类', () => {
   const matches = selectMatchesForItem({ itemType: 'lab', name: '胰岛素-0小时', orderName: '胰岛素/电解质测定' }, index);
   assert.deepEqual(matches, []);
 });
+
+test('电解质栏目只为电解质单项兜底，保留其他项目在 Admin 的关联', () => {
+  const index = [['电解质', '钾', '钠', '氯'], ['血常规', '白细胞计数']].map(([label, ...aliases]) => ({
+    node: { id: label, label }, cands: [label, ...aliases].map(raw => ({ raw, n: norm(raw) })),
+  }));
+  for (const [name, expected] of [
+    ['钾', '电解质'], ['钠', '电解质'], ['氯', '电解质'], ['血钙', '电解质'],
+    ['白细胞计数', '血常规'], ['血红蛋白', undefined], ['葡萄糖', undefined],
+    ['合成未知指标', undefined],
+  ]) {
+    const matches = selectMatchesForItem({ itemType: 'lab', name, sourceSection: '电解质一' }, index);
+    assert.equal(matches[0]?.node.label, expected, name);
+  }
+});

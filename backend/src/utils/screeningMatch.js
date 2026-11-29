@@ -303,7 +303,12 @@ function selectMatchesForItem(item, index, inferredPanel = '') {
     .map(value => String(value || '').trim())
     .filter(value => value && !/[\/＋+、,，;；]/.test(value));
   const context = [...new Set(safeContextValues.flatMap(reportNameCandidates).filter(Boolean))];
-  return selectAdminMatches(context, item?.itemType, index);
+  // 电解质栏目有时包含其他检验。仅在项目本身是电解质名称时才借用该栏目。
+  // Admin 已绑定的别名和逐项确认规则已在上方优先处理。
+  const electrolyteAnalyte = primary.some(value =>
+    /^(?:血清|血浆|血)?(?:总|游离)?[钾钠氯钙镁磷](?:离子)?(?:测定|浓度)?$/.test(String(value).trim()));
+  return selectAdminMatches(context, item?.itemType, index)
+    .filter(match => match.node.label !== '电解质' || electrolyteAnalyte);
 }
 
 // 无明确检验单标题的单页截图，只有同时出现多条粪便特有证据时才借用整页上下文。
