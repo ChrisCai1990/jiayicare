@@ -239,9 +239,7 @@ router.post('/', auth, async (req, res) => {
     }
 
     if (to === 'planner' && !req.surveyPlannerChat) {
-      req.surveyPlannerChat = !!await require('../models/ServiceNeedsReply').exists({
-        customer: req.user._id, tenantId: req.user.tenantId, followUpRequested: true, handled: false,
-      });
+      req.surveyPlannerChat = !!await require('../models/ServiceNeedsReply').hasPlannerFollowUp(req.user, true);
     }
     const senderName = req.user.name || req.user.phone;
     const conversationId = `${req.user._id}_${to}`;
