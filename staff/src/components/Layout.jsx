@@ -68,7 +68,7 @@ function LayoutContent() {
     staffAPI.aiWorkspaceStatus().then(result => { if (active) setAiWorkspaceEnabled(result.data?.enabled === true) }).catch(() => { if (active) setAiWorkspaceEnabled(false) })
     return () => { active = false }
   }, [staff?._id])
-  const { count: notifBadge } = useNotificationSummary()
+  const { count: notifBadge, data: notificationData } = useNotificationSummary()
   const workbench = useWorkbenchReminder()
   const groupReminders = useGroupReminders()
   const visibleNav = setup ? getSetupNav(staff) : ALL_NAV.filter(item => {
@@ -121,7 +121,7 @@ function LayoutContent() {
       >
         <span className="sidebar-item-icon"><AppIcon name={item.icon} /></span>
         <span className="sidebar-item-label">{item.label}</span>
-        {item.path === '/home' && (workbench.pending || workbench.error) && <span className={`sidebar-workbench-dot${workbench.pending ? '' : ' is-unknown'}`} role="status" aria-label={workbench.pending ? '有待处理任务' : '待办更新失败，请进入工作台重试'} title={workbench.error ? '待办更新失败，保留上次提醒；请进入工作台重试' : '有待处理任务；完成或转交后更新'} />}
+        {item.path === '/home' && ((workbench.pending || notificationData?.summary?.serviceNeedsCount > 0) || workbench.error) && <span className={`sidebar-workbench-dot${(workbench.pending || notificationData?.summary?.serviceNeedsCount > 0) ? '' : ' is-unknown'}`} role="status" aria-label={(workbench.pending || notificationData?.summary?.serviceNeedsCount > 0) ? '有待处理任务' : '待办更新失败，请进入工作台重试'} title={workbench.error ? '待办更新失败，保留上次提醒；请进入工作台重试' : '有待处理任务；完成或转交后更新'} />}
         {item.path === '/in-app-service-groups' && groupReminders.total > 0 && <span className="sidebar-notification-badge" title="服务群待办与@提醒">{groupReminders.total}</span>}
         {item.path === '/notifications'  && notifBadge > 0 && (
           <span className="sidebar-notification-badge">{notifBadge}</span>
@@ -139,9 +139,9 @@ function LayoutContent() {
     <div className="app-layout">
       {/* 移动端顶部栏 */}
       <header className="mobile-header">
-        <button aria-label={workbench.pending ? "打开菜单，有待处理任务" : "打开菜单"} className="mobile-menu-btn" onClick={() => setSidebarOpen(true)}>
+        <button aria-label={(workbench.pending || notificationData?.summary?.serviceNeedsCount > 0) ? "打开菜单，有待处理任务" : "打开菜单"} className="mobile-menu-btn" onClick={() => setSidebarOpen(true)}>
           <span /><span /><span />
-          {(workbench.pending || workbench.error) && <i className={`sidebar-workbench-dot${workbench.pending ? '' : ' is-unknown'}`} aria-hidden="true" />}
+          {((workbench.pending || notificationData?.summary?.serviceNeedsCount > 0) || workbench.error) && <i className={`sidebar-workbench-dot${(workbench.pending || notificationData?.summary?.serviceNeedsCount > 0) ? '' : ' is-unknown'}`} aria-hidden="true" />}
         </button>
         {isDirectMessages || isServiceGroups ? (
           <nav className="mobile-message-nav" aria-label="消息切换">

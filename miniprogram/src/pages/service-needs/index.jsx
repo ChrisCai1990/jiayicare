@@ -11,6 +11,9 @@ export default function ServiceNeeds() {
   const memberId = params.memberId
   const [contactPerson,setContactPerson] = useState('self')
   const from = params.from || params.scene || ''
+  const [page, setPage] = useState(1)
+  const [newEntry, setNewEntry] = useState(false)
+  const [expanded, setExpanded] = useState('')
   const [form, setForm] = useState(null)
   const [answers, setAnswers] = useState({})
   const { token, loading } = useAuth()
@@ -27,9 +30,10 @@ export default function ServiceNeeds() {
     let current = true
     setError('')
     if (!token) return
-    serviceNeedsAPI.form(from, memberId).then(r => current && setForm(r.data)).catch(e => current && setError(e.message))
+    setForm(null)
+    serviceNeedsAPI.form(from, memberId, page).then(r => current && setForm(r.data)).catch(e => current && setError(e.message))
     return () => { current = false }
-  }, [from, attempt, token, memberId])
+  }, [from, attempt, token, memberId, page])
   if (!token) return <View className="needs"><View className="needs-card">
     <View className="needs-heading">就医与健康服务需求问卷</View>
     <View className="needs-description">为自己或家人选择需要的帮助。登录后，健康规划师可以在小程序里回复您。</View>
@@ -42,6 +46,15 @@ export default function ServiceNeeds() {
     {result && <Button className="needs-share" onClick={() => Taro.navigateTo({ url: '/pages/profile/invite/index' })}>分享健康给朋友</Button>}
     {!result && error && <Button onClick={() => setAttempt(v => v + 1)}>重新加载</Button>}
   </View></View>
+  if (form.history?.length && !newEntry) return <View className="needs">
+    <View className="needs-hero"><View className="needs-title">{form.subjectName}的需求问卷</View><View className="needs-intro">点击记录查看当时填写的内容。</View></View>
+    {form.history.map(row => <View key={row._id} className="needs-card">
+      <View onClick={() => setExpanded(expanded === row._id ? '' : row._id)}><View className="needs-description">{new Date(row.createdAt).toLocaleString()} 提交</View><View className="needs-heading">{row.answers.goal}</View><Text>{expanded === row._id ? '收起' : '查看答卷 ›'}</Text></View>
+      {expanded === row._id && <View>{form.questions.filter(q => row.answers[q.key]).map(q => <View className="needs-label" key={q.key}>{q.title} · {[].concat(row.answers[q.key]).join('、')}</View>)}
+        {row.budget && <View>单次预算 {row.budget} 元</View>}{row.annualBudget && <View>年度预算 {row.annualBudget} 元</View>}{row.monthlyBudget && <View>历史月预算 {row.monthlyBudget} 元</View>}{row.note && <View>补充说明：{row.note}</View>}</View>}
+    </View>)}
+    {page > 1 && <Button onClick={() => setPage(page-1)}>上一页</Button>}{form.more && <Button onClick={() => setPage(page+1)}>下一页</Button>}
+    <Button className="needs-submit" onClick={() => setNewEntry(true)}>有新需求，再次填写</Button></View>
   const wantsHelp = answers.goal !== form.noNeed
   const visible = (wantsHelp ? form.questions : form.questions.slice(0, 2)).filter(q => q.key !== 'subject')
   function choose(q, option) {
@@ -68,6 +81,7 @@ export default function ServiceNeeds() {
     try {
       const r = await serviceNeedsAPI.submit({ from: from || undefined, receipt: form.receipt, memberId, contactPerson, answers: { ...answers, subject: memberId ? '家人' : '自己' }, contactChannel: 'planner_chat', budget, annualBudget, note, consent })
       setResult(r.data.summary)
+      if (r.data.openPlanner) Taro.redirectTo({url:'/pages/messages/index?conversation=planner'}).catch(() => Taro.showToast({title:'问卷已收到，可点击下方按钮进入会话',icon:'none'}))
     } catch (e) { setError(e.message) }
     finally { lock.current = false; setBusy(false) }
   }

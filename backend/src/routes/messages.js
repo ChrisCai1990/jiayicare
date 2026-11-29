@@ -308,7 +308,20 @@ router.post('/', auth, async (req, res) => {
 
     // Human-only applies to every role, including nutritionist; no client supplied
     // AI analysis may create an unreviewed assistant message.
-    if (suppressAI || req.surveyPlannerChat || !roleConfig.aiEnabled) return;
+    if (req.surveyPlannerChat && to === 'planner') {
+      const scripts = {
+        公益指导: '公益指导可以帮助您了解医院挂号方式和选择医生。请告诉我您打算去哪家医院，或想了解哪个科室。',
+        服务费用: '按次服务约 300–2000 元，具体以商城产品为准。您想先了解一次门诊协助，还是按年持续管理？',
+        人工跟进: '您的人工跟进请求已收到。健康规划师可以在这个会话中查看问卷并回复您。'
+      };
+      const answer = Object.hasOwn(scripts, content.trim()) && scripts[content.trim()];
+      if (answer) {
+        const reply = await Message.create({ user: req.user._id, conversationId, type: 'planner', sender: '健康规划师 · 自动接待', content: answer });
+        ssePublish(conversationId, { type: 'message', data: reply });
+        return;
+      }
+    }
+    if (suppressAI || !roleConfig.aiEnabled) return;
     try { await require('../utils/aiDataConsent').assertPermission(String(req.user._id), 'assistant', 'qwen'); }
     catch { return; }
     if (to === 'nutritionist') {
@@ -318,7 +331,7 @@ router.post('/', auth, async (req, res) => {
       return;
     }
     // 就医专员频道只做真人沟通，不生成可能被误认为就医建议的 AI 兜底回复。
-    if (suppressAI || req.surveyPlannerChat || !roleConfig.aiEnabled) return;
+    if (suppressAI || !roleConfig.aiEnabled) return;
 
     // AI立即先回一句安抚（不阻塞响应），医护看到后仍可正常人工回复追加
     require('../utils/aiMessageFallback').replyWithAI({

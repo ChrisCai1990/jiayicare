@@ -35,7 +35,7 @@ test('opening notifications clears previous product detail; hiding clears stale 
     setNotifTab() {}, notificationsForTab: () => [], paymentActivityRef: { current: false },
     setPageVisible() {}, listRequestRef: { current: 0 }, listLoadingRef: { current: false },
     clearInterval() {}, listPollRef: { current: null }, useDidHide: callback => { ctx.hide = callback; } };
-  let start = source.indexOf('  const openNotifications = async'); let end = source.indexOf('\n  const openConv', start);
+  let start = source.indexOf('  const openNotifications ='); let end = source.indexOf('\n  const openConv', start);
   vm.runInNewContext(`${source.slice(start, end)}\nthis.open = openNotifications;`, ctx);
   await ctx.open('系统通知'); assert.equal(state.detail, null); assert.equal(state.shown, true);
   start = source.indexOf('  useDidHide('); end = source.indexOf('\n  useEffect', start);

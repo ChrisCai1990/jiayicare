@@ -6,7 +6,7 @@ import { ThreadModal } from '../pages/NotificationsPage'
 export default function ServiceNeedsPanel({ planner, customerId }) {
   const [thread, setThread] = useState(null)
   const [count, setCount] = useState(null)
-  const [open, setOpen] = useState(Boolean(customerId))
+  const [open, setOpen] = useState(true)
   const [page, setPage] = useState(1)
   const [version, reload] = useState(0)
   const [data, setData] = useState(null)
@@ -18,7 +18,7 @@ export default function ServiceNeedsPanel({ planner, customerId }) {
     setError('')
     staffAPI.serviceNeedsReplies(page, customerId).then(r => current && setData(r.data)).catch(e => current && setError(e.message))
     return () => { current = false }
-  }, [open, page, version, planner, customerId])
+  }, [open, page, version, planner, customerId, count])
   useEffect(() => {
     if (!planner || customerId) return
     let current = true
@@ -28,12 +28,12 @@ export default function ServiceNeedsPanel({ planner, customerId }) {
     return () => { current = false; clearInterval(timer) }
   }, [planner, version, customerId])
   async function handled(id) {
-    try { await staffAPI.serviceNeedsHandled(id); reload(v => v + 1) }
+    try { await staffAPI.serviceNeedsHandled(id); window.dispatchEvent(new Event('notif-refresh')); reload(v => v + 1) }
     catch (e) { setError(e.message) }
   }
   if (!planner) return null
   return <section className="card" style={{padding:16,marginBottom:16}}>
-    {customerId ? <h3>健康服务需求问卷</h3> : <button className="btn btn-secondary" onClick={() => setOpen(!open)}>需求问卷待跟进{count != null && ' · ' + count}　{open?'收起':'查看'}</button>}
+    {customerId ? <h3>健康服务需求问卷</h3> : <button className="btn btn-secondary" onClick={() => setOpen(!open)}>健康服务需求问卷 · 待跟进任务{count != null && ' · ' + count}　{open?'收起':'查看'}</button>}
     {open && <div style={{marginTop:12}}>
       {planner && <button className="btn btn-secondary" onClick={()=>reload(v=>v+1)}>刷新答卷</button>}
       {error && <p role="alert">{error}</p>}
@@ -43,7 +43,7 @@ export default function ServiceNeedsPanel({ planner, customerId }) {
         <b>{row.answers.goal} · {row.handled?'已处理':'待联系'}</b>
         <p>{row.submittedBy ? '服务对象：' + (row.customer?.name || '客户') + ' · 填写人：' + (row.submittedBy.name || '客户') + ' · 联系人：' + (row.contactUser?.name || '未提供') : row.answers.subject === '家人' ? '历史家人答卷 · 服务对象待核实' : row.customer?.name || '客户'} · {row.sender?'分享入口':'小程序入口'} · {new Date(row.createdAt).toLocaleString()}</p>
         {data.questions.filter(q=>row.answers[q.key]).map(q=><div key={q.key}>{q.title}　{[].concat(row.answers[q.key]).join('、')}</div>)}
-        {(row.contactUser || (!row.submittedBy && row.customer)) && row.followUpRequested && <button className="btn btn-primary" onClick={()=>setThread(row.contactUser || row.customer)}>打开规划师会话</button>}
+        {(row.contactUser || (!row.submittedBy && row.customer)) && row.followUpRequested && <button className="btn btn-primary" onClick={()=>setThread(row.contactUser || row.customer)}>查看客户与规划师对话</button>}
         {!row.customer && <div>历史答卷未关联站内账号</div>}
         {row.phone && <div>联系电话　{row.phone}</div>}{row.budget && <div>单次预算上限　{row.budget} 元</div>}
         {row.annualBudget && <div>长期管理年度预算上限　{row.annualBudget} 元/年</div>}

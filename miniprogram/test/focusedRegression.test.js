@@ -184,16 +184,15 @@ test('paid service checkout keeps money in cents and requires scheduling details
 
 test('completed questionnaire pushes are never reclassified as system notices', () => {
   const source = read('src/pages/messages/index.jsx');
-  assert.match(source, /m\.type !== 'questionnaire' && !careMessages\.includes\(m\)/);
+  assert.match(source, /m\.type !== 'questionnaire' && .*?!careMessages\.includes\(m\)/);
   assert.match(source, /m\.type !== 'questionnaire' \|\| questionnaireMessages\.includes\(m\)/);
 });
 
-test('notification categories clear their visible unread records without clearing pending questionnaires', () => {
+test('opening a category leaves individual unread markers visible until opening a message', () => {
   const source = read('src/pages/messages/index.jsx');
-  const api = read('src/services/api.js');
-  assert.match(source, /if \(tab === '待填问卷'\) return;/);
-  assert.match(source, /messagesAPI\.markBatchRead\(messageIds, pushRecordIds\)/);
-  assert.match(api, /markBatchRead/);
+  const open = source.slice(source.indexOf('const openNotifications ='), source.indexOf('const openConv ='));
+  assert.doesNotMatch(open, /markBatchRead|unread: false/);
+  assert.match(source, /messagesAPI.markRead\(msg._id\)/);
 });
 
 test('conversation bottom waits for layout and polling does not replace unchanged messages', () => {

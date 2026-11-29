@@ -4,10 +4,12 @@ const { router, staffRouter } = require('../src/routes/serviceNeeds');
 const Reply = require('../src/models/ServiceNeedsReply');
 const Tenant = require('../src/models/Tenant');
 const { questions } = require('../src/utils/serviceNeeds');
+const Message = require('../src/models/Message');
 const auth = require('../src/middleware/auth');
 const submit = router.stack.find(layer => layer.route?.path === '/submit').route;
 const res = () => ({ code: 200, status(c) { this.code = c; return this; }, json(body) { this.body = body; } });
 test('提交绑定登录账号，无需问卷电话；拒绝跨机构和旧授权', async t => {
+  t.mock.method(Message, 'updateOne', async () => ({}));
   assert.equal(submit.stack[0].handle, auth);
   const answers = Object.fromEntries(questions.map(q => [q.key, q.multi ? [q.options[0]] : q.options[0]]));
   const body = { receipt: 'a'.repeat(32), answers, consent: true, contactChannel: 'planner_chat', annualBudget: '10000' };
@@ -56,6 +58,7 @@ test('客户档案按机构和账号查原始答卷，工作台读取同一集�
   assert.deepEqual(filters, [{ tenantId: 'tenant', customer, $or: [{ submittedBy: { $ne: null } }, { 'answers.subject': { $ne: '家人' } }] }, { tenantId: 'tenant' }]);
 });
 test('监护、成年代填授权与联系人分别核验；旧版家人答卷不能写入本人档案', async t => {
+  const receiptWrite = t.mock.method(Message, 'updateOne', async () => ({}));
   const actor = { _id: 'a'.repeat(24), tenantId:'tenant' };
   const member = { _id: 'b'.repeat(24), familyLinks: [{ linkedUser:actor._id, needsProxyAllowed:false }] };
   let child = null;
@@ -79,5 +82,7 @@ test('监护、成年代填授权与联系人分别核验；旧版家人答卷�
   await send({memberId:member._id},403);
   child={child:member};
   await send({memberId:member._id},200);
+  assert.equal(receiptWrite.mock.callCount(),3);
+  assert.equal(receiptWrite.mock.calls[0].arguments[1].$setOnInsert.conversationId, member._id + '_planner');
   assert.deepEqual(writes.mock.calls.map(c=>[c.arguments[0].customer,c.arguments[0].submittedBy,c.arguments[0].contactUser]),[[member._id,actor._id,member._id],[member._id,actor._id,actor._id],[member._id,actor._id,actor._id]]);
 });

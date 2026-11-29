@@ -9644,6 +9644,11 @@ router.get('/notifications', staffAuth, async (req, res) => {
   });
 
   // 体重管理求助是待办通知，直到责任人回复才从红点消失。旧求助按当前健管归属兜底。
+  let serviceNeedsCount;
+  if (staff.role === 'healthPlanner' && staff.tenantId) {
+    const role = staff.customRoleId && await require('../models/StaffRole').findById(staff.customRoleId).select('permissions').lean();
+    if (!role || role.permissions?.questionnaires?.view) serviceNeedsCount = await require('../models/ServiceNeedsReply').countDocuments({tenantId: staff.tenantId, handled: false});
+  }
   let metabolicHelps = [], metabolicHelpCount = 0;
   if (staff.role === 'healthManager') {
     const legacyRows = await MetabolicPilot.find({ tenantId: staff.tenantId, 'help.status': 'open', 'help.assignedTo': { $exists: false } }).select('_id').lean();
@@ -9678,7 +9683,7 @@ router.get('/notifications', staffAuth, async (req, res) => {
         pendingReferralCount: unreadReferralCount,
         unreadRepliedCount,
         unreadMessageCount,
-        metabolicHelpCount,
+        metabolicHelpCount, serviceNeedsCount,
         expiringCount: expiringPatients.length,
       },
     },

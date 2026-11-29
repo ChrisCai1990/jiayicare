@@ -283,7 +283,7 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
     )
   ));
   const careMessages = notifMessages.filter((m) => m.type === 'system' && /关怀|打卡|提醒/.test(`${m.title || ''}${m.content || ''}`));
-  const systemMessages = notifMessages.filter((m) => m.type !== 'questionnaire' && !careMessages.includes(m));
+  const systemMessages = notifMessages.filter((m) => m.type !== 'questionnaire' && m.action?.type !== 'service_group' && !careMessages.includes(m));
   const familyProductCount = systemMessages.filter((m) => m.type === 'product' && m.beneficiaryUserId).length;
 
   const roleConvs = ROLE_DEFS.map((r) => {
@@ -301,32 +301,10 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
   const totalUnread = roleConvs.reduce((sum, conv) => sum + conv.unread, 0)
     + notifMessages.filter((m) => m.unread && (m.type !== 'questionnaire' || questionnaireMessages.includes(m))).length;
 
-  const notificationsForTab = (tab) => notifMessages.filter((m) => {
-    if (tab === '待填问卷') return m.type === 'questionnaire' && questionnaireMessages.includes(m);
-    if (tab === '每日关怀') return careMessages.includes(m);
-    if (tab === '系统通知') return systemMessages.includes(m);
-    return m.type !== 'questionnaire' || questionnaireMessages.includes(m);
-  });
-
-  const openNotifications = async (tab) => {
+  const openNotifications = (tab) => {
     setDetailMsg(null);
     setNotifTab(tab);
     setShowNotif(true);
-    // 进入通知分类即视为已经查看该分类；待填问卷必须提交后才消除，因此不在这里清除。
-    if (tab === '待填问卷') return;
-    const viewed = notificationsForTab(tab).filter((m) => m.type !== 'product' && m.unread && m._id && m.action?.type !== 'service_group');
-    if (!viewed.length) return;
-    const viewedIds = new Set(viewed.map((m) => String(m._id)));
-    listRequestRef.current += 1;
-    setMessages((prev) => prev.map((m) => viewedIds.has(String(m._id)) ? { ...m, unread: false, readAt: new Date().toISOString() } : m));
-    const messageIds = viewed.filter((m) => !m.isPushRecord).map((m) => m._id);
-    const pushRecordIds = viewed.filter((m) => m.isPushRecord).map((m) => m._id);
-    try {
-      await withUnreadBadgeUpdate(() => messagesAPI.markBatchRead(messageIds, pushRecordIds));
-      await loadMessages();
-    } catch {
-      await loadMessages();
-    }
   };
 
   const openConv = async (conv) => {
@@ -386,7 +364,7 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
         <Text style={{ display: 'block', fontSize: '16px', fontWeight: 700, color: colors.textPrimary }}>{item.name} › {item.unreadCount > 0 && <Text style={{ color: '#DC3545', fontSize: '14px' }}>● {item.unreadCount} 条未读</Text>}</Text>
         <Text style={{ display: 'block', marginTop: '4px', fontSize: '12px', color: colors.textMuted }}>{item.preview || '与当前服务团队沟通'}</Text>
       </View>)}
-      {notifMessages.some(m => m.unread && m.action?.type !== 'service_group' && (m.type !== 'questionnaire' || questionnaireMessages.includes(m))) && <View onClick={() => { setNotifTab('全部'); setShowNotif(true); }} style={{ margin: '0 16px 12px', padding: '12px', backgroundColor: '#FFF4F3', borderRadius: '12px' }}><Text style={{ color: '#B42318' }}>● 您有未读通知，点击查看具体消息 ›</Text></View>}
+      {notifMessages.some(m => m.unread && m.action?.type !== 'service_group' && (m.type !== 'questionnaire' || questionnaireMessages.includes(m))) && <View onClick={() => { setNotifTab('全部'); setShowNotif(true); }} style={{ margin: '0 16px 12px', padding: '12px', backgroundColor: '#FFF4F3', borderRadius: '12px' }}><Text style={{ color: '#B42318' }}>查看未读通知 ›</Text></View>}
       {loading ? (
         <Text style={{ fontSize: '13px', color: colors.textMuted, padding: `0 ${spacing.lg}px` }}>{t('加载中...')}</Text>
       ) : (
@@ -450,7 +428,7 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
 
       {showNotif && (
         <NotifModal
-          messages={[...questionnaireMessages, ...notifMessages.filter((m) => m.type !== 'questionnaire')]}
+          messages={[...questionnaireMessages, ...careMessages, ...systemMessages].filter(m => m.action?.type !== 'service_group').sort((a,b) => Number(!!b.unread)-Number(!!a.unread) || new Date(b.createdAt)-new Date(a.createdAt))}
           systemUnread={systemMessages.filter(m => m.unread).length}
           tab={notifTab}
           setTab={openNotifications}

@@ -40,7 +40,12 @@ router.get('/form', auth, async (req, res) => {
   if (String(owner.tenantId) !== String(req.user.tenantId)) return res.sendStatus(403);
   const subject = await needsSubject(req.user, req.query.memberId);
   if (!subject) return res.status(403).json({ message: '请先确认家庭关系和代填授权' });
-  res.set('Cache-Control', 'no-store').json({ data: { subjectName: subject.customer.name || '本人', kind: subject.kind, questions, noNeed, receipt: random(), contact: owner.contact } });
+  const page = Math.max(1, Math.min(100000, parseInt(req.query.page, 10) || 1));
+  const historyFilter = { tenantId: owner.tenantId, customer: subject.customer._id };
+  if (subject.kind === 'self') historyFilter.$or = [{ submittedBy: { $ne: null } }, { 'answers.subject': { $ne: '家人' } }];
+  else historyFilter.submittedBy = req.user._id;
+  const history = await Reply.find(historyFilter).sort({ createdAt: -1, _id: -1 }).skip((page-1)*10).limit(11).select('createdAt answers budget annualBudget monthlyBudget note handled followUpRequested').lean();
+  res.set('Cache-Control', 'no-store').json({ data: { history: history.slice(0,10), more: history.length > 10, subjectName: subject.customer.name || '本人', kind: subject.kind, questions, noNeed, receipt: random(), contact: owner.contact } });
 });
 router.post('/submit', auth, async (req, res) => {
   const { from, receipt, budget = '', monthlyBudget = '', annualBudget = '', note = '', consent } = req.body;
@@ -58,15 +63,26 @@ router.post('/submit', auth, async (req, res) => {
   if (wantsHelp && consent !== true) return res.status(400).json({ message: '请确认由健康规划师通过站内会话跟进' });
   if (typeof note !== 'string' || note.length > 200 || ![budget, monthlyBudget, annualBudget].every(amount => typeof amount === 'string' && /^\d{0,7}$/.test(amount))) return res.status(400).json({ message: '请检查预算或补充说明' });
   if (!req.user.invitedBy && (req.user.pendingInviteCode || req.user.pendingInviter)) await bindInvitationAtLogin(req.user);
+  let saved = { answers, contactUser: contact, followUpRequested: wantsHelp };
   try {
     await Reply.create({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, answers, customer: subject.customer._id, submittedBy: req.user._id, contactUser: contact, followUpRequested: wantsHelp, budget: wantsHelp ? budget : '', monthlyBudget: wantsHelp ? monthlyBudget : '', annualBudget: wantsHelp ? annualBudget : '', note: wantsHelp ? note : '', handled: !wantsHelp });
   } catch (error) {
     if (error.code !== 11000) throw error;
-    const prior = await Reply.findOne({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, customer: subject.customer._id, submittedBy: req.user._id }).select('answers').lean();
+    const prior = await Reply.findOne({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, customer: subject.customer._id, submittedBy: req.user._id }).select('answers contactUser followUpRequested').lean();
     if (!prior) return res.status(409).json({ message: '请重新打开问卷' });
-    return res.json({ data: { summary: recommendation(prior.answers) } });
+    saved = prior;
   }
-  res.json({ data: { summary: recommendation(answers) } });
+  if (saved.followUpRequested && saved.contactUser) {
+    const conversationId = saved.contactUser + '_planner';
+    const summary = recommendation(saved.answers);
+    const key = 'needs-receipt:' + receipt;
+    const message = { user: saved.contactUser, type: 'planner', sender: '健康规划师 · 自动接待', conversationId,
+      content: '健康服务需求问卷已收到。您最想解决的是“' + saved.answers.goal + '”。' + summary + ' 您可以回复“公益指导”“服务费用”或“人工跟进”，也可以直接补充您的需求。' };
+    const Message = require('../models/Message');
+    try { await Message.updateOne({ dedupeKey: key }, { $setOnInsert: message }, { upsert: true }); }
+    catch (e) { if (e.code !== 11000 || !await Message.exists({ dedupeKey: key })) throw e; }
+  }
+  res.json({ data: { summary: recommendation(saved.answers), openPlanner: !!saved.followUpRequested && String(saved.contactUser) === String(req.user._id) } });
 });
 const staffRouter = express.Router();
 staffRouter.use(staffAuth, checkPermission('questionnaires', 'view'));

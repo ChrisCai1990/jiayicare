@@ -5,6 +5,7 @@ import ConsultationReadStatus from '../components/ConsultationReadStatus'
 import ReferralScreeningList, { ScreeningResult } from '../components/ReferralScreeningList'
 import DateField from '../../../shared/DateField.jsx'
 import React, { useEffect, useState, useRef } from 'react'
+import ServiceNeedsPanel from '../components/ServiceNeedsPanel'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { staffAPI, API_ORIGIN } from '../api'
 import { useToast } from '../App'
@@ -261,6 +262,8 @@ export default function NotificationsPage() {
       </div>}
 
       {/* ── 收到的转介 ── */}
+      {summary.serviceNeedsCount != null && <button className="btn btn-secondary" onClick={() => setTab('serviceNeeds')}>健康需求问卷 · {summary.serviceNeedsCount} 项待跟进</button>}
+      {tab === 'serviceNeeds' && summary.serviceNeedsCount != null && <ServiceNeedsPanel planner />}
       {tab === 'referrals' && (
         <div className="card">
           {allReceivedReferrals.length === 0 ? (

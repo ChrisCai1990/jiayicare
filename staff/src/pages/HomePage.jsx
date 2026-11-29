@@ -59,7 +59,7 @@ export default function HomePage() {
   const [issuedOpen, setIssuedOpen] = useEntryView('issuedOpen', false)
   const unreadMsgCount = notification.count ?? '—'
   const notificationSummary = notification.data?.summary || {}
-  const notificationLandingTab = notificationSummary.metabolicHelpCount > 0 ? 'pilotHelp'
+  const notificationLandingTab = notificationSummary.serviceNeedsCount > 0 ? 'serviceNeeds' : notificationSummary.metabolicHelpCount > 0 ? 'pilotHelp'
     : notificationSummary.unreadMessageCount > 0 ? 'userMsgs'
       : notificationSummary.pendingReferralCount > 0 ? 'referrals'
         : notificationSummary.unreadRepliedCount > 0 ? 'sent' : 'referrals'
@@ -146,6 +146,7 @@ export default function HomePage() {
       </div>
 
       {workbenchReminder.error && <div role="alert" className="workbench-reminder-error">部分待办未能刷新{workbenchReminder.failedSources?.length ? `（${workbenchReminder.failedSources.join('、')}）` : ''}，已保留上次结果。<button className="btn btn-secondary btn-sm" onClick={workbenchReminder.refresh}>刷新待办</button></div>}
+      {staff?.role === 'healthPlanner' && hasModulePermission(staff, 'questionnaires', 'view') && <ServiceNeedsPanel planner />}
       {/* 数据卡片 */}
       <div className="stats-grid home-stats">
         <StatCard icon="📞" label="今日随访" value={reports?.today ? <FollowUpStatValue {...reports.today} /> : '-'} color="#0077B6" compact />
@@ -191,7 +192,6 @@ export default function HomePage() {
       </div>}
 
       <GeoReviewPanel compact={hasWorkbenchNav && !showWorkbenchView('todo', 'geo')} onCountChange={setGeoCount} onOpen={() => { setAdvisorArea('todo'); setAdvisorTodoView('geo') }} />
-      {staff?.role === 'healthPlanner' && hasModulePermission(staff, 'questionnaires', 'view') && <ServiceNeedsPanel planner />}
 
       <div style={{ display: showWorkbenchView('todo', 'review') ? undefined : 'none' }}><SymptomTodosPanel /></div>
       {isAdvisor && <div style={{ display: showWorkbenchView('progress', 'overview') ? undefined : 'none' }}><ServiceSupervisionPanel /></div>}
