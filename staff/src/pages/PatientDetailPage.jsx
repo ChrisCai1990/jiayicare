@@ -13701,9 +13701,8 @@ export default function PatientDetailPage() {
         })
         const pendingReviewItems = substantiveItems.filter(({ it }) => it.manualReviewStatus !== 'reviewed')
           .sort((a, b) => (Number(a.it.sourcePage) || 1) - (Number(b.it.sourcePage) || 1) || a.i - b.i)
-        const needsImagingReview = it => /CT|\bMR(?:I|A)?|磁共振|断层扫描/i.test(it.name || '')
-          || /MR(?:平扫|增强|检查)/i.test(it.name || '')
-        const pendingImaging = pendingReviewItems.filter(({ it }) => needsImagingReview(it))
+        const isImaging = it => it.itemType === 'imaging' || (it.value || '').length > 40
+        const pendingImaging = pendingReviewItems.filter(({ it }) => isImaging(it))
         const [firstUnclassified] = unclassifiedItems
         const matchedN = substantiveItems.filter(({ it }) => String(it.name || '').trim() && isClassified(it)).length
         const unclassifiedByPage = unclassifiedItems.reduce((counts, { it }) => {
@@ -13793,11 +13792,14 @@ export default function PatientDetailPage() {
               </div>}
               {pendingReviewItems.length > 0 && <details className="ocr-review-notice ocr-review-notice-coverage">
                 <summary>人工待核对 {pendingReviewItems.length} 项 · 按原页定位</summary>
-                <label><input type="checkbox" checked={ocrPendingImagingOnly} onChange={e => setOcrPendingImagingOnly(e.target.checked)} /> 仅看 CT / 磁共振（{pendingImaging.length} 项）</label>
+                <label>显示范围 <select value={ocrPendingImagingOnly ? 'exam' : 'all'} onChange={e => setOcrPendingImagingOnly(e.target.value === 'exam')}>
+                  <option value="all">全部待核对（{pendingReviewItems.length} 项）</option>
+                  <option value="exam">仅看待核对检查（{pendingImaging.length} 项）</option>
+                </select></label>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 104, overflowY: 'auto' }}>
                   {(ocrPendingImagingOnly ? pendingImaging : pendingReviewItems).map(entry => {
                     const { it, i } = entry
-                    const imaging = needsImagingReview(it)
+                    const imaging = isImaging(it)
                     const reason = !isClassified(it) ? '未归类' : imaging ? '核对完整所见、结论和归类' : '核对原文和归类'
                     return <button key={it.itemId || i} type="button" onClick={() => jumpToUnclassified(entry)}>
                       第 {Number(it.sourcePage) || 1} 页 · {it.name || '未命名项目'} · {reason}
@@ -13923,7 +13925,6 @@ export default function PatientDetailPage() {
                   const reviewedCount = indexedAll.filter(({ it }) => it.manualReviewStatus === 'reviewed').length
                   const pageAllReviewed = indexed.length > 0 && indexed.every(({ it }) => it.manualReviewStatus === 'reviewed')
                   // 影像/描述判定：标了 imaging，或数值是长文本（>40字，基本是诊断描述而非检验值）
-                  const isImaging = (it) => it.itemType === 'imaging' || (it.value || '').length > 40
                   const isPrescription = ocrReviewReport.documentCategory === 'prescription_order'
                   const labRows = indexed.filter(({ it }) => !isImaging(it))
                   const imgRows = indexed.filter(({ it }) => isImaging(it))
