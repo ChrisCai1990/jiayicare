@@ -3,15 +3,13 @@ import { staffAPI } from '../api'
 
 import { ThreadModal } from '../pages/NotificationsPage'
 
-export default function ServiceNeedsPanel({ allowShare, planner, expanded = false }) {
+export default function ServiceNeedsPanel({ planner }) {
   const [thread, setThread] = useState(null)
   const [count, setCount] = useState(null)
-  const [open, setOpen] = useState(expanded)
+  const [open, setOpen] = useState(false)
   const [page, setPage] = useState(1)
   const [version, reload] = useState(0)
   const [data, setData] = useState(null)
-  const [shareData, setShareData] = useState(null)
-  const [sharing, setSharing] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     if (!open || !planner) return
@@ -29,24 +27,14 @@ export default function ServiceNeedsPanel({ allowShare, planner, expanded = fals
     const timer = setInterval(refresh, 60000)
     return () => { current = false; clearInterval(timer) }
   }, [planner, version])
-  async function share() {
-    setSharing(true)
-    setError('')
-    try { setShareData((await staffAPI.serviceNeedsShare()).data) }
-    catch (e) { setError(e.message) }
-    finally { setSharing(false) }
-  }
   async function handled(id) {
     try { await staffAPI.serviceNeedsHandled(id); reload(v => v + 1) }
     catch (e) { setError(e.message) }
   }
-  if (!planner && !allowShare) return null
+  if (!planner) return null
   return <section className="card" style={{padding:16,marginBottom:16}}>
-    {expanded ? <h2 style={{margin:0,fontSize:18}}>健康服务需求问卷</h2> : <button className="btn btn-secondary" onClick={() => setOpen(!open)}>需求问卷待跟进{count != null && ' · ' + count}　{open?'收起':'查看'}</button>}
+    <button className="btn btn-secondary" onClick={() => setOpen(!open)}>需求问卷待跟进{count != null && ' · ' + count}　{open?'收起':'查看'}</button>
     {open && <div style={{marginTop:12}}>
-      {allowShare && <button className="btn btn-primary" disabled={sharing} onClick={share}>{sharing?'生成中…':'生成微信分享入口'}</button>}
-      {shareData?.url && <label style={{display:'block'}}>复制链接发给客户，或用微信打开后转发问卷卡片。<input readOnly value={shareData.url} onFocus={e=>e.target.select()} style={{width:'100%'}}/></label>}
-      {shareData?.previewImage && <div><p>问卷尚未正式发布。开发成员可用微信扫码预览；正式发布后可在这里生成客户分享链接。</p><img width="180" height="180" src={shareData.previewImage} alt="健康服务需求问卷开发预览码" /></div>}
       {planner && <button className="btn btn-secondary" onClick={()=>reload(v=>v+1)}>刷新答卷</button>}
       {error && <p role="alert">{error}</p>}
       {planner && !data && !error && <p>正在读取答卷…</p>}

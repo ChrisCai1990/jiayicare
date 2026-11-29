@@ -108,21 +108,12 @@ async function beginLoginSession(req, user, method) {
   return sessionId;
 }
 
-async function bindInvitationAtLogin(user, inviteCode) {
-  const code = String(inviteCode || user.pendingInviteCode || '').trim().toLowerCase();
-  if (user.invitedBy || (!code && !user.pendingInviter)) return;
-  let inviter = user.pendingInviter
-    ? await User.findOne({ _id: user.pendingInviter, tenantId: user.tenantId, isDeleted: { $ne: true } }).select('_id')
-    : null;
-  if (inviter && String(inviter._id) === String(user._id)) inviter = null;
-  if (!inviter && code) inviter = await User.findOne({ referralCode: code, tenantId: user.tenantId, isDeleted: { $ne: true }, _id: { $ne: user._id } }).select('_id');
-  if (!inviter) return;
-  const now = new Date();
-  await User.findOneAndUpdate(
-    { _id: user._id, invitedBy: null },
-    { $set: { invitedAt: now, invitedBy: inviter._id }, $unset: { pendingInviteCode: 1, pendingInviter: 1 } },
-  );
-}
+const { bindInvitationAtLogin } = require('../utils/invitationBinding');
+router.post('/member-invite', requireUser, async (req, res) => {
+  if (!/^[a-f0-9]{12}$/.test(String(req.body.inviteCode || ''))) return res.status(400).json({ message: '无效的邀请码' });
+  await bindInvitationAtLogin(req.user, req.body.inviteCode);
+  res.json({ success: true });
+});
 
 // 计算用户健康基金汇总（与 /user/me 保持一致）
 async function computeHealthFund(user) {

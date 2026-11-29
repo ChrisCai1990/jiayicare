@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, Input, Button } from '@tarojs/components';
 import Taro from '@tarojs/taro';
 import { colors, spacing, radius } from '../../../theme';
-import { authAPI } from '../../../services/api';
+import { authAPI, loadToken } from '../../../services/api';
 import { useAuth } from '../../../context/AuthContext';
 import Icon from '../../../components/Icon';
 import { captureInviteCode } from '../../../utils/invitation';
@@ -12,7 +12,13 @@ import { useLanguage } from '../../../i18n';
 export default function LoginPage() {
   const { t, language, setLanguage } = useLanguage();
   Taro.useLoad((options = {}) => {
-    captureInviteCode(options);
+    const inviteCode = captureInviteCode(options);
+    if (inviteCode && loadToken()) {
+      authAPI.bindMemberInvite(inviteCode).then(() => {
+        if (Taro.getStorageSync('jy_invite_code') === inviteCode) Taro.removeStorageSync('jy_invite_code');
+        Taro.switchTab({ url: '/pages/home/index' });
+      }).catch(() => setError('请登录后继续，分享关联将在登录时确认。'));
+    }
   });
   Taro.useShareAppMessage(() => ({
     title: '嘉医汇｜全生命周期健康管理',

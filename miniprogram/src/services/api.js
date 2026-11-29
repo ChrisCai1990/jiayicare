@@ -105,6 +105,7 @@ export const weightProgressPhotosAPI = {
 };
 // ── Auth ─────────────────────────────────────────────────────────
 export const authAPI = {
+  bindMemberInvite: inviteCode => request('/auth/member-invite', { method: 'POST', body: JSON.stringify({ inviteCode }) }),
   reviewStatus: () => request('/auth/review-experience/status'),
   reviewEnter: () => Taro.login().then(({ code }) => {
     if (!code) throw new Error('微信身份获取失败，请重试');

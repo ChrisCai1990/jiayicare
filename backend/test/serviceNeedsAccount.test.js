@@ -26,9 +26,10 @@ test('提交绑定登录账号，无需问卷电话；拒绝跨机构和旧授�
   assert.equal(row.annualBudget, '10000');
   assert.equal(row.phone, undefined);
 });
-test('分享接口之后的所有答卷接口要求规划师身份', () => {
-  const shareIndex = staffRouter.stack.findIndex(l => l.route?.path === '/share');
-  const guard = staffRouter.stack[shareIndex + 1].handle;
+test('不提供问卷推送，答卷接口要求规划师身份', () => {
+  assert.equal(staffRouter.stack.some(l => l.route?.path === '/share'), false);
+  const firstRead = staffRouter.stack.findIndex(l => l.route?.path === '/pending-count');
+  const guard = staffRouter.stack[firstRead - 1].handle;
   let allowed = 0;
   const response = res();
   guard({staff:{role:'healthManager'}},response,()=>allowed++);

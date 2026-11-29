@@ -2,9 +2,7 @@ import DateField from '../../../shared/DateField.jsx'
 import { usePatientSearch, PatientSearchStatus } from '../components/PatientPicker'
 import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
-import { useToast, useStaff } from '../App'
-import ServiceNeedsPanel from '../components/ServiceNeedsPanel'
-import { hasModulePermission } from '../modulePermission'
+import { useToast } from '../App'
 
 const STATUS_META = {
   draft:  { label: '草稿',   color: '#D97706', bg: '#FEF3C7' },
@@ -393,15 +391,6 @@ function PushQuestionnaireModal({ questionnaire, onClose, onSaved }) {
 
 // ── 主页面 ──────────────────────────────────────────────────
 export default function QuestionnairePushPage() {
-  const { staff } = useStaff()
-  if (!staff) return null
-  const panel = <ServiceNeedsPanel key={staff._id} planner={staff.role === 'healthPlanner'} allowShare={hasModulePermission(staff, 'questionnaires', 'send')} expanded />
-  const templatesVisible = staff.customPermissions || ['healthManager','familyDoctor','superadmin'].includes(staff.role)
-  if (!templatesVisible) return <div className="page"><h1 className="page-title">问卷推送</h1>{panel}</div>
-  return <QuestionnaireLibrary surveyPanel={panel} />
-}
-
-function QuestionnaireLibrary({ surveyPanel }) {
   const toast = useToast()
   const [questionnaires, setQuestionnaires] = useState([])
   const [pushRecords, setPushRecords] = useState([])
@@ -468,7 +457,6 @@ function QuestionnaireLibrary({ surveyPanel }) {
         </div>
       </div>
 
-      {surveyPanel}
       {/* 标签切换 */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, borderBottom: '1px solid #E0D9CE', paddingBottom: 0 }}>
         {[{ v: 'templates', l: '📝 问卷模板库' }, { v: 'records', l: '📋 推送记录' }].map(t => (

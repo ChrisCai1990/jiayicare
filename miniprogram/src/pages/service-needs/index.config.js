@@ -1,1 +1,1 @@
-export default definePageConfig({ navigationStyle: 'default', navigationBarTitleText: '健康服务需求问卷', navigationBarBackgroundColor: '#faf9f4', navigationBarTextStyle: 'black', enableShareAppMessage: true })
+export default definePageConfig({ navigationStyle: 'default', navigationBarTitleText: '健康服务需求问卷', navigationBarBackgroundColor: '#faf9f4', navigationBarTextStyle: 'black', enableShareAppMessage: false })

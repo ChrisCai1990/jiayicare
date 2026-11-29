@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
-import Taro, { useRouter, useShareAppMessage } from '@tarojs/taro'
+import Taro, { useRouter } from '@tarojs/taro'
 import { Button, Input, Text, Textarea, View } from '@tarojs/components'
 import { serviceNeedsAPI } from '../../services/api'
 
 import { useAuth } from '../../context/AuthContext'
-import cover from './share-cover.png'
 import './index.less'
 
 export default function ServiceNeeds() {
@@ -22,7 +21,6 @@ export default function ServiceNeeds() {
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
-  useShareAppMessage(() => ({ title: '您想先解决哪件就医或健康上的事？', imageUrl: cover, path: '/pages/service-needs/index' + (from ? '?from=' + encodeURIComponent(from) : '') }))
   useEffect(() => {
     let current = true
     setError('')
@@ -33,7 +31,7 @@ export default function ServiceNeeds() {
     <View className="needs-heading">{result ? '感谢您，问卷已提交' : '健康服务需求问卷'}</View>
     <View className="needs-description">{result || error || '正在打开问卷…'}</View>
     {result && answers.goal !== form?.noNeed && <Button className="needs-submit" onClick={() => Taro.navigateTo({ url: '/pages/messages/index?conversation=planner' })}>打开健康规划师对话</Button>}
-    {result && <Button className="needs-share" openType="share">转发空白问卷</Button>}
+    {result && <Button className="needs-share" onClick={() => Taro.navigateTo({ url: '/pages/profile/invite/index' })}>分享健康给朋友</Button>}
     {!result && error && <Button onClick={() => setAttempt(v => v + 1)}>重新加载</Button>}
   </View></View>
   if (!token) return <View className="needs"><View className="needs-card">
@@ -74,7 +72,6 @@ export default function ServiceNeeds() {
     <View className="needs-hero"><View className="needs-brand">嘉医汇健康管家</View>
       <View className="needs-title">就医与健康服务需求问卷</View>
       <View className="needs-intro">可为自己或家人填写。答卷由{form.contact}查看，有服务需求时，规划师会在“健康管家”里回复您。</View>
-      <Button className="needs-share" size="mini" openType="share">转发空白问卷 ↗</Button>
     </View>
     {visible.map(q => <View key={q.key} className="needs-card">
       <View className="needs-heading">{q.title.replace('（可多选）', '')}</View>

@@ -8,7 +8,7 @@ const Admin = require('../models/Admin');
 const Tenant = require('../models/Tenant');
 const { hasTenantChannel } = require('../utils/tenantChannel');
 const { questions, noNeed, readAnswers, recommendation, inboxScope } = require('../utils/serviceNeeds');
-const { serviceNeedsLink } = require('../utils/wechatMiniProgramCode');
+const { bindInvitationAtLogin } = require('../utils/invitationBinding');
 const id = mongoose.Schema.Types.ObjectId;
 const shareSchema = new mongoose.Schema({ _id: String, tenantId: { type: id, required: true }, sender: { type: id, required: true }, token: { type: String, unique: true, required: true } });
 const Share = mongoose.model('ServiceNeedsShare', shareSchema);
@@ -41,6 +41,7 @@ router.post('/submit', auth, async (req, res) => {
   const wantsHelp = answers.goal !== noNeed;
   if (wantsHelp && consent !== true) return res.status(400).json({ message: '请确认由健康规划师通过站内会话跟进' });
   if (typeof note !== 'string' || note.length > 200 || ![budget, monthlyBudget, annualBudget].every(amount => typeof amount === 'string' && /^\d{0,7}$/.test(amount))) return res.status(400).json({ message: '请检查预算或补充说明' });
+  if (!req.user.invitedBy && (req.user.pendingInviteCode || req.user.pendingInviter)) await bindInvitationAtLogin(req.user);
   try {
     await Reply.create({ _id: receipt, tenantId: owner.tenantId, sender: owner.sender, answers, customer: req.user._id, followUpRequested: wantsHelp, budget: wantsHelp ? budget : '', monthlyBudget: wantsHelp ? monthlyBudget : '', annualBudget: wantsHelp ? annualBudget : '', note: wantsHelp ? note : '', handled: !wantsHelp });
   } catch (error) {
@@ -53,21 +54,6 @@ router.post('/submit', auth, async (req, res) => {
 });
 const staffRouter = express.Router();
 staffRouter.use(staffAuth, checkPermission('questionnaires', 'view'));
-staffRouter.post('/share', checkPermission('questionnaires', 'send'), async (req, res) => {
-  const scope = { _id: String(req.staff.tenantId) + '/' + String(req.staff._id), tenantId: req.staff.tenantId, sender: req.staff._id };
-  let share;
-  try {
-    share = await Share.findOneAndUpdate(scope, { $setOnInsert: { ...scope, token: random() } }, { upsert: true, new: true });
-  } catch (error) {
-    if (error.code !== 11000) throw error;
-    share = await Share.findOne(scope);
-  }
-  try {
-    res.set('Cache-Control', 'no-store').json({ data: await serviceNeedsLink(share.token) });
-  } catch {
-    res.status(502).json({ message: '微信分享入口暂时不可用，请稍后重试。' });
-  }
-});
 staffRouter.use((req, res, next) => req.staff.role === 'healthPlanner'
   ? next() : res.status(403).json({ message: '答卷仅供本机构健康规划师查看' }));
 staffRouter.get('/pending-count', async (req, res) => {

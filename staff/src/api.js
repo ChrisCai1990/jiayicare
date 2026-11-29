@@ -469,7 +469,6 @@ export const staffAPI = {
 
 
   // Questionnaires push
-  serviceNeedsShare: () => req('/staff/service-needs/share', { method: 'POST' }),
   serviceNeedsPending: () => req('/staff/service-needs/pending-count'),
   serviceNeedsReplies: page => req('/staff/service-needs/replies?page=' + page),
   serviceNeedsHandled: id => req('/staff/service-needs/replies/' + id + '/handled', { method: 'PUT' }),

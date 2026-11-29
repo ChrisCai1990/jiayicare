@@ -24,7 +24,7 @@ const ALL_NAV = [
   { label: '报告管理',     icon: 'reports', path: '/reports',       roles: ['healthManager','familyDoctor','superadmin'],                                        moduleKey: 'reports' },
   { label: '服务记录',     icon: 'services', path: '/service-records', roles: [],                                                                                moduleKey: 'service_records' },
   { label: '科普推送',     icon: 'knowledge', path: '/knowledge',   roles: ['healthManager','nutritionist','familyDoctor','superadmin'],                         moduleKey: 'knowledge' },
-  { label: '问卷推送',     icon: 'questionnaires', path: '/questionnaires', roles: [],                                      moduleKey: 'questionnaires' },
+  { label: '问卷推送',     icon: 'questionnaires', path: '/questionnaires', roles: ['healthManager','familyDoctor','superadmin'],                                      moduleKey: 'questionnaires' },
   { label: '产品推送',     icon: 'products', path: '/products',     roles: [],                                                                                  moduleKey: 'products' },
   { label: '物资与设备',   icon: 'products', path: '/inventory',    roles: [] },
   { label: '分佣中心',     icon: 'commission', path: '/commission', roles: [],                                                                                  moduleKey: 'commission' },

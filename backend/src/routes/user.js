@@ -53,16 +53,7 @@ const { isActiveToday } = require('./reminders');
 const router = express.Router();
 const wechatPay = require('../utils/wechatPay');
 
-async function applyOnboardingRewards(user, inviteCode, pendingInviterId) {
-  if ((!inviteCode && !pendingInviterId) || user.invitedBy) return;
-  let inviter = pendingInviterId
-    ? await User.findOne({ _id: pendingInviterId, tenantId: user.tenantId, isDeleted: { $ne: true } }).select('_id')
-    : null;
-  if (inviter?._id.equals(user._id)) inviter = null;
-  if (!inviter && inviteCode) inviter = await User.findOne({ referralCode: String(inviteCode).trim().toLowerCase(), tenantId: user.tenantId, isDeleted: { $ne: true }, _id: { $ne: user._id } }).select('_id');
-  if (!inviter) return;
-  await User.findOneAndUpdate({ _id: user._id, invitedBy: null }, { $set: { invitedAt: new Date(), invitedBy: inviter._id } });
-}
+const { bindInvitationAtLogin } = require('../utils/invitationBinding');
 
 router.get('/referrals', auth, async (req, res) => {
   try {
@@ -575,10 +566,9 @@ router.post('/onboarding', auth, async (req, res) => {
     if (!phoneAlreadyVerified) await VerificationCode.deleteOne({ phone: normalizedContactPhone });
     const pendingInviteCode = req.user.pendingInviteCode || '';
     const pendingInviterId = req.user.pendingInviter || null;
-    await applyOnboardingRewards(user, pendingInviteCode, pendingInviterId);
+    await bindInvitationAtLogin(user, pendingInviteCode, pendingInviterId);
     await require('../utils/referralQuestionnaireReward').grantActivationReward(user._id)
       .catch(error => console.error('[activation-reward] 发放失败', error.message));
-    if (pendingInviteCode || pendingInviterId) await User.updateOne({ _id: user._id }, { $unset: { pendingInviteCode: 1, pendingInviter: 1 } });
     user = await User.findById(user._id);
     await require('../utils/healthPlannerAssignment').ensureAssignedHealthPlanner(user);
     user = await User.findById(user._id);
