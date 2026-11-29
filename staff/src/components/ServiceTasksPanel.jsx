@@ -134,7 +134,16 @@ export default function ServiceTasksPanel({ onTasksLoaded }) {
       result[key].tasks.push(task)
       return result
     }, {})).sort((a, b) => new Date(b.lastAt || 0) - new Date(a.lastAt || 0))
-  const serviceGroups = groupServiceTasks(visibleItems)
+  const planner = staff?.role === 'healthPlanner'
+  const serviceGroups = groupServiceTasks(visibleItems).map(service => {
+    if (!planner) return service
+    const candidates = [service.task, ...service.tasks]
+    const ownsStep = task => task.taskRole !== 'supervisor' || task.feedbackReview
+      || ['medical_assist:closure', 'system:outpatient_initial_assignment'].includes(task.workflowKey)
+    const own = candidates.find(task => ownsStep(task) && !task.isBlocked)
+    const supervisor = candidates.find(task => !ownsStep(task))
+    return { ...service, task: own || supervisor || service.task, superviseOnly: !own && !!supervisor }
+  })
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const tomorrowStart = new Date(todayStart); tomorrowStart.setDate(tomorrowStart.getDate() + 1)
@@ -152,7 +161,8 @@ export default function ServiceTasksPanel({ onTasksLoaded }) {
   const isActionableNow = service => isServiceActionable(service, now)
     || (staff?.role === 'nutritionist' && service.task.workflowKey === 'annual_nutrition_assessment')
   const actionableCount = serviceGroups.filter(isActionableNow).length
-  const roleServices = group === 'all' ? serviceGroups
+  const roleServices = planner ? serviceGroups.filter(service => service.superviseOnly === (group === 'supervisor'))
+    : group === 'all' ? serviceGroups
     : group === 'actionable' ? serviceGroups.filter(isActionableNow)
       : serviceGroups.filter(service => service.task.taskRole === group)
   const visibleServices = roleServices
@@ -177,6 +187,11 @@ export default function ServiceTasksPanel({ onTasksLoaded }) {
   const pagedServices = visibleServices.slice((currentPage - 1) * TASKS_PER_PAGE, currentPage * TASKS_PER_PAGE)
   const executorCount = serviceGroups.filter(service => service.task.taskRole !== 'supervisor').length
   const supervisorCount = serviceGroups.filter(service => service.task.taskRole === 'supervisor').length
+
+  const supervised = serviceGroups.filter(service => service.superviseOnly).length
+  const tabs = planner
+    ? [['actionable', '我办理的任务', serviceGroups.length - supervised], ['supervisor', '我督办的服务', supervised]]
+    : [['actionable', '当前待办', actionableCount], ['executor', '待执行', executorCount], ['supervisor', '待督办', supervisorCount], ['all', '全部', serviceGroups.length]]
 
   const openTask = async (task) => {
     if (task.workflowKey === 'system:outpatient_initial_assignment') {
@@ -253,17 +268,17 @@ export default function ServiceTasksPanel({ onTasksLoaded }) {
     nav(`/patients/${task.patientId?._id}?tab=followups`, { state: { openFollowUp: task } })
   }
 
-  if (!loading && !loadError && !serviceGroups.length && !historyOpen) return <section id="service-tasks-panel" className="workbench-compact"><span>服务流程任务（执行/督办） · 暂无待办</span>{staff?.role !== 'healthManager' && <button type="button" className="btn btn-secondary btn-sm" onClick={showHistory}>查看已处理</button>}</section>
+  if (!loading && !loadError && !serviceGroups.length && !historyOpen) return <section id="service-tasks-panel" className="workbench-compact"><span>{planner ? '服务流程' : '服务流程任务（执行/督办）'} · 暂无待办</span>{staff?.role !== 'healthManager' && <button type="button" className="btn btn-secondary btn-sm" onClick={showHistory}>查看已处理</button>}</section>
 
   return (
     <div id="service-tasks-panel" className="card" style={{ marginBottom: 20, border: '1.5px solid #1E6B5035' }}>
       <div className="card-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ minWidth: 0 }}>
           <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span>服务流程任务（执行/督办）</span>
+            <span>{planner ? '服务流程' : '服务流程任务（执行/督办）'}</span>
             <span style={{ fontSize: 12, color: '#fff', background: '#1E6B50', padding: '2px 8px', borderRadius: 99 }}>{serviceGroups.length}</span>
           </div>
-          <div style={{ marginTop: 3, fontSize: 12, color: '#667085' }}>已进入服务流程的岗位任务；与下方 AI 审核任务不是同一项。</div>
+          {!planner && <div style={{ marginTop: 3, fontSize: 12, color: '#667085' }}>已进入服务流程的岗位任务；与下方 AI 审核任务不是同一项。</div>}
         </div>
         {staff?.role !== 'healthManager' && <button type="button" className="btn btn-secondary btn-sm" onClick={showHistory}>{historyOpen ? '收起已处理' : '查看已处理'}</button>}
       </div>
@@ -274,8 +289,8 @@ export default function ServiceTasksPanel({ onTasksLoaded }) {
           onChange={event => { setSearch(event.target.value); setPage(1) }} />
       </div>
       <div style={{ display: 'flex', gap: 8, padding: '10px 20px 6px', borderTop: '1px solid #F3EFE8' }}>
-        {[['actionable', '当前待办', actionableCount], ['executor', '待执行', executorCount], ['supervisor', '待督办', supervisorCount], ['all', '全部', serviceGroups.length]].map(([key, label, count]) => (key === 'actionable' || count > 0) && (
-          <button key={key} onClick={() => { setGroup(key); setPage(1) }} style={{ border: group === key ? '1px solid #1E6B50' : '1px solid #DDD7CD', background: group === key ? '#EAF5F0' : '#fff', color: group === key ? '#1E6B50' : '#5F6B65', borderRadius: 16, padding: '5px 12px', cursor: 'pointer', fontSize: 12 }}>{label} {count}</button>
+        {tabs.map(([key, label, count]) => (planner || key === 'actionable' || count > 0) && (
+          <button key={key} onClick={() => { setGroup(key); setTimeGroup('all'); setPage(1) }} style={{ border: group === key ? '1px solid #1E6B50' : '1px solid #DDD7CD', background: group === key ? '#EAF5F0' : '#fff', color: group === key ? '#1E6B50' : '#5F6B65', borderRadius: 16, padding: '5px 12px', cursor: 'pointer', fontSize: 12 }}>{label} {count}</button>
         ))}
       </div>
       <div style={{ display: 'flex', gap: 8, padding: '4px 20px 8px', flexWrap: 'wrap' }}>
@@ -316,7 +331,7 @@ export default function ServiceTasksPanel({ onTasksLoaded }) {
                   : isFuture && <span style={{ marginLeft: 8, fontSize: 11, color: '#8A6A20', background: '#FFF4D6', padding: '2px 6px', borderRadius: 8 }}>待开始</span>}
               </div>
               <div style={{ fontSize: 12, color: '#8AA89C', marginTop: 2 }}>
-                {task.patientId?.name || '未知'}{isOutpatientReportAuditWait ? ' · 等待健管专员审核病历与检验检查单' : isWaitingPrevious && task.dependsOnTaskId?.assignedTo?.name ? ` · 当前执行：${task.dependsOnTaskId.assignedTo.name}` : task.assignedTo?.name ? ` · 负责人：${task.assignedTo.name}` : ''}
+                {task.patientId?.name || '未知'}{isOutpatientReportAuditWait ? ' · 等待健管专员审核病历与检验检查单' : isWaitingPrevious && task.dependsOnTaskId?.assignedTo?.name ? ` · 当前执行：${task.dependsOnTaskId.assignedTo.name}` : task.assignedTo?.name ? ` · ${planner ? (service.superviseOnly ? '督办人' : '办理人') : '负责人'}：${task.assignedTo.name}` : ''}
               </div>
               {task.taskRole === 'supervisor' && <div style={{ fontSize: 12, color: '#52685D', marginTop: 5 }}>
                 <div>已生成执行任务：完成 {task.supervisionProgress?.completed ?? 0} / {task.supervisionProgress?.total ?? 0}（非服务完成率）</div>
@@ -337,7 +352,7 @@ export default function ServiceTasksPanel({ onTasksLoaded }) {
               </div>}
               <div style={{ fontSize: 11, color: '#9AA9A2', marginTop: 2 }}>创建：{new Date(task.createdAt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}</div>
             </div>
-            {!isWaitingPrevious && <span style={{ fontSize: 11, color: '#8AA89C' }}>计划执行：{formatChineseDate(task.date, false)}</span>}
+            {!isWaitingPrevious && <span style={{ fontSize: 11, color: '#8AA89C' }}>{service.superviseOnly ? '督办日期' : '计划执行'}：{formatChineseDate(task.date, false)}</span>}
           </div>
           )
         })}
