@@ -87,7 +87,7 @@ function ultrasoundParts(name, findings, diagnosis) {
   else if (/甲状腺.*淋巴结/.test(name))
     rules = [
       [/^甲状腺/, '甲状腺超声'],
-      [/^(?:双侧|左侧|右侧)?颈部/, '颈部淋巴结超声'],
+      [/^(?:双侧?|左侧|右侧)?颈部/, '颈部淋巴结超声'],
     ];
   if (!rules) return [imaging(name, findings, diagnosis)];
   const parts = new Map();
@@ -188,8 +188,12 @@ function labs(layout, boxes, previous) {
   if (firstFooter && firstFooter.y < headers[0].y) {
     if (!previousName || !/^三C、/.test(previous.match(footer)?.[1] || '')) return null;
     const firstResult = words.find((w) => Math.abs(w.x - 150.5) < 2 && w.y < firstFooter.y);
-    if (!firstResult) return null;
-    tables.unshift({ y: firstResult.y - 9, name: previousName.replace(/\s+/g, ''), continued: true });
+    if (firstResult) {
+      tables.unshift({ y: firstResult.y - 9, name: previousName.replace(/\s+/g, ''), continued: true });
+    } else {
+      const prefix = layout.split(/^\s*(?:备注|报告人|检查医生)[:：]/m)[0];
+      if (prefix.split(/\r?\n/).some(line => line.trim() && !reportHeader.test(line))) return null;
+    }
   }
   for (const [index, table] of tables.entries()) {
     if (
@@ -241,7 +245,7 @@ function labs(layout, boxes, previous) {
           value: flag ? result.slice(1) : result,
           referenceRange: range,
           unit,
-          status: flag || marker ? 'abnormal' : 'unknown',
+          status: flag || marker ? 'abnormal' : printedQualitativeStatus(result, range),
           sourceSection: table.name,
           orderName: table.name,
           itemType: 'lab',
@@ -252,16 +256,58 @@ function labs(layout, boxes, previous) {
   return items.length ? items : null;
 }
 
+function printedQualitativeStatus(result, range) {
+  const value = result.normalize('NFKC').match(/^([+-]?\d+(?:\.\d+)?)\(阴性\)$/);
+  const limit = range.normalize('NFKC').match(/^(<|>)\s*([+-]?\d+(?:\.\d+)?)$/);
+  if (!value || !limit) return 'unknown';
+  const inside = limit[1] === '>' ? Number(value[1]) > Number(limit[2]) : Number(value[1]) < Number(limit[2]);
+  return inside ? 'normal' : 'unknown';
+}
+
+// A page can end after a title (and sometimes its column labels). Associate
+// that title with the following page only when its exam body is present there.
+function examPageLines(layout) {
+  return layout.split(footer)[0].split(/\r?\n/).filter(line => !reportHeader.test(line));
+}
+
+function trailingExamTitle(lines) {
+  const start = lines.findLastIndex(line => title.test(line.trim()));
+  if (start < 0) return -1;
+  return lines.slice(start + 1).every(line =>
+    /^\s*(?:『.*』|检查所见\s+诊断结论|[-─]+)?\s*$/.test(line)) ? start : -1;
+}
+
+function startsWithExamBody(lines) {
+  const first = lines.map(line => line.trim()).find(line =>
+    line && !/^[-─]+$|^检查所见\s+诊断结论$/.test(line));
+  return first && !/^[【『]/.test(first) && !end.test(first);
+}
+
 async function readPrintedPage(pdf, page, api) {
   const layout = await api.readPdfPageLayout(pdf, page);
   const part = layout.match(footer)?.[1] || '';
   if (/^二、体检小结内容$/.test(part)) return { skip: true, items: [] };
   if (!/^三[ABC]、体检/.test(part)) return null;
   const lines = layout.split(footer)[0].split(/\r?\n/);
-  const previous = page > 1 && !part.startsWith('三B') ? await api.readPdfPageLayout(pdf, page - 1) : '';
+  const previous = page > 1 ? await api.readPdfPageLayout(pdf, page - 1) : '';
   let items;
   if (part.startsWith('三A')) items = physical(lines, previous);
-  else if (part.startsWith('三B')) items = exams(lines);
+  else if (part.startsWith('三B')) {
+    let body = examPageLines(layout);
+    const tail = trailingExamTitle(body);
+    if (tail >= 0) {
+      const next = await api.readPdfPageLayout(pdf, page + 1);
+      if (next?.match(footer)?.[1] !== part || !startsWithExamBody(examPageLines(next))) return null;
+      body = body.slice(0, tail);
+    }
+    if (startsWithExamBody(body)) {
+      const prior = examPageLines(previous || '');
+      const start = trailingExamTitle(prior);
+      if (previous?.match(footer)?.[1] !== part || start < 0) return null;
+      body = prior.slice(start).concat(body);
+    }
+    items = exams(body);
+  }
   else items = labs(layout, await api.readPdfPageTextBoxes(pdf, page), previous);
   if (!items) return null;
   const sections = new Map();

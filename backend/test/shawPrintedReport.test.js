@@ -47,6 +47,18 @@ test('retains a blank ECG findings column and the separate breath test result', 
   assert.equal(result.items[1].findings, '测定值：8.8\n正常值：<+4.0');
 });
 
+test('retains a complete exam before a trailing title and reads its body once on the next page', async () => {
+  const footer = p => '\n邵逸夫医院体检报告[三B、体检检查报告内容] Page' + p + '/3';
+  const pages = ['', '【心电图】\n检查所见      诊断结论\n                    窦性心律\n备注：\n【C13呼气试验】\n检查所见      诊断结论' + footer(1),
+    '『报告部份』\n测定值：22.3       阳性\n正常值：<+4.0\n备注：\n【颅脑MR平扫】' + footer(2),
+    '检查所见      诊断结论\n影像所见      影像结论\n备注：' + footer(3)];
+  const read = p => readPrintedPage(null, p, { readPdfPageLayout: async (_, n) => pages[n] });
+  assert.deepEqual((await read(1)).items.map(x => x.name), ['心电图']);
+  const breath = (await read(2)).items;
+  assert.deepEqual(breath.map(x => [x.name, x.findings, x.diagnosis]), [['C13呼气试验','测定值：22.3\n正常值：<+4.0','阳性']]);
+  assert.deepEqual((await read(3)).items.map(x => [x.name, x.sourcePage]), [['颅脑MR平扫',3]]);
+});
+
 test('splits a four-organ ultrasound in print order with separately numbered conclusions', async () => {
   const report = await parse('三B、体检检查报告内容', [
     '【肝,胆,胰,脾彩超检查】', '检查所见      诊断结论',
