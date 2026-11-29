@@ -30,21 +30,17 @@ export default function ServiceNeeds() {
     serviceNeedsAPI.form(from, memberId).then(r => current && setForm(r.data)).catch(e => current && setError(e.message))
     return () => { current = false }
   }, [from, attempt, token, memberId])
-  if (!token) return
-    serviceNeedsAPI.form(from, memberId).then(r => current && setForm(r.data)).catch(e => current && setError(e.message))
-    return () => { current = false }
-  }, [from, attempt, token, memberId])
+  if (!token) return <View className="needs"><View className="needs-card">
+    <View className="needs-heading">就医与健康服务需求问卷</View>
+    <View className="needs-description">为自己或家人选择需要的帮助。登录后，健康规划师可以在小程序里回复您。</View>
+    <Button className="needs-submit" disabled={loading} onClick={() => Taro.navigateTo({ url: '/pages/auth/login/index' })}>登录并填写</Button>
+  </View></View>
   if (!form || result) return <View className="needs"><View className="needs-card">
     <View className="needs-heading">{result ? '感谢您，问卷已提交' : '健康服务需求问卷'}</View>
     <View className="needs-description">{result || error || '正在打开问卷…'}</View>
     {result && (form.kind !== 'adult' || contactPerson === 'submitter') && answers.goal !== form?.noNeed && <Button className="needs-submit" onClick={() => Taro.navigateTo({ url: '/pages/messages/index?conversation=planner' })}>打开健康规划师对话</Button>}
     {result && <Button className="needs-share" onClick={() => Taro.navigateTo({ url: '/pages/profile/invite/index' })}>分享健康给朋友</Button>}
     {!result && error && <Button onClick={() => setAttempt(v => v + 1)}>重新加载</Button>}
-  </View></View>
-  if (!token) return <View className="needs"><View className="needs-card">
-    <View className="needs-heading">就医与健康服务需求问卷</View>
-    <View className="needs-description">为自己或家人选择需要的帮助。登录后，健康规划师可以在小程序里回复您。</View>
-    <Button className="needs-submit" disabled={loading} onClick={() => Taro.navigateTo({ url: '/pages/auth/login/index' })}>登录并填写</Button>
   </View></View>
   const wantsHelp = answers.goal !== form.noNeed
   const visible = (wantsHelp ? form.questions : form.questions.slice(0, 2)).filter(q => q.key !== 'subject')
