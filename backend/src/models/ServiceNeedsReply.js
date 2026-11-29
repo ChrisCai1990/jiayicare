@@ -8,7 +8,7 @@ const replySchema = new mongoose.Schema({
 }, { timestamps: true });
 replySchema.index({ tenantId: 1, handled: 1, createdAt: -1 });
 replySchema.index({ tenantId: 1, customer: 1, followUpRequested: 1 });
-replySchema.statics.hasPlannerFollowUp = function (user) {
-  return this.exists({ tenantId: user.tenantId, followUpRequested: true, $or: [{ contactUser: user._id }, { contactUser: null, customer: user._id }] });
+replySchema.statics.hasPlannerFollowUp = function (user, pendingOnly = false) {
+  return this.exists({ tenantId: user.tenantId, followUpRequested: true, ...(pendingOnly ? { handled: false } : {}), $or: [{ contactUser: user._id }, { contactUser: null, customer: user._id }] });
 };
 module.exports = mongoose.model('ServiceNeedsReply', replySchema);
