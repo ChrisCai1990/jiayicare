@@ -60,6 +60,46 @@ const DISEASE_COLOR = {
   '冠心病': '#c0392b', '慢阻肺': '#8e44ad', '骨质疏松': '#27ae60',
 }
 
+const officialWebsite = 'https://www.jiaycare.com/'
+
+function WebsiteShare() {
+  const [message, setMessage] = useState('')
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(officialWebsite)
+      setMessage('官网链接已复制，可以粘贴给对方。')
+    } catch {
+      setMessage('请长按或右键官网网址，复制链接。')
+    }
+  }
+
+  async function shareLink() {
+    setMessage('')
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: '嘉医汇｜个人、家庭与企业健康管理', url: officialWebsite })
+        return
+      } catch (error) {
+        if (error.name === 'AbortError') return
+      }
+    }
+    await copyLink()
+  }
+
+  return (
+    <section className="card" aria-label="官网分享" style={{ padding: '12px 16px', marginBottom: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <strong>嘉医汇官网</strong>
+        <a href={officialWebsite} target="_blank" rel="noopener noreferrer">www.jiaycare.com</a>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={shareLink}>分享官网</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={copyLink}>复制网址</button>
+      </div>
+      <span role="status">{message}</span>
+    </section>
+  )
+}
+
 export default function HomePage() {
   const { staff } = useStaff()
   const nav = useNavigate()
@@ -158,6 +198,7 @@ export default function HomePage() {
         </button>
       </div>
 
+      <WebsiteShare />
       {workbenchReminder.error && <div role="alert" className="workbench-reminder-error">部分待办未能刷新{workbenchReminder.failedSources?.length ? `（${workbenchReminder.failedSources.join('、')}）` : ''}，已保留上次结果。<button className="btn btn-secondary btn-sm" onClick={workbenchReminder.refresh}>刷新待办</button></div>}
       {/* 数据卡片 */}
       <div className="stats-grid home-stats">
