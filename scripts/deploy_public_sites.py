@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import re
 import tempfile
 import time
 import urllib.request
@@ -33,6 +34,7 @@ def run(client, command):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--expected-revision', required=True)
+    parser.add_argument('--pushed-ref', default='origin/master', help='Exact origin branch that contains this public-site release commit')
     args = parser.parse_args()
     base = args.expected_revision
     if len(base) != 40 or any(c not in '0123456789abcdef' for c in base):
@@ -40,8 +42,14 @@ def main():
     if git('status', '--porcelain'):
         raise RuntimeError('Commit and review local changes first')
     revision = git('rev-parse', 'HEAD')
-    if git('rev-parse', 'origin/master') != revision:
-        raise RuntimeError('HEAD must first be pushed to origin/master')
+    pushed_ref = args.pushed_ref
+    if not re.fullmatch(r'origin/[A-Za-z0-9._/\-]+', pushed_ref) or '..' in pushed_ref or pushed_ref.endswith('/'):
+        raise RuntimeError('Pushed ref must be a valid origin branch name')
+    branch = pushed_ref.removeprefix('origin/')
+    subprocess.run(['git', 'check-ref-format', '--branch', branch], cwd=ROOT, check=True)
+    subprocess.run(['git', 'fetch', 'origin', f'refs/heads/{branch}:refs/remotes/origin/{branch}'], cwd=ROOT, check=True)
+    if git('rev-parse', '--verify', f'{pushed_ref}^{{commit}}') != revision:
+        raise RuntimeError('HEAD must first be pushed to the selected origin branch')
     subprocess.run(['git', 'merge-base', '--is-ancestor', base, revision], cwd=ROOT, check=True)
     changed = git('diff', '--name-only', base, revision).splitlines()
     allowed = ('corporate-site/', 'geo-knowledge-center/', 'docs/WEBSITE_GEO_', 'scripts/deploy_public_sites.py', 'AGENTS.md', 'CLAUDE.md')
