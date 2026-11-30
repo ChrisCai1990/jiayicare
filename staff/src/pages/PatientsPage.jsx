@@ -4,9 +4,6 @@ import { useNavigate } from 'react-router-dom'
 import { staffAPI } from '../api'
 import { usePermission } from '../App'
 import Pagination from '../components/Pagination'
-import customerNumber from '../../../shared/customerNumber.cjs'
-
-const { formatCustomerNumber } = customerNumber
 
 const DISEASE_TAGS = ['高血压', '糖尿病', '高血脂', '冠心病', '慢阻肺', '骨质疏松']
 const TYPE_LABEL = { regular: '普通', vip: 'VIP', trial: '试用', '': '全部' }
@@ -108,7 +105,6 @@ export default function PatientsPage() {
   const [disease, setDisease] = useEntryView('disease', '')
   const [loading, setLoading] = useState(true)
   const [showAssign, setShowAssign] = useState(false)
-  const [sortByScore, setSortByScore] = useEntryView('sortByScore', false) // 按评分从低到高排序（高危优先）
   const [isMentor, setIsMentor] = useState(false) // 是否团队导师，决定要不要显示"我的客户/团队客户"Tab
   const [scope, setScope] = useEntryView('scope', 'team') // mine=只看自己名下 team=看全团队（默认，与此前行为一致）
   const [limit, setLimit] = useEntryView('limit', 20)
@@ -208,7 +204,6 @@ export default function PatientsPage() {
             <thead>
               <tr>
                 <th>姓名</th>
-                <th>客户编号</th>
                 <th>手机号</th>
                 <th>建档日期</th>
                 <th>性别/年龄</th>
@@ -217,21 +212,17 @@ export default function PatientsPage() {
                 <th>健康顾问</th>
                 <th>健康规划师</th>
                 <th>会员类型</th>
-                <th>服务效期</th>
-                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setSortByScore(s => !s)}>
-                  健康评分 {sortByScore ? '↑低→高' : '↓'}
-                </th>
+                <th>服务到期日</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {[...patients].sort((a, b) => sortByScore ? (a.healthScore || 999) - (b.healthScore || 999) : 0).map(p => (
+              {patients.map(p => (
                 <tr key={p._id} onClick={() => nav(`/patients/${p._id}`)} style={{ cursor: 'pointer' }}>
                   <td>
                     <strong>{p.name}</strong>
                     {p.patientType === 'vip' && <span className="badge badge-warning" style={{ marginLeft: 6 }}>VIP</span>}
                   </td>
-                  <td style={{ color: '#666', whiteSpace: 'nowrap' }}>{formatCustomerNumber(p._id)}</td>
                   <td style={{ color: '#666' }}>{p.phone}</td>
                   <td style={{ color: '#666', whiteSpace: 'nowrap' }}>{p.createdAt ? new Date(p.createdAt).toLocaleDateString('zh-CN') : '-'}</td>
                   <td style={{ color: '#666' }}>{p.gender} {p.age ? `${p.age}岁` : '-'}</td>
@@ -251,17 +242,8 @@ export default function PatientsPage() {
                       : <span style={{ color: '#ccc' }}>-</span>}
                   </td>
                   <td>
-                    {p.serviceAccess?.startDate && <div>起：{p.serviceAccess.startDate}</div>}
-                    {p.serviceAccess?.endDate && <div>止：{p.serviceAccess.endDate}</div>}
+                    <span style={{ whiteSpace: 'nowrap' }}>{p.serviceAccess?.endDate || '未记录'}</span>
                     {p.serviceAccess?.reason && <div>{p.serviceAccess.reason}</div>}
-                    {!p.serviceAccess?.startDate && !p.serviceAccess?.endDate && !p.serviceAccess?.reason && '未记录'}
-                  </td>
-                  <td>
-                    {p.healthScore ? (
-                      <span style={{ fontWeight: 600, color: p.healthScore >= 80 ? '#22A06B' : p.healthScore >= 60 ? '#D97706' : '#DC3545' }}>
-                        {p.healthScore}
-                      </span>
-                    ) : '-'}
                   </td>
                   <td>
                     <button className="btn btn-secondary btn-sm"
