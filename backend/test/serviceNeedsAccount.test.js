@@ -56,6 +56,19 @@ test('客户档案按机构和账号查原始答卷，工作台读取同一集�
     assert.equal(response.code, expected);
   }
   assert.deepEqual(filters, [{ tenantId: 'tenant', customer, $or: [{ submittedBy: { $ne: null } }, { 'answers.subject': { $ne: '家人' } }] }, { tenantId: 'tenant' }]);
+  const needsHelp = { followUpRequested: { $ne: false }, 'answers.goal': { $ne: '暂时没有需要' } };
+  const expectedQueues = {
+    unstarted: { ...needsHelp, handled: false, followUpStartedAt: null },
+    active: { ...needsHelp, handled: false, followUpStartedAt: { $ne: null } },
+    completed: { ...needsHelp, handled: true },
+    unneeded: { $and: [{ $or: [{ followUpRequested: false }, { 'answers.goal': '暂时没有需要' }] }] },
+  };
+  for (const [queue, expectedFilter] of Object.entries(expectedQueues)) {
+    const response = res();
+    response.set = () => response;
+    await read({ staff: { role: 'healthPlanner', tenantId: 'tenant' }, query: { customer, queue, page: '2' } }, response);
+    assert.deepEqual(filters.at(-1), { ...filters[0], ...expectedFilter });
+  }
 });
 test('监护、成年代填授权与联系人分别核验；旧版家人答卷不能写入本人档案', async t => {
   const receiptWrite = t.mock.method(Message, 'updateOne', async () => ({}));
