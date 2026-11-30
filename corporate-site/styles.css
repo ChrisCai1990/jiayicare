@@ -79,3 +79,11 @@
  .directory-item strong, .directory-topic strong { font-size:16px; }
  .directory-panel, .directory-support, #contact { scroll-margin-top:98px; }
 }
+.service-intro { margin:-6px 0 18px; color:var(--muted); }
+.unified-services { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:1px; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:var(--line); }
+.unified-services > * { background:white; border:0; }
+.unified-services .directory-item, .unified-services summary { padding-top:14px; padding-bottom:14px; }
+.unified-services .directory-topic { align-self:stretch; }
+.service-handbooks { display:flex; flex-wrap:wrap; gap:8px 24px; padding:16px 0; }
+.service-handbooks a { text-decoration:underline; text-underline-offset:3px; color:var(--deep); }
+@media(max-width:760px) { .unified-services { grid-template-columns:1fr; } .unified-services .directory-item,.unified-services summary { padding-top:9px; padding-bottom:9px; } }
