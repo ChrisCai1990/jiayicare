@@ -5284,6 +5284,7 @@ export default function PatientDetailPage() {
             {['familyDoctor','superadmin'].includes(staff?.role) && <button className="btn btn-secondary btn-sm" onClick={() => { const t = user.healthRiskTags || {}; setTagEditorDiseases({ tumor_risk: normalizeRiskTagValues(t.tumor_risk || []), cardiovascular_risk: normalizeRiskTagValues(t.cardiovascular_risk || []), chronic_disease: normalizeRiskTagValues(t.chronic_disease || user.chronicDiseases || []) }); setTagEditorInput({ tumor_risk: '', cardiovascular_risk: '', chronic_disease: '' }); setShowTagEditor(true) }}>编辑风险标签</button>}
           </div>
         )}
+        {!showTagEditor && hasConfirmedRisk && <div style={{ fontSize: 12, color: '#62776A', marginBottom: 6 }}>点击标签可查看来源</div>}
         {(showTagEditor || hasConfirmedRisk) && riskCategories.map(([key, label]) => {
           const values = normalizeRiskTagValues(user.healthRiskTags?.[key] || (key === 'chronic_disease' ? user.chronicDiseases || [] : []))
           const addTags = () => {
@@ -5327,7 +5328,7 @@ export default function PatientDetailPage() {
                 <button type="button" className="btn btn-secondary btn-sm" onClick={addTags}>＋ 添加</button>
               </div>
             </div>
-              : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flex: 1 }}>{values.length ? values.map(v => <button key={v} type="button" onClick={() => openRiskEvidence(v, label)} title="点击查看判定来源" style={{ border: 0, cursor: 'pointer', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.45 }} className="badge badge-danger">{v} · 查看来源</button>) : <span style={{ fontSize: 12, color: '#A0AAA5' }}>暂无</span>}</div>}
+              : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flex: 1 }}>{values.length ? values.map(v => <button key={v} type="button" onClick={() => openRiskEvidence(v, label)} title="点击查看判定来源" style={{ border: 0, cursor: 'pointer', whiteSpace: 'normal', textAlign: 'left', lineHeight: 1.45 }} className="badge badge-danger">{v}</button>) : <span style={{ fontSize: 12, color: '#A0AAA5' }}>暂无</span>}</div>}
           </div>
         })}
         <div style={{ display: (showTagEditor || hasConfirmedRisk) ? 'flex' : 'none', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
