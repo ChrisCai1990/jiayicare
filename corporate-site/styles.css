@@ -30,3 +30,8 @@
 /* Persistent return-to-home link on corporate subpages. */
 .home-link{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;color:var(--deep);font-size:14px;font-weight:800;white-space:nowrap;text-decoration:underline;text-underline-offset:4px}.home-link:hover{color:var(--ink)}
 @media(max-width:420px){.nav{gap:8px}.brand img{width:96px}.home-link{font-size:13px}.nav-phone{padding:6px 8px;font-size:12px}}
+
+.audience-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding-top: 32px; }
+.audience-grid .service-card { min-height: 0; }
+.audience-grid h2 { margin: 0; font-size: 28px; }
+@media (max-width: 700px) { .audience-grid { grid-template-columns: 1fr; gap: 16px; } }

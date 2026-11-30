@@ -61,7 +61,8 @@ def main():
         parts = Path(name).parts
         if parts[0] not in PUBLIC or len(parts) < 2 or parts[1] in {'content', 'scripts', '.preview'}:
             continue
-        if Path(name).suffix not in {'.html', '.css', '.js', '.json', '.xml', '.txt', '.png', '.jpg', '.svg', '.mp4'}:
+        is_service_brochure = name in {'corporate-site/media/family-services.pdf', 'corporate-site/media/enterprise-services.pdf'}
+        if not is_service_brochure and Path(name).suffix not in {'.html', '.css', '.js', '.json', '.xml', '.txt', '.png', '.jpg', '.svg', '.mp4'}:
             continue
         if not (ROOT / name).is_file():
             raise RuntimeError('Public deletions require a separate reviewed migration')
