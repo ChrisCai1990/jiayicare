@@ -117,3 +117,4 @@
  .home-introduction img { display:none; }
  .home-services-title { margin:14px 0 8px; font-size:19px; }
 }
+.unified-services > :last-child:nth-child(odd) { grid-column: 1 / -1; }
