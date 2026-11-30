@@ -26,3 +26,7 @@
 @media(max-width:1050px){.nav{min-height:68px;gap:12px}.nav>nav{display:none}.mobile-menu{display:block;position:relative;margin-left:auto}.nav-phone{margin-left:0}}
 @media(max-width:800px){.hero-grid{padding:52px 0 48px}.hero-copy{font-size:17px}.intro{padding:44px 0 22px}.services{padding-bottom:58px}.service-card{min-height:0;padding:24px}.service-card .tag{margin-top:18px}}
 @media(max-width:480px){.hero h1{font-size:38px}.hero-grid{padding:42px 0}.hero-copy{margin:15px 0;font-size:16px}.intro{padding-top:36px}}
+
+/* Persistent return-to-home link on corporate subpages. */
+.home-link{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;color:var(--deep);font-size:14px;font-weight:800;white-space:nowrap;text-decoration:underline;text-underline-offset:4px}.home-link:hover{color:var(--ink)}
+@media(max-width:420px){.nav{gap:8px}.brand img{width:96px}.home-link{font-size:13px}.nav-phone{padding:6px 8px;font-size:12px}}
