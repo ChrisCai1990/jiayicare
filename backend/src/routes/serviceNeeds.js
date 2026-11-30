@@ -98,6 +98,17 @@ staffRouter.get('/replies', async (req, res) => {
   const customer = req.query.customer;
   if (req.query.queue === 'pending') filter.handled = false;
   if (req.query.queue === 'processed') filter.handled = true;
+  const queue = req.query.queue;
+  if (['unstarted', 'active', 'completed'].includes(queue)) {
+    filter.followUpRequested = { $ne: false };
+    filter['answers.goal'] = { $ne: noNeed };
+    filter.handled = queue === 'completed';
+    if (queue === 'unstarted') filter.followUpStartedAt = null;
+    if (queue === 'active') filter.followUpStartedAt = { $ne: null };
+  }
+  if (queue === 'unneeded') {
+    filter.$and = [{ $or: [{ followUpRequested: false }, { 'answers.goal': noNeed }] }];
+  }
   if (customer !== undefined) {
     if (typeof customer !== 'string' || !/^[0-9a-f]{24}$/i.test(customer)) return res.status(400).json({ message: '无效的客户档案' });
     filter.customer = customer;
