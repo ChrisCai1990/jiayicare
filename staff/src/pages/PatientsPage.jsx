@@ -217,6 +217,7 @@ export default function PatientsPage() {
                 <th>健康顾问</th>
                 <th>健康规划师</th>
                 <th>会员类型</th>
+                <th>服务效期</th>
                 <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => setSortByScore(s => !s)}>
                   健康评分 {sortByScore ? '↑低→高' : '↓'}
                 </th>
@@ -248,6 +249,12 @@ export default function PatientsPage() {
                     {p.memberType || p.servicePackage
                       ? <span className="badge badge-success">{p.memberType || p.servicePackage}</span>
                       : <span style={{ color: '#ccc' }}>-</span>}
+                  </td>
+                  <td>
+                    {p.serviceAccess?.startDate && <div>起：{p.serviceAccess.startDate}</div>}
+                    {p.serviceAccess?.endDate && <div>止：{p.serviceAccess.endDate}</div>}
+                    {p.serviceAccess?.reason && <div>{p.serviceAccess.reason}</div>}
+                    {!p.serviceAccess?.startDate && !p.serviceAccess?.endDate && !p.serviceAccess?.reason && '未记录'}
                   </td>
                   <td>
                     {p.healthScore ? (
