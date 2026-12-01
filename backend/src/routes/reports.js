@@ -11,6 +11,7 @@ const { reportOwner, canAccessReport, canManageReport } = require('../utils/repo
 const { uploadBase64, deleteFile, urlToKey, signStoredUrl, getObjectStream } = require('../utils/oss');
 const { parseImage } = require('../utils/ai');
 const { sourceForTranslation, sourceHash, validateTranslation } = require('../utils/reportTranslation');
+const { normalizeExplicitNormalStatus } = require('../utils/reportAuditMerge');
 const { normalizeDepartmentExamItems, normalizeBreathTestItems, normalizeSingleExamReportItems, realignUpperAbdomenConclusions } = require('../utils/reportItemNormalization');
 const router = express.Router();
 
@@ -668,7 +669,7 @@ findings、diagnosis、conclusion 字段只放报告原文，绝对禁止写入�
     // 用户端与医护端共用同一套确定性结构规则，避免同一报告因上传入口不同再次出现不同结果。
     const normalizedItems = realignUpperAbdomenConclusions(normalizeSingleExamReportItems(normalizeDepartmentExamItems(
       normalizeBreathTestItems(filteredItems, report)
-    ), report));
+    ), report)).map(normalizeExplicitNormalStatus);
 
     const parsedDate = normalizeReportDate(parsed.checkDate) || report.checkDate || '';
     await MedicalReport.findByIdAndUpdate(report._id, {

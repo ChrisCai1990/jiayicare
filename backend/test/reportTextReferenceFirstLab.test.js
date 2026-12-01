@@ -20,7 +20,7 @@ test('reference-first hepatitis table retains both raised antibody rows', () => 
   assert.deepEqual(result.items.filter(x => x.status === 'abnormal').map(x => [x.name, x.value, x.referenceRange]), [
     ['乙肝表面抗体', '71.28', '<10.00'], ['乙肝核心抗体', '0.49', '<0.35'],
   ]);
-  assert.equal(result.items[0].status, 'unknown');
+  assert.equal(result.items[0].status, 'normal');
   assert.equal(result.items[1].manualReviewStatus, 'pending');
   const missing = filterMissingReportItems(result.items.filter(x => x.status !== 'abnormal'), result.items);
   assert.deepEqual(missing.map(x => x.name), ['乙肝表面抗体', '乙肝核心抗体']);

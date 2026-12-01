@@ -141,11 +141,17 @@ async function buildAdminIndex({ fresh = false } = {}) {
       LabTestOrder.find({ status: 'active', categoryId: { $ne: null } }).select('name categoryId').lean(),
       LabTestItem.find({ status: 'active', categoryId: { $ne: null } }).select('name categoryId').lean(),
       SpecialExam.find({ status: 'active', deleted: { $ne: true }, categoryId: { $ne: null } }).select('name categoryId').lean(),
-    ]).then(groups => groups.flat()),
+    ]),
   ]);
   const byId = new Map(cats.map(c => [String(c._id), c]));
   const catalogAliasesByCategory = new Map();
-  catalogItems.forEach(item => {
+  const labItemNamesByCategory = new Map();
+  for (const item of catalogItems[1]) {
+    const id = String(item.categoryId);
+    if (!labItemNamesByCategory.has(id)) labItemNamesByCategory.set(id, new Set());
+    labItemNamesByCategory.get(id).add(catalogName(item.name));
+  }
+  catalogItems.flat().forEach(item => {
     const categoryId = String(item.categoryId || '');
     const name = String(item.name || '').trim();
     if (!categoryId || !name) return;
@@ -198,6 +204,7 @@ async function buildAdminIndex({ fresh = false } = {}) {
         id: `${String(l1._id)}|${parentLabel}|${c.name}`,
         categoryId: String(c._id),
         label: c.name,
+        boundLabNames: labItemNamesByCategory.get(String(c._id)),
         confirmedRules: c.confirmedRules || [],
         // 生产归类优先使用后台分类树；补充已确认的机构栏目别名，不能只改静态兜底树。
         aliases: [
@@ -295,6 +302,13 @@ function selectMatchesForItem(item, index, inferredPanel = '') {
     return panelMatches;
   }
   const primary = [...reportNameCandidates(item?.name), ...contextualNames(item)];
+  // LabTestItem.categoryId is an explicit Admin binding. An identical free-text
+  // alias on another leaf must not cancel it. Preserve specimen names and codes.
+  if (item?.itemType === 'lab') {
+    const raw = catalogName(item.name);
+    const bound = index.filter(entry => raw && entry.node.boundLabNames?.has(raw));
+    if (bound.length) return bound.length === 1 ? [{ node: bound[0].node, confidence: 1 }] : [];
+  }
   const primaryMatches = selectAdminMatches(primary, item?.itemType, index);
   if (primaryMatches.length) return primaryMatches;
   // 组合医嘱/混合套餐不能作为兜底分类依据。例如“胰岛素/电解质测定”中的胰岛素若
@@ -304,6 +318,10 @@ function selectMatchesForItem(item, index, inferredPanel = '') {
     .filter(value => value && !/[\/＋+、,，;；]/.test(value));
   const context = [...new Set(safeContextValues.flatMap(reportNameCandidates).filter(Boolean))];
   return selectAdminMatches(context, item?.itemType, index);
+}
+
+function catalogName(name) {
+  return String(name || '').normalize('NFKC').trim().toLowerCase();
 }
 
 // 无明确检验单标题的单页截图，只有同时出现多条粪便特有证据时才借用整页上下文。
