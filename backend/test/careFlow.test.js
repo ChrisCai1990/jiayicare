@@ -227,3 +227,26 @@ test('健管核实无资料需要客户反馈和依据，不可丢弃已有报�
  await x.api.action('flow',actor('audit'),{action:'complete',revision:x.flows.get('flow').revision,confirmed:true,value:{note:'核实记录确认，后续顾问跟进'}});assert.equal(x.flows.get('flow').state.stage,'followup');
  await x.api.action('flow',actor('followup'),{action:'complete',revision:x.flows.get('flow').revision,confirmed:true,value:{followupNeeded:false,note:'本次无资料且无后续随访事项'}});assert.equal(x.flows.get('flow').state.stage,'closed');assert.equal(x.tasks.get('flow').status,'planned');assert.equal(x.tasks.get(hash('care-closure:flow')).status,'planned');
 });
+test('同次检查退顾问补科室后，原健管可以逐项预约并交规划师', async () => {
+  const fixture = setup();
+  const current = fixture.flows.get('flow').state;
+  current.data.advisor.text = '医院：医院甲\n同次就诊事项：门诊甲；检查乙\n门诊甲：科室内科；原因复诊';
+  current.data.visitItems = [
+    { moduleKey: 'medical_treatment', recordIndex: 0, title: '门诊甲' },
+    { moduleKey: 'checkup_completion', recordIndex: 0, title: '检查乙' }
+  ];
+  const booking = require('../../shared/annualBookingPlan.cjs');
+  const slots = booking.bookingSlots(booking.careFlowPlan(current));
+  assert.deepEqual(slots.map(slot => slot.department), ['内科', '']);
+  const entries = slots.map(({id}) => ({ id, mode: 'prebook', date: '2026-12-02', time: '09:00' }));
+  await assert.rejects(complete(fixture, {entries}), /科室/);
+  await fixture.api.action('flow', actor('booking'), {action:'return', revision:0, target:'advisor', category:'missing', reason:'需明确科室'});
+  const value = { text: current.data.advisor.text, departments: [{id:slots[1].id, department:'检查科乙'}] };
+  await assert.rejects(complete(fixture, {...value, departments:[{id:'unknown', department:'示例科'}]}), /预约事项已变化/);
+  const returned = await complete(fixture, value);
+  assert.equal(returned.state.stage, 'booking');
+  const next = await complete(fixture, {entries});
+  assert.equal(next.state.stage, 'planner');
+  assert.deepEqual(next.state.data.booking.entries.map(row=>row.department), ['内科','检查科乙']);
+  assert.equal(fixture.tasks.get('parent').plannedContent, '原年度顾问内容');
+});

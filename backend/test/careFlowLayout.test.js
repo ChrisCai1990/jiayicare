@@ -18,7 +18,7 @@ test('提交成功通知父弹窗关闭刷新，失败不关闭也不清空填�
     let n=0,closed=0,cleared=0;
     const fakeReact={...React,useEffect:()=>{},useRef:()=>({current:null}),useState:init=>{const i=n++;return [i===0?data:i===5?true:init,v=>{if(i===3&&Object.keys(v).length===0)cleared++}];}};
     const api={action:async()=>{if(fails)throw Error('缺少内容');return {data:{...data,state:{...data.state,stage:'upload'}}}},get:async()=>({data})};
-    const ctx={module:{exports:{}},require:name=>name==='react'?fakeReact:name==='../api'?{careFlowAPI:api}:name==='./CareFlowExaminations'?examinations():name.includes('/shared/')?require(path.join(__dirname,'../../shared',path.basename(name))):()=>null};
+    const ctx={module:{exports:{}},require:name=>name.endsWith('DateField.jsx')?'input':name==='react'?fakeReact:name==='../api'?{careFlowAPI:api}:name==='./CareFlowExaminations'?examinations():name.includes('/shared/')?require(path.join(__dirname,'../../shared',path.basename(name))):()=>null};
     vm.runInNewContext(require('esbuild').transformSync(fs.readFileSync(path.join(__dirname,'../../staff/src/components/CareFlowCard.jsx'),'utf8'),{loader:'jsx',format:'cjs'}).code,ctx);
     const tree=ctx.module.exports.default({task:{_id:'task'},staff:{_id:'a',role:'medicalAssistant'},onCompleted:()=>closed++});
     let submit;const walk=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node)){node.forEach(walk);return;}if(node.type==='button'&&node.props.children==='完成本环节，交下一步')submit=node;walk(node.props?.children)};
@@ -37,7 +37,7 @@ function render(stage,own=true){
   const people=Object.fromEntries([...new Set(Object.values(config.roles))].map(role=>[role,{id:role,role,name:role}]));
   const data={_id:'flow',revision:1,patientId:'patient',reports:[],assistants:[],events:[],state:{stage,title:'测试事项',people,returns:[],data:{advisor:{text:'医院：医院甲\n科室：内科\n原因：既往结果需核对\n项目：复诊'},draft:{content:'顾问待审核的草稿',date:''},upload:{reportIds:[]}}}};
   let n=0;const fakeReact={...React,useEffect:()=>{},useState:init=>[n++===0?data:typeof init==='function'?init():init,()=>{}]};
-  const ctx={module:{exports:{}},require:name=>name==='react'?fakeReact:name==='./CareFlowReviewEvidence'?()=>null:name==='./CareFlowReportUploads'?()=>null:name==='./CareFlowHandoff'?handoff():name==='./CareFlowExaminations'?examinations():name==='../api'?{careFlowAPI:{}}:name.includes('/shared/')?require(path.join(__dirname,'../../shared',path.basename(name))):{}};
+  const ctx={module:{exports:{}},require:name=>name.endsWith('DateField.jsx')?'input':name==='react'?fakeReact:name==='./CareFlowReviewEvidence'?()=>null:name==='./CareFlowReportUploads'?()=>null:name==='./CareFlowHandoff'?handoff():name==='./CareFlowExaminations'?examinations():name==='../api'?{careFlowAPI:{}}:name.includes('/shared/')?require(path.join(__dirname,'../../shared',path.basename(name))):{}};
   vm.runInNewContext(require('esbuild').transformSync(fs.readFileSync(path.join(__dirname,'../../staff/src/components/CareFlowCard.jsx'),'utf8'),{loader:'jsx',format:'cjs'}).code,ctx);
   return renderToStaticMarkup(React.createElement(ctx.module.exports.default,{task:{_id:'task'},staff}));
 }
