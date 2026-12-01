@@ -169,6 +169,14 @@ a { text-decoration: none; color: inherit; }
 .table tbody tr:hover td { background: #f8fafc; }
 .table tbody tr { transition: background 0.1s; }
 
+.member-table-viewport { overflow-x: auto; }
+.member-table-viewport td:first-child { white-space: nowrap; }
+.member-table-slider {
+  display: flex; align-items: center; gap: 12px; padding: 8px 14px;
+  font-size: 13px; color: var(--text-secondary);
+}
+.member-table-slider input { flex: 1; min-width: 0; height: 24px; accent-color: #1e6b50; cursor: pointer; }
+
 /* 会员报告表：低对比度辅助信息、轻分隔线，仅保留主操作的视觉权重。 */
 .report-table thead th { background: #fff; color: #94A39C; font-size: 11px; font-weight: 600; letter-spacing: .02em; padding: 9px 14px; }
 .report-table tbody td { padding: 10px 14px; border-bottom-color: #F0F3F1; color: #6F8077; font-size: 12px; }
