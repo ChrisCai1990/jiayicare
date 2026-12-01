@@ -89,6 +89,23 @@ test('单条科室检查保留报告原名', () => {
   assert.equal(output[0].name, '口腔科');
 });
 
+test('妇科页尾表头与下一页本次结果组成一项，口腔与已保存项目保留', () => {
+  const header = { name: '妇科检查', sourcePage: 7 };
+  const fields = ['月经史', '手术史(妇科)', '外阴', '宫颈', '阴道', '子宫', '附件区'];
+  const rows = fields.map(name => ({ name, sourcePage: 8, findings: name === '宫颈' ? '宫颈囊肿（小，多发）' : '示例结果',
+    status: name === '宫颈' ? 'abnormal' : 'normal' }));
+  const oral = { name: '牙周', sourceSection: '口腔检查', sourcePage: 8, findings: '牙周炎' };
+  for (const items of [[header, ...rows, oral], [...rows.map(it => ({ ...it, sourceSection: '妇科检查' })), oral]]) {
+    const result = normalizeDepartmentExamItems(items);
+    assert.deepEqual(result.map(it => it.name), ['妇科检查', '牙周']);
+    assert.equal(result[0].sourcePage, 8);
+    assert.equal(result[0].status, 'abnormal');
+    assert.deepEqual(result[0].findings.split('\n'), rows.map(it => it.name + '：' + it.findings));
+  }
+  const saved = rows.map(it => ({ ...it, sourceSection: '妇科检查', itemId: it.name, manualReviewStatus: 'reviewed' }));
+  assert.deepEqual(normalizeDepartmentExamItems(saved).map(it => it.name), fields);
+});
+
 test('眼科前房清和双侧周边前房深度逐项保留且不漏字段', () => {
   const output = normalizeDepartmentExamItems([
     { name: '前房清', value: '是', sourceSection: '眼科体检', itemType: 'data' },

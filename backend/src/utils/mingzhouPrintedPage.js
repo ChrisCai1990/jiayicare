@@ -2,7 +2,7 @@
 // The printed footer and three column anchors constrain the coordinate reader.
 const footer = /守护健康\s*美满人生\s*病案号\s*[:：]/;
 const detail = /分\s*检\s*报\s*告/;
-const department = /^(?:一般普通检查|内科普通检查|外科普通检查(?:[（(].*[）)])?|眼科普通检查|普通耳鼻喉科|妇科常规检查|口腔普通检查|常规心电图)$/;
+const department = /^(?:一般普通检查|内科普通检查|外科普通检查(?:[（(].*[）)])?|眼科普通检查|(?:普通|精英)耳鼻喉科|妇科(?:常规)?检查|口腔(?:普通)?检查|常规心电图)$/;
 const stripFooter = text => text.split(footer)[0].trimEnd();
 
 const imageHeader = /^杭州明州医院影像检查报告\s*$/m;
@@ -207,6 +207,7 @@ async function readMingzhouPage(pdf, page, api, layout) {
       words.some(w => w.text === label && Math.abs(w.x-x)<3 && Math.abs(w.y-header.y)<7))) return null;
     const rows = body.filter(w => w.y > header.y + 3);
     const anchors = rows.filter(w => Math.abs(w.x-63)<3);
+    if (!anchors.length && !rows.length && index === markers.length - 1) continue;
     if (!anchors.length) return null;
     const lines = [];
     for (const [i,anchor] of anchors.entries()) {
