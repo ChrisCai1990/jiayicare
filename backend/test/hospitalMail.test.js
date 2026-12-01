@@ -11,7 +11,7 @@ test('assigned planner previews the hospital form and one version can be submitt
   const plan = new mongoose.Types.ObjectId();
   const staff = { _id: planner, tenantId: tenant, role: 'healthPlanner', email: 'planner@example.test' };
   const query = data => ({ select() { return this; }, lean: async () => data });
-  const settings = { recipient: 'hospital@example.test', packages: ['示例套餐'], planner };
+  const settings = { recipient: 'hospital@example.test', packages: ['A1b套餐', '示例套餐'], planner };
   let patient = { name: '测试客户', idNumber: '11010519491231002X', phone: '13000000000' };
   t.mock.method(Plan, 'findOne', () => query({ _id: plan, patientId: plan, updatedAt: new Date(0) }));
   t.mock.method(User, 'findOne', filter => {
@@ -71,6 +71,7 @@ test('assigned planner previews the hospital form and one version can be submitt
   assert.equal((await call('/plans/:id/preview', 'post', selection)).code, 403);
   const handoff = { ...selection, planVersion: new Date(0).toISOString() };
   assert.equal((await call('/plans/:id/handoff', 'post', handoff)).code, 403);
+  assert.equal((await call('/plans/:id/handoff', 'post', { ...handoff, packageName: '' }, 'familyDoctor')).code, 400);
   assert.equal((await call('/plans/:id/handoff', 'post', handoff, 'familyDoctor')).value.data.state, 'ready');
   assert.equal((await call('/plans/:id/handoff', 'post', handoff, 'familyDoctor')).value.data.state, 'ready');
   assert.equal(calls.filter(c => c.action === 'send').length, 0);
@@ -80,6 +81,7 @@ test('assigned planner previews the hospital form and one version can be submitt
   assert.equal((await call('/plans/:id/send', 'post', { ...request, addons: '变更' })).code, 409);
   assert.equal((await call('/plans/:id/send', 'post', request)).code, 200);
   const job = calls.find(c => c.action === 'send');
+  assert.equal(JSON.parse(Buffer.from(job.file, 'base64')).packageName, '示例套餐');
   assert.equal(job.file, preview.file);
   assert.equal(job.to, settings.recipient);
   assert.equal(delivery.state, 'submitted');

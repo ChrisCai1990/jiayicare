@@ -63,7 +63,7 @@ export function HospitalMailHandoff({ plan }) {
     mail(path).then(({ data }) => {
       if (!active) return
       setConfig(data)
-      setPackageName(data.packages.includes(plan.content?.packageName) ? plan.content.packageName : data.packages.length === 1 ? data.packages[0] : '')
+      setPackageName(data.packages.includes(plan.content?.packageName) ? plan.content.packageName : '')
       setMessage(states[data.prior?.state] || '')
     }).catch(err => { if (active) setMessage(err.message) })
     return () => { active = false }
