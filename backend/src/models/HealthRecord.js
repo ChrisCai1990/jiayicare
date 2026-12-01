@@ -104,4 +104,15 @@ healthRecordSchema.pre('aggregate', function excludeSoftDeletedFromAggregate(nex
 
 healthRecordSchema.plugin(require('../utils/tenantScope').tenantScopePlugin);
 
+async function notifySavedPressure(record) {
+  if (record?.type !== 'bloodPressure') return;
+  try { await require('../utils/bloodPressureCareNotice').notifyBloodPressure(record); }
+  catch (error) { console.error('[blood-pressure-care] notification failed', error.name, error.code); }
+}
+healthRecordSchema.post('save', notifySavedPressure);
+healthRecordSchema.post('findOneAndUpdate', notifySavedPressure);
+healthRecordSchema.post('insertMany', async function (records) {
+  for (const record of records) await notifySavedPressure(record);
+});
+
 module.exports = mongoose.model('HealthRecord', healthRecordSchema);

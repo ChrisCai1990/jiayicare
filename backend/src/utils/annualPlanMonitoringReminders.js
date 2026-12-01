@@ -180,16 +180,41 @@ async function syncMonitoringSystemMessage(userId, now = new Date(), { sendPush 
   const labels = pending.map(item => item.title);
   const completed = pending.length === 0;
   const content = completed ? '今日健康监测已完成，数据已记录。' : `今日请完成：${labels.join('、')}。完成后数据将用于更新健康趋势。`;
+  // Evaluate against the stored document in the same write as the refresh so a
+  // concurrent inbox read is preserved. An overdue weekly item keeps its due date.
+  const { dayOf } = require('./serviceAccess');
+  const newOccurrence = { $or: pending.map(item => ({
+    $or: [
+      { $lt: [{ $ifNull: ['$action.date', ''] }, item.rollingWeekly ? dayOf(item.nextDueDate) : cstDay] },
+      { $not: [{ $in: [metricFromSourceKey(item.sourceKey.replace(/^service-cycle:/, '')), { $ifNull: ['$action.dueTypes', []] }] }] },
+    ],
+  })) };
+  // The launcher push and inbox rollover share one Beijing-day delivery key.
+  // A page refresh (or a retry in the scheduler's five-minute window) must
+  // preserve the time the patient sees and any read since that delivery.
+  const scheduled = sendPush && !completed;
+  const firstDeliveryToday = scheduled
+    ? { $lt: [{ $ifNull: ['$action.lastDeliveryDay', ''] }, cstDay] }
+    : false;
+  const markUnread = { $or: [firstDeliveryToday, newOccurrence] };
   const message = await Message.findOneAndUpdate(
     { dedupeKey: `health-monitoring:${userId}` },
-    { $set: {
-      user: userId, type: 'system', sender: '嘉医汇', title: '今日健康监测', content, pushCategory: 'measurement',
-      unread: !completed, readAt: completed ? new Date() : null,
-      action: { type: 'health_monitoring', route: 'AddRecord', dueTypes, date: cstDay },
-    }, $setOnInsert: { dedupeKey: `health-monitoring:${userId}` } },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    [{ $set: {
+      user: patient._id, type: 'system', sender: '嘉医汇', title: '今日健康监测', content: { $literal: content }, pushCategory: 'measurement',
+      createdAt: { $cond: [firstDeliveryToday, now, { $ifNull: ['$createdAt', now] }] },
+      unread: completed ? false : { $cond: [markUnread, true, '$unread'] },
+      readAt: completed ? { $ifNull: ['$readAt', '$$NOW'] } : { $cond: [markUnread, null, '$readAt'] },
+      action: {
+        type: 'health_monitoring', route: 'AddRecord', dueTypes: { $literal: dueTypes }, date: cstDay,
+        firstCreatedAt: { $ifNull: ['$action.firstCreatedAt', { $ifNull: ['$createdAt', now] }] },
+        lastDeliveryDay: { $cond: [firstDeliveryToday, cstDay, '$action.lastDeliveryDay'] },
+      },
+    } }],
+    { upsert: true, new: true },
   );
-  if (sendPush && !completed) await require('./nativePush').enqueueNativePush(message, `monitor:${userId}:${cstDay}`);
+  if (scheduled && message.unread && message.action.lastDeliveryDay === cstDay) {
+    await require('./nativePush').enqueueNativePush(message, `monitor:${userId}:${cstDay}`);
+  }
   return message;
 }
 

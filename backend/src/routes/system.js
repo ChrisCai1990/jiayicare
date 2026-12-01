@@ -34,24 +34,6 @@ router.post('/push', auth, async (req, res) => {
       }
     }
 
-    // ── 1. 血压异常 ─────────────────────────────────────────────────
-    const latestBP = await HealthRecord.findOne({ user: userId, type: 'bloodPressure' })
-      .sort({ recordedAt: -1 });
-    if (latestBP) {
-      const sys = latestBP.extra?.sys ? parseFloat(latestBP.extra.sys) : parseFloat(latestBP.value);
-      if (sys >= 140) {
-        await maybeCreate(
-          '血压异常提醒',
-          `您最近一次血压记录收缩压为 ${sys} mmHg，已超出常用参考范围（≥140 mmHg）。本提示不作诊断或用药建议，请携带记录咨询为您诊疗的医疗机构或执业医师。`
-        );
-      } else if (sys >= 130) {
-        await maybeCreate(
-          '血压偏高提醒',
-          `您最近一次血压收缩压为 ${sys} mmHg，处于偏高区间（130–139 mmHg）。建议控制钠盐摄入、保持规律作息，并持续监测。`
-        );
-      }
-    }
-
     // ── 2. 血糖异常 ─────────────────────────────────────────────────
     const latestBS = await HealthRecord.findOne({ user: userId, type: 'bloodSugar' })
       .sort({ recordedAt: -1 });
