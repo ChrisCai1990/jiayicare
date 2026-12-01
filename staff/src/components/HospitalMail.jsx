@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
 
 const mail = staffAPI.hospitalMail
-const labels = { pending: '提交中，请核对后再操作', submitted: '发件服务器已接收', unknown: '结果待核实' }
+const labels = { pending: '提交中，请核对后再操作', submitted: '发件服务器已接收', unknown: '结果待核实', failed: '未提交，可重试' }
 
 export function HospitalMailSettings({ role }) {
   const admin = role === 'superadmin'

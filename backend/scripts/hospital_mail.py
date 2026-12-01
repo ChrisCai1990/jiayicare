@@ -48,9 +48,17 @@ def main():
         message.add_attachment(base64.b64decode(args["file"]), maintype="application",
                                subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                filename="邵医体检（嘉医汇）.xlsx")
-    with smtplib.SMTP_SSL("smtp.exmail.qq.com", 465, timeout=15, context=ssl.create_default_context()) as smtp:
+    try:
+        smtp = smtplib.SMTP_SSL("smtp.exmail.qq.com", 465, timeout=15, context=ssl.create_default_context())
         smtp.login(args["email"], args["code"])
+    except (OSError, smtplib.SMTPException):
+        sys.exit(3)  # Message submission has not started.
+    try:
         smtp.send_message(message)
+    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError):
+        sys.exit(3)  # Explicit negative acknowledgement.
+    finally:
+        smtp.close()
 
 
 if __name__ == "__main__":

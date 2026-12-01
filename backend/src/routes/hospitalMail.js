@@ -2,10 +2,11 @@ const router = require('express').Router();
 const mongoose = require('mongoose');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { execFile } = require('node:child_process');
+const childProcess = require('node:child_process');
 const HealthPlan = require('../models/HealthPlan');
 const User = require('../models/User');
 const { isValidIdCard } = require('../utils/idCard');
+const realName = require('../utils/realName');
 const staffAuth = require('../middleware/staffAuth');
 
 const { ObjectId } = mongoose.Schema.Types;
@@ -50,9 +51,13 @@ function unseal(value, context) {
 }
 function worker(input) {
   return new Promise((resolve, reject) => {
-    const proc = execFile(process.env.HOSPITAL_MAIL_PYTHON || 'python3',
+    const proc = childProcess.execFile(process.env.HOSPITAL_MAIL_PYTHON || 'python3',
       [path.join(__dirname, '../../scripts/hospital_mail.py')], { timeout: 45000 }, (err, stdout) => {
-        if (err) return reject(Object.assign(new Error(input.action === 'render' ? '医院附件生成失败' : '未取得发信成功回执，请核对邮箱授权和发件记录'), { publicStatus: 502 }));
+        if (err) {
+          const rejected = err.code === 3 || err.code === 'ENOENT';
+          const message = rejected ? '邮件未提交，请检查邮箱授权或联系管理员后重试' : '未取得发信成功回执，请核对发件记录';
+          return reject(Object.assign(new Error(input.action === 'render' ? '医院附件生成失败' : message), { publicStatus: 502, rejected }));
+        }
         resolve(stdout.trim());
       });
     proc.stdin.on('error', () => {});
@@ -113,7 +118,7 @@ async function snapshot(req) {
   const { plan, patient, settings, binding, email } = await context(req);
   const { packageName, addons } = req.body;
   if (!settings?.packages.includes(packageName) || !settings.recipient) fail(400, '请选择已配置的邵逸夫医院套餐');
-  if (!patient.name || patient.name === '用户' || patient.idType === 'passport' || !isValidIdCard(patient.idNumber || '') ||
+  if (!realName(patient.name) || patient.idType === 'passport' || !isValidIdCard(patient.idNumber || '') ||
       !/^1\d{10}$/.test(patient.phone || '')) fail(400, '请核对档案中的客户姓名、身份证号码和手机号码');
   if (typeof addons !== 'string' || addons.length > 2500 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(addons))
     fail(400, '附加项内容无效');
@@ -135,13 +140,14 @@ router.post('/plans/:id/send', endpoint('healthPlanner', async req => {
     await Delivery.create({ _id: token, tenant: req.staff.tenantId, plan: req.params.id, sender: req.staff._id,
       email, recipient, state: 'pending', attachment: seal(file, token) });
   } catch (err) {
-    if (err.code === 11000) fail(409, '本版名单已有发送记录，请核对记录后处理');
-    throw err;
+    if (err.code !== 11000) throw err;
+    const retry = await Delivery.updateOne({ _id: token, state: 'failed' }, { $set: { state: 'pending' } });
+    if (!retry.modifiedCount) fail(409, '本版名单已有发送记录，请核对记录后处理');
   }
   try {
     await worker({ action: 'send', email, code, to: recipient, file });
   } catch (err) {
-    await Delivery.updateOne({ _id: token }, { $set: { state: 'unknown' } });
+    await Delivery.updateOne({ _id: token }, { $set: { state: err.rejected ? 'failed' : 'unknown' } });
     throw err;
   }
   await Delivery.updateOne({ _id: token }, { $set: { state: 'submitted' } });
