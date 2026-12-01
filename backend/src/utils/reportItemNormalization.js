@@ -9,8 +9,52 @@ const DEPARTMENT_EXAMS = [
   { name: '口腔科检查', section: /口腔|牙科/, detail: /^(?:龋齿|缺牙|义齿|牙齿|牙周|牙龈|口腔黏膜|舌|颞下颌关节)(?:检查)?$|^(?:口腔科|牙科)建议$/ },
 ];
 
+const gynSection = /^妇科(?:常规|普通)?(?:体检|检查)$/;
+const gynField = /^(?:月经史|手术史(?:[（(]妇科[）)])?|外阴|宫颈|阴道|子宫|附件区?)$/;
+
+function groupGynecologyRows(items) {
+  const result = [];
+  let group = [];
+  let heading;
+  const page = row => Number(row.sourcePage || row._page || 0);
+  const flush = () => {
+    if (group.length < 2) result.push(...group);
+    else {
+      const first = group[0];
+      const statuses = group.map(row => row.status);
+      result.push({ ...first, name: first.sourceSection, bodyPart: '', itemType: 'imaging',
+        findings: group.map(row => text(row.name) + '：' + text(row.findings || row.value)).join('\n'),
+        value: '', status: statuses.includes('abnormal') ? 'abnormal' : statuses.includes('attention') ? 'attention'
+          : statuses.every(status => status === 'normal') ? 'normal' : 'unknown',
+        reviewIssues: [...new Set(group.flatMap(row => row.reviewIssues || []))] });
+    }
+    group = [];
+  };
+  for (const item of items) {
+    const fresh = !item.itemId && !item.manualReviewedAt && !item.manualReviewedBy && item.manualReviewStatus !== 'reviewed';
+    if (fresh && gynSection.test(text(item.name)) && ![item.value,item.findings,item.diagnosis,item.conclusion].some(text)) {
+      flush();
+      heading = item;
+      continue;
+    }
+    const section = text(item.sourceSection || item.orderName) || (heading && page(item) >= page(heading) && page(item) <= page(heading) + 1 ? text(heading.name) : '');
+    if (!fresh || !gynSection.test(section) || !gynField.test(text(item.name)) || !text(item.findings || item.value)
+      || [item.referenceRange, item.unit, item.diagnosis, item.conclusion].some(text)) {
+      flush();
+      heading = null;
+      result.push(item);
+      continue;
+    }
+    if (group.length && (page(group[0]) !== page(item) || section !== group[0].sourceSection
+      || text(group[0].examDate) !== text(item.examDate))) flush();
+    group.push({ ...item, sourceSection: section });
+  }
+  flush();
+  return result;
+}
+
 function normalizeDepartmentExamItems(items) {
-  return (items || []).map(item => {
+  return groupGynecologyRows(items || []).map(item => {
     const exam = DEPARTMENT_EXAMS.find(candidate => {
       const context = `${text(item.name)} ${text(item.sourceSection)} ${text(item.orderName)}`;
       return candidate.section.test(context);

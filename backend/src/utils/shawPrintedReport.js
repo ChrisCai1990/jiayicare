@@ -255,6 +255,7 @@ function labs(layout, boxes, previous) {
 
 async function readPrintedPage(pdf, page, api) {
   const layout = await api.readPdfPageLayout(pdf, page);
+  if (layout && !footer.test(layout)) return require('./mingzhouPrintedPage').readMingzhouPage(pdf, page, api, layout);
   const part = layout.match(footer)?.[1] || '';
   if (/^二、体检小结内容$/.test(part)) return { skip: true, items: [] };
   if (!/^三[ABC]、体检/.test(part)) return null;
@@ -279,4 +280,9 @@ async function readPrintedPage(pdf, page, api) {
   };
 }
 
-module.exports = { readPrintedPage };
+function canReadPrintedReport(report) {
+  return report.type === 'annual' || report.documentCategory === 'physical_exam'
+    || (report.type === 'other' && !report.documentCategory);
+}
+
+module.exports = { canReadPrintedReport, readPrintedPage };

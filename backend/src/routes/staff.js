@@ -19361,7 +19361,7 @@ async function runReportParseControlled(reportId) {
       const nextPage = Math.max(1, Number(savedProgress?.nextPage) || 1);
       const knownTotalPages = await getPdfPageCountFromBuffer(pdfBuf);
       const printedPages = new Map();
-      if (isComprehensiveCheckup && !isPrescriptionReport) {
+      if (!isPrescriptionReport && require('../utils/shawPrintedReport').canReadPrintedReport(report)) {
         const api = require('../utils/reportOcrWords');
         const { readPrintedPage } = require('../utils/shawPrintedReport');
         // Each accepted page must independently match its printed footer and layout.
@@ -20376,7 +20376,7 @@ async function runReportPageParseControlled(reportId, pageNum) {
   // without consuming visual-model calls. Results remain unverified drafts.
   let localScan = null;
   let textNarrativeCandidates = [];
-  if (isPdf && (report.type === 'annual' || report.documentCategory === 'physical_exam')) {
+  if (isPdf && require('../utils/shawPrintedReport').canReadPrintedReport(report)) {
     try {
       const printed = await require('../utils/shawPrintedReport').readPrintedPage(pdfBuf, pageNum, require('../utils/reportOcrWords'));
       if (printed) localScan = { source: 'printed_page', items: printed.items };
