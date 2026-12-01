@@ -22319,4 +22319,5 @@ require('./rehab')(router, { staffAuth, getVisiblePlanPatientIds, checkPermissio
 router.syncScreeningItems = syncScreeningItems;
 router.ensureOutpatientInitialAssignmentTask = ensureOutpatientInitialAssignmentTask;
 router.upsertMedicalAssistModuleTasks = upsertMedicalAssistModuleTasks;
+router.use('/hospital-mail', require('./hospitalMail'));
 module.exports = router;
