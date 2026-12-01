@@ -15,19 +15,22 @@ async function userFor(req) {
 async function sources(user,period,options={}) {
  const range={$gte:new Date(period.start+'T00:00:00+08:00'),$lt:new Date(Date.parse(period.end+'T00:00:00+08:00')+86400000)};
  const [phase,monthly,plans,followups,reports,services,healthRecords,feedback,nutritionPlans,cycleReviews,annualPlans,priorGoalReviews]=await Promise.all([
- Phase.find({patientId:user._id}).select('periodKey periodLabel status content createdAt finalizedAt').sort({createdAt:1}).lean(),
+ Phase.find({patientId:user._id}).select('periodKey periodLabel status content createdAt finalizedAt goalReviews').sort({createdAt:1}).lean(),
  Monthly.find({patientId:user._id,month:{$gte:period.start.slice(0,7),$lte:period.end.slice(0,7)}}).lean(),
  require('../models/HealthPlan').find({patientId:user._id,createdAt:{$lt:range.$lt}}).select('type title items content createdAt startDate endDate status pushedAt confirmedAt').sort({createdAt:-1}).limit(40).lean(),
  require('../models/FollowUp').find({patientId:user._id,date:range}).select('date theme status plannedContent executedContent content completedAt cancelReason progressRecords isBlocked managementIssueIds sourceAnnualPlanId').sort({date:1}).limit(500).lean(),
- require('../models/MedicalReport').find({user:user._id,audit_status:'audited',checkDate:{$gte:period.start,$lte:period.end}}).select('title checkDate reportItems type documentCategory screeningItemId screeningL1 screeningCategory').sort({checkDate:1}).limit(100).lean(),
+ require('../models/MedicalReport').find({user:user._id,audit_status:'audited',checkDate:{$gte:period.start,$lte:period.end}}).select('sourceServiceRecordId title checkDate reportItems type documentCategory screeningItemId screeningL1 screeningCategory').sort({checkDate:1}).limit(100).lean(),
  require('../models/ServiceRecord').find({patientId:user._id,date:range}).select('date title type content result structuredContent aiStatus').sort({date:1}).limit(100).lean(),
  require('../models/HealthRecord').find({user:user._id,recordedAt:range}).select('type label value unit extra note recordedAt').sort({recordedAt:1}).limit(500).lean(),
  require('../models/Feedback').find({user:user._id,createdAt:range}).select('type content status reply handlingResult createdAt repliedAt resultAt').sort({createdAt:1}).limit(100).lean(),
  require('../models/NutritionInterventionDraft').find({patientId:user._id,status:'published',publishedAt:{$lt:range.$lt}}).select('actions reviewDate approvedAt publishedAt').sort({publishedAt:-1}).limit(10).lean(),
  Review.find({patientId:user._id,kind:'monthly',start:{$gte:period.start},end:{$lte:period.end}}).select('periodKey label start end status focus contributions summary actions finalizedAt').sort({start:1}).lean(),
- require('../models/AnnualPlan').find({patientId:user._id,confirmedAt:{$ne:null,$lt:range.$lt}}).select('year confirmedAt moduleData.management_targets').sort({confirmedAt:-1}).limit(3).lean(),
+ require('../models/AnnualPlan').find({patientId:user._id,confirmedAt:{$ne:null,$lt:range.$lt}}).select('year confirmedAt moduleData').sort({confirmedAt:-1}).limit(3).lean(),
  Review.find({patientId:user._id,status:'finalized',end:{$lt:period.start}}).select('label end goalReviews').sort({end:-1}).limit(24).lean()
  ]);
+ const previousPhases = phase.filter(row => ['approved','finalized'].includes(row.status) && /^\d{4}-\d{2}$/.test(row.periodKey) && row.periodKey < period.start.slice(0,7) && row.goalReviews?.length);
+ priorGoalReviews.push(...previousPhases.map(row => ({label:row.periodLabel,end:row.periodKey,goalReviews:row.goalReviews})));
+ priorGoalReviews.sort((a,b) => String(b.end).localeCompare(String(a.end)));
  const goalPlan=require('../utils/managementReviewGoals').activePlan(annualPlans,period);
  const goalMetrics=(goalPlan?.moduleData?.management_targets?.records||[]).filter(row=>row.goalDimension==='data'&&require('../utils/managementGoalMetrics').validate(row.goalMetric)).map(row=>row.goalMetric).filter(Boolean);
  const vitalTypes=[...new Set(goalMetrics.filter(metric=>metric.source==='vital').map(metric=>require('../utils/managementGoalMetrics').VITAL_KEYS[metric.key].type))];
@@ -41,7 +44,8 @@ async function sources(user,period,options={}) {
   hasRehabGoal?require('../models/Order').find({user:user._id,'rehabAnnualLink.annualPlanId':goalPlan._id}).select('rehabAnnualLink').lean():[],
  ]);
  const metricSourcesIncomplete=metricHealthRecords.length===10000||metricReports.length===1000;
- return {phase:phase.filter(x=>period.kind!=='monthly'||String(x.periodKey).startsWith(period.start.slice(0,7))),monthly,plans,followups,reports,services,healthRecords,feedback,nutritionPlans,cycleReviews,annualPlans,priorGoalReviews,metricHealthRecords,metricReports,metricSourcesIncomplete,observationRecords,observationSourcesIncomplete:observationRecords.length===10000,linkedRehabOrders,note:'来源供人工核对；方案和服务状态不自动等同目标达成。列表有上限，请结合客户完整档案核对。'};
+ const reviewReports = [...new Map([...reports, ...metricReports.map(row => ({...reports.find(report => String(report._id) === String(row._id)), ...row}))].map(row => [String(row._id), row])).values()];
+ return {phase:phase.filter(x=>period.kind!=='monthly'||String(x.periodKey).startsWith(period.start.slice(0,7))),monthly,plans,followups,reports,services,healthRecords,feedback,nutritionPlans,cycleReviews,annualPlans,priorGoalReviews,metricHealthRecords,metricReports:reviewReports,metricSourcesIncomplete,observationRecords,observationSourcesIncomplete:observationRecords.length===10000,linkedRehabOrders,note:'来源供人工核对；方案和服务状态不自动等同目标达成。列表有上限，请结合客户完整档案核对。'};
 }
 router.get('/patients/:id/management-reviews',wrap(async(req,res)=>{
  if(!policy.enabled(req.params.id))return res.json({success:true,enabled:false,restored:policy.restored(req.params.id),annualFlowEnabled:require('../utils/annualFlowPilot').enabledForNewPlan(req.params.id),newPlanFlowEnabled:require('../utils/annualFlowPilot').enabledForNewPlan(req.params.id)});

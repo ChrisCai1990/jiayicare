@@ -51,8 +51,10 @@ function project(patient, year, plans, reports, now = new Date(), aiReviews = []
     && row.sourceVersion === checkup.version && row.sourceKey === item.sourceKey && row.itemText === item.text));
   const hasGoals = Boolean((plan?.moduleData?.management_targets?.records || []).length
     || require('./annualStandardGoals').fromPlan(plan).length);
-  const missingPilotGoals = planConfirmed && require('./annualFlowPilot').enabledForPlan(plan) && !hasGoals;
-  const draftWithoutGoals = plan && !plan.pushedAt && !hasGoals;
+  const goalRows = require('../../../shared/annualGoalSchedule.cjs').annualGoals(plan?.moduleData);
+  const incomplete = goalRows.filter(row => !String(row.goal || '').trim() || !row.date);
+  const missingPilotGoals = planConfirmed && require('./annualFlowPilot').enabledForPlan(plan) && (!hasGoals || incomplete.some(row => row.issueId && !row.issueId.startsWith('visit:')));
+  const draftWithoutGoals = plan && !planReleased && (!hasGoals || incomplete.length > 0);
   const step = pending.length ? 'interpretation' : !hasCurrentExam && !planReleased ? 'preparation'
     : missingPilotGoals ? 'goals' : planReleased ? 'execution' : plan ? (draftWithoutGoals ? 'goals' : 'plan')
       : screeningConfirmed ? 'goals' : 'screening';
@@ -62,7 +64,7 @@ function project(patient, year, plans, reports, now = new Date(), aiReviews = []
     status: item[0] === 'preparation' ? hasCurrentExam ? 'complete' : step === 'preparation' ? 'active' : 'waiting'
       : item[0] === 'interpretation' ? pending.length ? 'pending' : currentReports.length ? 'complete' : 'waiting'
       : item[0] === 'screening' ? screeningConfirmed ? 'complete' : step === 'screening' ? 'active' : 'available'
-      : item[0] === 'goals' ? hasGoals ? 'complete' : step === 'goals' ? 'active' : 'available'
+      : item[0] === 'goals' ? hasGoals && !draftWithoutGoals && !missingPilotGoals ? 'complete' : step === 'goals' ? 'active' : 'available'
       : item[0] === 'plan' ? planReleased ? 'complete' : plan ? 'pending' : 'waiting'
       : item[0] === 'execution' ? planReleased ? 'active' : 'waiting'
       : item[0] === 'assessment' ? planConfirmed ? 'available' : 'waiting'
@@ -75,10 +77,11 @@ function project(patient, year, plans, reports, now = new Date(), aiReviews = []
     patientName: patient.name || '未知', year, planId: plan?._id || null, step, steps: details,
     label, summary: pending.length ? `${year}年度 · ${pending.length}份报告待解读，完成后继续筛查和方案核对`
       : step === 'preparation' ? `${year}年度 · 核对完整体检资料及审核状态`
+      : step === 'goals' && incomplete.length ? '待补目标或完成日期 · ' + [...new Set(incomplete.map(row => row.title))].join('、')
       : step === 'execution' ? `${year}年度 · 方案已推送${planConfirmed ? '' : '、待客户确认'}，查看随访及专业服务进度`
       : `${year}年度 · 从当前步骤继续办理`,
     priority: 2, createdAt, overdue: step !== 'execution' && step !== 'preparation' && now - new Date(createdAt) > 3 * DAY,
-    link: `/patients/${id}/annual-workflow?year=${year}` };
+    link: step === 'goals' ? stepLink(id, year, steps[3]) : `/patients/${id}/annual-workflow?year=${year}` };
 }
 
 async function load(staff, now = new Date(), deps = {}, onlyPatientId = '', includeExecution = false) {

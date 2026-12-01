@@ -13,7 +13,7 @@ test('review snapshots confirmed annual goals and linked tasks without inferring
   assert.equal(rows[0].goal, '复查血压');
   assert.equal(rows[0].taskEvidence[0].status, 'completed');
   assert.equal(rows[0].outcome, 'unverified');
-  assert.throws(() => reviewedGoals(rows, [{ ...rows[0], outcome: 'achieved', outcomeNote: '' }]));
+  assert.equal(reviewedGoals(rows, [{ ...rows[0], outcome: 'achieved', outcomeNote: '' }])[0].outcome, 'achieved');
   assert.equal(reviewedGoals(rows, [{ ...rows[0], outcome: 'unverified', outcomeNote: '尚缺复查报告' }])[0].outcomeNote, '尚缺复查报告');
 });
 
@@ -114,4 +114,16 @@ test('goals added to a published plan do not rewrite earlier periods', () => {
   const [row] = goalReviews(plans, [], { start: '2026-11-01', end: '2026-11-30' }, [], [], [], false, observations);
   assert.equal(row.observationEvidence.count, 1);
   assert.equal(row.observationEvidence.periodDays, 14);
+});
+
+test('按筛查日期进入当月，顾问确认延期后仅在新日期所在月份接续', () => {
+  const plan = {_id:'a',confirmedAt:'2026-10-01',moduleData:{
+    abnormal_followup:{records:[{sourceIds:['eye'],items:'眼底照相',time:'2026-11-20'}]},
+  }};
+  const month = n => ({start:'2026-'+n+'-01',end:'2026-'+n+'-30'});
+  const rows = goalReviews([plan],[],month('11'));
+  assert.equal(rows.length,1);
+  assert.equal(goalReviews([plan],[],month('12')).length,0);
+  const prior = [{goalReviews:reviewedGoals(rows,[{...rows[0],outcome:'not_achieved',nextDueDate:'2026-12-15'}])}];
+  assert.equal(goalReviews([plan],[],month('12'),[],[],[],false,[],false,[],prior)[0].dueDate,'2026-12-15');
 });

@@ -42,7 +42,7 @@ function normalize(plan, submitted, now = new Date()) {
     const source = allowed.get(issueId), old = previous.get(issueId);
     const unchanged = old && ['goal', 'focus', 'baseline', 'goalDimension', 'symptomTerm', 'lifestyleType', 'goalMetric',
       'nutritionRelevant', 'rehabRelevant'].every(key => JSON.stringify(old[key] || null) === JSON.stringify(input[key] || null));
-    return { issueId, sourceTitle: source.sourceTitle, goal, focus, baseline, goalDimension,
+    return { issueId, goalDueDate: input.goalDueDate || '', sourceTitle: source.sourceTitle, goal, focus, baseline, goalDimension,
       symptomTerm: goalDimension === 'symptom' ? symptomTerm : '',
       lifestyleType: goalDimension === 'lifestyle' ? lifestyleType : '', goalMetric,
       nutritionRelevant: input.nutritionRelevant === true, rehabRelevant: input.rehabRelevant === true,

@@ -3,9 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { staffAPI, API_ORIGIN, managementReviewAPI } from '../api'
 import AnnualGoalEvidencePreview from './AnnualGoalEvidencePreview'
 import PhaseGoalReview from './PhaseGoalReview'
-import phaseQuarter from '../../../shared/phaseTargetQuarter.cjs'
 import { readLifestyleComparison } from '../utils/phaseLifestyleComparison.mjs'
-import { dailyMetricGroups, annualMetricOptions, metricUnits, metricReference } from '../utils/phaseMetricOptions.mjs'
 import ReviewPlanAmendment from './ReviewPlanAmendment'
 import AnnualConcernsPanel from './AnnualConcernsPanel'
 import { parseAnnualReviewMessage } from '../utils/annualReviewMessage.mjs'
@@ -136,88 +134,6 @@ function AssessmentLine({ line, color }) {
   return <div style={{ padding: '8px 11px 8px 25px', position: 'relative', borderBottom: '1px dashed #DCE8E1', fontSize: 13, lineHeight: 1.65 }}><span style={{ position: 'absolute', left: 10, color }}>•</span>{line}</div>
 }
 
-const targetDimensions=['行为习惯','指标','症状']
-const symptomMetrics=['排便形态','排便次数','夜间醒来情况','睡眠质量','日间精力','腹胀','腹痛','头晕','手麻']
-function targetDimension(metric) {
-  if(symptomMetrics.includes(metric))return '症状'
-  return Object.entries(dailyMetricGroups).some(([group,names])=>group.endsWith('习惯') && names.includes(metric)) ? '行为习惯' : '指标'
-}
-function NextPhaseTargets({ item, history, patientId, enabled, onSaved, toast }) {
-  const [year,month]=item.periodKey.split('-').map(Number)
-  const period=new Date(Date.UTC(year,month,1)).toISOString().slice(0,7)
-  const quarter=phaseQuarter.quarterOf(period)
-  const title=quarter.replace('-Q',' 年第 ')+' 季度'
-  const snapshot=phaseQuarter.targetsForMonth(history,period)
-  const saved=snapshot?.rows || []
-  const [dimension,setDimension]=useState('行为习惯')
-  const [rows,setRows]=useState(saved)
-  const [saving,setSaving]=useState(false)
-  useEffect(()=>setRows(snapshot?.rows || []),[snapshot,item._id])
-  const targetYear = period.slice(0,4)
-  const editing = enabled && rows.length > 0
-  const [plans,setPlans] = useState([])
-  const [references,setReferences] = useState([])
-  const refFor = metric => references.find(row=>row.metric===metric)
-  const unitFor = metric => metricUnits[metric] || refFor(metric)?.unit
-  const referenceFor = metric => {
-    const ref=refFor(metric)
-    if(ref?.range && (!metricUnits[metric] || ref.unit===metricUnits[metric]))return ref.date+' 报告参考范围：'+ref.range+' '+(ref.unit||'')
-    return metricReference(metric,plans)
-  }
-  const annualMetrics = useMemo(()=>annualMetricOptions(plans),[plans])
-  const [annualError,setAnnualError] = useState(false)
-  const [retry,setRetry] = useState(0)
-  useEffect(()=>{
-    let active = true
-    setPlans([])
-    setReferences([])
-    setAnnualError(false)
-    if (editing) staffAPI.getAnnualPlan(patientId,targetYear)
-      .then(response=>{ if (active) setPlans(response.data || []) })
-      .catch(()=>{ if (active) setAnnualError(true) })
-    if (editing) staffAPI.getPhaseMetricReferences(patientId,period)
-      .then(response=>{if(active)setReferences(response.data || [])})
-      .catch(()=>{if(active)setAnnualError(true)})
-    return ()=>{ active=false }
-  },[editing,patientId,targetYear,period,retry])
-  const groups=Object.fromEntries(Object.entries({...dailyMetricGroups,'症状主诉':symptomMetrics.filter(m=>!Object.values(dailyMetricGroups).flat().includes(m)),'年度方案已下发':annualMetrics}).map(([label,names])=>[label,names.filter(name=>targetDimension(name)===dimension)]))
-  const category=row=>row.dimension || targetDimension(row.metric)
-  const update=(index,key,value)=>setRows(rows.map((row,i)=>i===index?{...row,[key]:value}:row))
-  async function save(){
-    setSaving(true)
-    try {
-      const response=await staffAPI.reviewPhaseAssessment(patientId,item._id,{action:'save_quarter_targets',revision:item.__v,rows:rows.map(row=>({...row,dimension:category(row)}))})
-      onSaved(response.data)
-      toast('已保存 '+title+'目标')
-    } catch(error){toast(error.message,'error')} finally {setSaving(false)}
-  }
-  return <details className="quarter-editor" open={!saved.length || undefined}>
-    <summary style={{cursor:'pointer',fontWeight:700}}>{title}管理目标</summary>
-    <p className="quarter-period">{snapshot && !snapshot.quarterKey?'已有月度目标可带入本季度，保存后生效。':`从 ${snapshot?.periodKey || period} 起用于本季度月度评估。`}</p>
-    <div role="group" aria-label="目标维度" className="quarter-dimensions">{targetDimensions.map(name=><button type="button" key={name} aria-pressed={dimension===name} className="quarter-dimension" onClick={()=>setDimension(name)}>{name}<span>{rows.filter(r=>category(r)===name).length}</span></button>)}</div>
-    {!rows.some(r=>category(r)===dimension) && <p className="quarter-empty">暂无{dimension}目标</p>}
-    {annualError && <p>年度指标或参考范围加载失败。<button type="button" className="btn btn-secondary btn-sm" onClick={()=>setRetry(value=>value+1)}>重新加载</button></p>}
-    {rows.map((row,index)=>category(row)===dimension && <fieldset key={index}>
-      <legend>{row.metric || '新增'+dimension+'目标'}</legend>
-      <div className="quarter-fields">
-        <label>{dimension==='指标'?'跟踪指标':dimension}<select className="form-input" value={row.metric || ''} disabled={!enabled||saving} onChange={e=>update(index,'metric',e.target.value)}>
-          <option value="">请选择{dimension}</option>
-          {row.metric && !Object.values(groups).some(names=>names.includes(row.metric)) && <option>{row.metric}</option>}
-          {Object.entries(groups).map(([group,names])=>names.length>0 && <optgroup key={group} label={group}>
-            {names.map(name=><option key={name}>{name}</option>)}
-          </optgroup>)}
-        </select></label>
-        {[['goal','维持或改善目标'],['range','目标范围或判定标准'],['frequency','记录频率']].map(([key,label])=><label key={key}>{label}{key==='goal' && unitFor(row.metric) && '（'+unitFor(row.metric)+'）'}<input className="form-input" placeholder={key==='goal' && Object.entries(dailyMetricGroups).some(([g,names])=>g.endsWith('习惯') && names.includes(row.metric))?'目前习惯 → 本阶段希望达到的状态':undefined} value={row[key]||''} disabled={!enabled||saving} onChange={e=>update(index,key,e.target.value)}/>{key==='range' && <small>{referenceFor(row.metric)}</small>}</label>)}
-      </div>
-      {enabled&&<button type="button" className="btn btn-sm" disabled={saving} onClick={()=>setRows(rows.filter((_,i)=>i!==index))}>移除本项目标</button>}
-    </fieldset>)}
-    {enabled&&<div className="quarter-actions">
-      <button type="button" className="btn btn-secondary" disabled={saving||rows.length>=20} onClick={()=>setRows([...rows,{dimension,metric:'',goal:'',range:'',frequency:''}])}>＋ 添加{dimension}目标</button>
-      <button type="button" className="btn btn-primary" disabled={saving || rows.some(r=>!r.metric.trim()||!r.goal.trim()||!r.frequency.trim())} onClick={save}>保存季度目标</button>
-    </div>}
-  </details>
-}
-
 function StageWorkflow({ assessment }) {
   if (!assessment) return <div style={{ fontSize: 12, color: '#8AA89C', marginTop: 6 }}>尚未生成评估</div>
   if (assessment.status === 'team_review') return <div style={{ marginTop: 10, fontSize: 12, color: '#4A6558' }}>{assessment.templateSnapshot?.source === 'local_manual' ? '系统内人工复盘底稿' : 'AI评估草稿'} → {assessment.teamRoles.map(role => `${PHASE_ROLES[role]}${assessment.teamReviews?.[role]?.status === 'approved' ? '✓' : '待核对'}`).join(' → ')} → 写入服务档案</div>
@@ -251,7 +167,6 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
   const [managedTemplates, setManagedTemplates] = useState([])
   const [reviewSettings, setReviewSettings] = useState({ allowCustomTopic: true })
   const [assessments, setAssessments] = useState([])
-  const [targetHistory,setTargetHistory]=useState([])
   const [closedLoop, setClosedLoop] = useState(false)
   const [assessmentEdits, setAssessmentEdits] = useState({})
   const [assessmentGoalEdits, setAssessmentGoalEdits] = useState({})
@@ -308,7 +223,6 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
       const requestedTopicId = new URLSearchParams(window.location.search).get('caseReviewId')
       if ((topicRes.data || []).some(item => item._id === requestedTopicId)) setActiveId(requestedTopicId)
       setAssessments(assessmentRes.data || [])
-      setTargetHistory(assessmentRes.targetHistory || [])
       setClosedLoop(assessmentRes.healthManagementEnabled === true)
       const targetId = new URLSearchParams(window.location.search).get('phaseAssessmentId')
       const target = (assessmentRes.data || []).find(item => item._id === targetId)
@@ -628,11 +542,7 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
             {item.templateSnapshot?.contentRevision === 'four-dimensions-v2' && status !== 'finalized' && <p className="phase-review-note">本稿已按四板块新口径重新整理，待当前审核岗位核对。此前岗位已确认意见保留为原稿意见。</p>}
             {item.notice && <div style={{ marginTop: 7, padding: '8px 10px', borderRadius: 8, background: '#FFF7E7', color: '#8A5700', fontSize: 12 }}>{item.notice}</div>}
             <div style={{ fontSize: 12, color: '#65776F', marginTop: 5 }}>{PHASE_DOMAINS[item.assessmentDomain] || '历史营养评估'} · {item.templateSnapshot?.name || '模板驱动评估'} · {evidenceCount ? `${evidenceCount}项依据` : '依据待核实'}{['finalized', 'approved'].includes(status) ? ' · 归档位置：服务档案 / 阶段性评估' : ''}</div>
-            {stageSections[0].lines.some(line=>line.startsWith('本期年度管理目标：')) && <div className="phase-month-goal"><strong>本期目标</strong><p>{stageSections[0].lines.find(line=>line.startsWith('本期年度管理目标：')).split('本期年度管理目标：')[1]}</p></div>}
-            {item.assessmentMode==='routine' && item.reviewWorkflow==='advisor_nutrition' && /^\d{4}-\d{2}$/.test(item.periodKey) && <NextPhaseTargets item={item} history={targetHistory} patientId={patientId} enabled={status==='team_review'&&['familyDoctor','superadmin'].includes(staff?.role)} onSaved={saved=>{
-              setAssessments(list=>list.map(row=>row._id===saved._id?saved:row))
-              setTargetHistory(list=>[saved.nextPhaseTargets,...list.filter(row=>row.periodKey!==saved.nextPhaseTargets.periodKey)])
-            }} toast={toast}/>}
+            {!item.goalReviews?.length && stageSections[0].lines.some(line=>line.startsWith('本期年度管理目标：')) && <div className="phase-month-goal"><strong>本期目标</strong><p>{stageSections[0].lines.find(line=>line.startsWith('本期年度管理目标：')).split('本期年度管理目标：')[1]}</p></div>}
             {canTeamEdit && /^\d{4}-\d{2}$/.test(item.periodKey) && <button type="button" disabled={busy} className="btn btn-secondary btn-sm" onClick={()=>previewMonthlyDraft(item)}>AI 整理本月评估草稿</button>}
             {onNavigate && <details style={{ marginTop: 8 }}><summary>查阅原始依据</summary><button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('reports')}>检查报告</button> <button type="button" className="btn btn-secondary btn-sm" onClick={() => onNavigate('serviceRecords')}>就医与服务记录</button></details>}
             {['finalized', 'approved'].includes(status) && onNavigate && <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 9 }} onClick={() => onNavigate('serviceRecords')}>查看服务档案中的评估记录</button>}

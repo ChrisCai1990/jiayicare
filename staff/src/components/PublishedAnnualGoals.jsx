@@ -68,12 +68,15 @@ export default function PublishedAnnualGoals({ patientId, plan, onSaved, toast }
       <p style={{ margin: 0, fontSize: 13, color: '#52675D' }}>只从原方案事项中选择需要跟踪的问题。顾问核对目标、当前基线与专业岗位后保存；历史评估不倒填，新目标从本次确认起生效。</p>
       {candidates.map(candidate => {
         const row = goals.find(item => item.issueId === candidate.issueId)
+        const action = plan.moduleData?.[candidate.moduleKey]?.records?.[candidate.index]
+        const sourceDate = { medical_treatment: action?.visit_time, checkup_completion: action?.time, abnormal_followup: action?.time }[candidate.moduleKey]
         return <div key={candidate.issueId} style={{ border: '1px solid #D8E8E0', borderRadius: 8, padding: 10 }}>
           <label><input type="checkbox" checked={!!row} disabled={busy} onChange={() => toggle(candidate)} /> {candidate.sourceTitle} <small>· {candidate.moduleKey}</small></label>
           {row && <div style={{ display: 'grid', gap: 8, marginTop: 9 }}>
             <div><button type="button" className="btn btn-secondary btn-sm" disabled={busy || !!draftingId} onClick={() => draft(row.issueId)}>{draftingId === row.issueId ? '起草中…' : 'AI 起草空白目标和行动'}</button><span style={{ marginLeft: 8, fontSize: 12, color: '#60756B' }}>仅供顾问核对，已填写内容不会被覆盖。</span></div>
             <label>管理目标<textarea className="form-input" maxLength={240} rows={2} value={row.goal || ''} onChange={event => change(row.issueId, { goal: event.target.value })} /></label>
             <label>行动重点<textarea className="form-input" maxLength={500} rows={2} value={row.focus || ''} onChange={event => change(row.issueId, { focus: event.target.value })} /></label>
+            <label>目标完成日期<input type="date" disabled={!!sourceDate} value={sourceDate || row.goalDueDate || ''} onChange={event => change(row.issueId, { goalDueDate: event.target.value })} /></label>
             <label>当前基线或待核实内容<textarea className="form-input" maxLength={500} rows={2} value={row.baseline || ''} onChange={event => change(row.issueId, { baseline: event.target.value })} /></label>
             <label>目标维度<select className="form-input" value={row.goalDimension || ''} onChange={event => change(row.issueId, { goalDimension: event.target.value, goalMetric: null, symptomTerm: '', lifestyleType: '' })}>{Object.entries(dimensionNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
             {row.goalDimension === 'symptom' && <label>追踪症状词<input className="form-input" maxLength={80} value={row.symptomTerm || ''} onChange={event => change(row.issueId, { symptomTerm: event.target.value })} placeholder="可留空，由顾问核对全部主诉" /></label>}

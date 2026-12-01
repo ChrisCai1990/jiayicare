@@ -32,6 +32,7 @@ import { annualTemplateCode, matchingAnnualTemplate } from '../utils/annualTempl
 import { annualItemLayout } from '../utils/annualItemLayout.mjs'
 import { calendarDate } from '../utils/calendarDate'
 import { supplementalAssessmentNote } from '../utils/annualAssessmentNote.mjs'
+import annualSchedule from '../../../shared/annualGoalSchedule.cjs'
 import { targetIssueId, linkedIssueId, displayIssueId, actionTitle, actionTargetIds, groupTargetsBySharedActions } from '../utils/annualIssueLink.mjs'
 import { addOneTimeVisit, visitRows, VISIT_DATE_FIELDS, changeVisitDate, matchingVisitLeaders, assignSharedVisit, changeSharedVisitProvider, syncSharedVisitProviders } from '../utils/annualVisitScheduling.mjs'
 import reviewExclusions from '../../../shared/annualReviewExclusion.cjs'
@@ -478,6 +479,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
   }, [checkNeeded, checkVersion, id, year, currentPlanId])
   const checked = checkNeeded && draftCheck?.version === checkVersion ? draftCheck : null
   const blockedByCheck = checkNeeded && (!checked || checked.error || checked.issues.length > 0)
+  const [reviewedResults, setReviewedResults] = useState([])
   const progressEligible = Boolean(annualPilot && patientMode && currentPlanId && plansByType[planType]?.pushedAt)
   const refreshRehabOrders = async () => {
     if (!patientMode) return
@@ -500,14 +502,15 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
     if (!progressEligible) return
     try {
       const res = await staffAPI.getAnnualIssueProgress(id, currentPlanId)
-      setIssueProgress(res.data || []); setIssueProgressError('')
+      setReviewedResults(res.results || []); setIssueProgress(res.data || []); setIssueProgressError('')
     } catch (error) { setIssueProgressError(error.message || '执行进展读取失败') }
   }
   useEffect(() => {
+    setReviewedResults([])
     if (!progressEligible) { setIssueProgress([]); setIssueProgressError(''); return }
     let active = true
     staffAPI.getAnnualIssueProgress(id, currentPlanId)
-      .then(res => { if (active) { setIssueProgress(res.data || []); setIssueProgressError('') } })
+      .then(res => { if (active) { setReviewedResults(res.results || []); setIssueProgress(res.data || []); setIssueProgressError('') } })
       .catch(error => { if (active) setIssueProgressError(error.message || '执行进展读取失败') })
     return () => { active = false }
   }, [progressEligible, id, currentPlanId])
@@ -1137,6 +1140,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
   const displayedGoals = managementTargets.length ? managementTargets.map((row, index) => ({ id: targetIssueId(row, index), title: row.sourceTitle || `问题 ${index + 1}`, goal: row.goal || '目标待健康顾问确认' }))
     : planActions.filter(action => defaultActionGoals[action.key]).map(action => ({ id: `${action.key}:${action.index}`, title: action.title, goal: action.record.goal || defaultActionGoals[action.key] }))
   const integratedActions = planActions.map(action => ({ ...action, issueId: patientMode ? displayIssueId(action.record, managementTargets) : '' }))
+  const scheduledGoals = annualSchedule.annualGoals(moduleData)
   const managementTargetGroups = groupTargetsBySharedActions(managementTargets, integratedActions)
   const groupActions = group => integratedActions.filter(action => actionTargetIds(action, managementTargets).some(id => group.ids.includes(id)))
   const groupTaskProgress = group => [...new Map(issueProgress.filter(row => group.ids.includes(row.issueId))
@@ -1790,9 +1794,17 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
       </div>}
 
             <section>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#1A2B24', marginBottom: 8 }}>已纳入的问题与对应方案</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: '#1A2B24', marginBottom: 8 }}>年度管理目标</div>
+            {['行为习惯','指标','症状','就医与检查','待分类'].filter(category => scheduledGoals.some(goal => goal.category === category)).map(category => <section key={category}>
+              <strong>{category}</strong>
+              {scheduledGoals.filter(goal => goal.category === category).map((goal, index) => {
+                const review = reviewedResults.find(row => row.issueId === goal.issueId && row.goal === goal.goal);
+                return <p key={index}>{goal.title} · {goal.goal || '待定目标'} · {review?.nextDueDate || goal.date || '待定完成日期'} · {({achieved:'已达成', partial:'部分达成', not_achieved:'未达成', not_applicable:'本期不适用'})[review?.outcome] || '待核实'}</p>
+              })}
+            </section>)}
             {unresolvedSymptoms.length > 0 && <div role="alert" style={{ fontSize: 12, color: '#9A5B13', background: '#FFF5E8', borderRadius: 8, padding: 10, marginBottom: 10 }}>截至本方案年度有尚未处理的不适主诉（展示最近 {unresolvedSymptoms.length} 条），请先核对是否需要立即就医及是否进入年度管理：{unresolvedSymptoms.map(row => row.value).join('、')}。<Link to={`/patients/${id}?tab=symptoms`} style={{ marginLeft: 6 }}>查看并处理主诉</Link></div>}
             {!moduleData.management_targets?.records?.length && <div style={{ fontSize: 12, color: '#62776A', marginTop: 8 }}>暂无逐条管理目标。可在专项筛查选择“纳入管理”，或在AI健康信息整理中核对待完善检查。</div>}
+            <details open={scheduledGoals.some(goal => !goal.date || !goal.goal) || undefined}><summary>补充目标与查看来源</summary>
             {managementTargetGroups.map(group => <div key={group.ids[0]} style={{ background: '#fff', border: '1px solid #B9D8C8', borderRadius: 12, padding: 16, marginBottom: 10 }}>
               {group.entries.length > 1 && <div style={{ fontSize: 13, fontWeight: 700, color: '#1E6B50', marginBottom: 8 }}>{groupHeading(group)}</div>}
               {group.entries.map(({ row, index }) => <div key={targetIssueId(row, index)} style={group.entries.length > 1 ? { paddingBottom: 10, marginBottom: 10, borderBottom: '1px solid #E4ECE7' } : undefined}>
@@ -1801,6 +1813,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
               <details><summary style={{ cursor: 'pointer', fontSize: 12, color: '#62776A' }}>查看来源依据、调整目标与干预重点</summary>
               <div style={{ fontSize: 12, color: '#62776A', marginBottom: 10 }}>来源：{row.sourceTitle || '年度方案补充'}{row.sourceConfirmedAt ? ` · ${new Date(row.sourceConfirmedAt).toLocaleDateString('zh-CN')}` : ''}{row.sourceGoal && (row.goal !== row.sourceGoal || row.focus !== row.sourceFocus) ? ' · 年度草稿已调整' : ''}</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 8 }}>
+                <label>目标完成日期<DateField type="date" value={scheduledGoals.find(goal => goal.issueId === row.issueId && goal.sourceDate)?.sourceDate || row.goalDueDate || ''} disabled={!canEdit || !!pushedAt || scheduledGoals.some(goal => goal.issueId === row.issueId && goal.sourceDate)} onChange={e => handleModuleChange('management_targets', 'records', managementTargets.map((item, i) => i === index ? { ...item, goalDueDate: e.target.value } : item))} /></label>
                 <label style={{ fontSize: 12, color: '#62776A' }}>管理目标<textarea className="form-input" aria-label={`管理目标 ${index + 1}`} rows={2} style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'vertical' }} value={row.goal || ''} disabled={!canEdit || !!pushedAt} onChange={e => handleModuleChange('management_targets', 'records', moduleData.management_targets.records.map((item, i) => i === index ? { ...item, goal: e.target.value } : item))} /></label>
                 <label style={{ fontSize: 12, color: '#62776A' }}>干预重点<textarea className="form-input" aria-label={`干预重点 ${index + 1}`} rows={2} style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'vertical' }} value={row.focus || ''} disabled={!canEdit || !!pushedAt} onChange={e => handleModuleChange('management_targets', 'records', moduleData.management_targets.records.map((item, i) => i === index ? { ...item, focus: e.target.value } : item))} /></label>
                 {annualPilot && <><label style={{ fontSize: 12, color: '#62776A' }}>目标维度<select className="form-input" aria-label={`目标维度 ${index + 1}`} style={{ display: 'block', width: '100%' }} value={row.goalDimension || ''} disabled={!canEdit || !!pushedAt} onChange={e => handleModuleChange('management_targets', 'records', moduleData.management_targets.records.map((item, i) => i === index ? { ...item, goalDimension: e.target.value } : item))}><option value="">待确定</option><option value="data">数据</option><option value="symptom">症状</option><option value="lifestyle">生活方式</option></select></label>
@@ -1827,6 +1840,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
                 </div>)}
               </details>}
             </div>)}
+            </details>
             {progressEligible && <div style={{ marginBottom: 12, fontSize: 12 }}><button type="button" className="btn btn-secondary btn-sm" onClick={refreshIssueProgress}>刷新执行进展</button>{issueProgressError && <span role="alert" style={{ marginLeft: 8, color: '#B42318' }}>{issueProgressError}</span>}</div>}
             </section>
           </details>}
