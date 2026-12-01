@@ -11104,7 +11104,14 @@ router.get('/patients/:id/annual-plan/:planId/issue-progress', staffAuth, async 
       .select('_id managementIssueIds formData.serviceRequest.itemSnapshot.sourceIds formData.annualNutritionGoals theme status assignedTo date completedAt progressRecords.content executedContent serviceTracking.status')
       .populate('assignedTo', 'name role').lean();
     const targets = plan.moduleData?.management_targets?.records || [];
-    res.json({ success: true, data: require('../utils/annualIssueProgress').project(targets, tasks) });
+    const reviewFilter = { patientId: plan.patientId || req.params.id, 'goalReviews.annualPlanId': String(plan._id), status: { $in: ['approved', 'finalized'] } };
+    const histories = await Promise.all(['ManagementReview', 'PhaseAssessment'].map(name =>
+      require('../models/' + name).find(reviewFilter).select('periodKey finalizedAt goalReviews').sort({ finalizedAt: -1 }).limit(36).lean()));
+    const results = histories.flat().sort((a,b) => String(b.periodKey).localeCompare(String(a.periodKey)) || new Date(b.finalizedAt) - new Date(a.finalizedAt))
+      .flatMap(review => review.goalReviews.filter(row => String(row.annualPlanId) === String(plan._id)).map(row => ({
+        issueId: row.issueId, goal: row.goal, outcome: row.outcome, nextDueDate: row.nextDueDate, dueDate: row.dueDate
+      })));
+    res.json({ success: true, data: require('../utils/annualIssueProgress').project(targets, tasks), results });
   } catch (error) { res.status(500).json({ success: false, message: error.message }); }
 });
 

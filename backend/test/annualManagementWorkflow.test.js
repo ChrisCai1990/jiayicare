@@ -130,3 +130,18 @@ test('已审核 AI 明确待补检查沿用审核结论，含糊提示仍需核�
   assert.equal(project({ ...patient, aiHealthSummary: unclear }, 2026, [], [interpreted], now, [], catalogIndex).step, 'screening');
   assert.equal(project(withAI, 2026, [], [report], now, [review]).step, 'interpretation');
 });
+
+test('已排期筛查不重复派定目标任务，缺期限的项目合入顾问同一待办', () => {
+  const interpreted = { ...report, advisorInterpretationConfirmedAt: now };
+  const plan = { patientId:'p1', year:2026, moduleData:{
+    management_targets:{records:[{issueId:'eye',sourceTitle:'眼底',goal:'完成复查'}, {issueId:'weight',sourceTitle:'体重',goal:'达到约定范围'}]},
+    abnormal_followup:{records:[{sourceIds:['eye'],time:'2026-12-10',items:'眼底复查'}]},
+  }};
+  const flow = project(patient,2026,[plan],[interpreted],now);
+  assert.equal(flow.step,'goals');
+  assert.match(flow.summary,/体重/);
+  assert.doesNotMatch(flow.summary,/眼底/);
+  assert.match(flow.link,/#annual-management-goals$/);
+  plan.moduleData.management_targets.records[1].goalDueDate = '2026-12-20';
+  assert.equal(project(patient,2026,[plan],[interpreted],now).step,'plan');
+});
