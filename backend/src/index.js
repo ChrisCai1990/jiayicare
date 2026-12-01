@@ -83,6 +83,7 @@ app.use('/api/payments', require('./routes/payments'));
 // auth 已把 req.user 挂好，checkServiceActive 统一核验可信续约期（历史客户兼容档案日期）。
 const { checkServiceActive } = require('./middleware/checkServiceActive');
 const auth = require('./middleware/auth');
+app.use('/api/travel', auth, checkServiceActive, require('./routes/travel'));
 app.use('/api/user', auth, checkServiceActive, require('./routes/user'));
 app.use('/api/records', auth, checkServiceActive, require('./routes/healthRecords'));
 // IBD 购买权益由该路由按已支付订单独立核验；不依赖通用会员服务期。

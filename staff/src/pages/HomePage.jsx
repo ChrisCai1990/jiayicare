@@ -1,3 +1,4 @@
+import TravelActivitySummary from '../components/TravelActivitySummary'
 import { useEntryView } from '../../../shared/useEntryView'
 import { groupPurchasedItems } from '../../../shared/groupPurchasedItems.cjs'
 import ExpertConsultationTasksPanel from '../components/ExpertConsultationTasksPanel'
@@ -430,10 +431,11 @@ export default function HomePage() {
                     <span style={{ fontWeight: 600, fontSize: 14, color: '#1A2B24', minWidth: 60 }}>{r.patientName}</span>
                     <span style={{ fontSize: 12, color: '#8AA89C' }}>{r.patientPhone}</span>
                     <span style={{ fontSize: 12, color: '#aaa' }}>
-                      {new Date(r.latestRecordAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
+                      {r.latestRecordAt && new Date(r.latestRecordAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <TravelActivitySummary activity={r.travelActivity} />
                     <span style={{ fontSize: 12, color: '#22A06B', background: '#22A06B18', padding: '2px 8px', borderRadius: 99 }}>
                       已打 {r.doneItems.length} 项
                     </span>

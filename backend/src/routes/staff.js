@@ -13987,6 +13987,16 @@ router.get('/checkin-overview', staffAuth, checkPermission('daily_checkin', 'vie
     });
 
     // 只返回有健康数据记录的会员，按最近记录健康数据时间倒序
+    const enabled = await mongoose.connection.collection('travel_activity_members').find({
+      user: focusedRecord ? focusedRecord.user : { $in: patientIds }, enabledAt: { $lte: end },
+    }, { projection: { user: 1, tenantId: 1 } }).toArray();
+    const enrolled = new Set(enabled.map(row => String(row.user)));
+    const keys = enabled.map(row => JSON.stringify([String(row.tenantId || undefined),String(row.user)]));
+    const profiles = await mongoose.connection.collection('travel_profiles').find({_id:{$in:keys}}, {projection:{'profile.total':1,'profile.lifetimeMs':1}}).toArray();
+    const totals = new Map(profiles.map(row => [JSON.parse(row._id)[1], row.profile]));
+    for (const uid of enrolled) {
+      if (!byPatient[uid]) byPatient[uid] = { latestAt: null, types: {} };
+    }
     const result = Object.entries(byPatient)
       .map(([uid, data]) => {
         const patient = patientMap[uid] || {};
@@ -13996,6 +14006,12 @@ router.get('/checkin-overview', staffAuth, checkPermission('daily_checkin', 'vie
           patientId: uid,
           patientName: patient.name || '-',
           patientPhone: patient.phone || '-',
+          travelActivity: enrolled.has(uid) || data.types.exercise?.some(r=>r.extra?.source==='worldTravel') ? (() => {
+            const trips=(data.types.exercise||[]).filter(r=>r.extra?.source==='worldTravel');
+            return {totalMeters:totals.get(uid)?.total,totalMs:totals.get(uid)?.lifetimeMs,count:trips.length, meters:trips.reduce((n,r)=>n+(Number(r.extra.meters)||0),0),
+              seconds:Math.floor(trips.reduce((n,r)=>n+(Number(r.extra.movingMs)||0),0)/1000),
+              missingTime:trips.some(r=>r.extra.movingMs==null)};
+          })() : null,
           latestRecordAt: data.latestAt,
           doneItems: doneTypes.flatMap(t => data.types[t].map(r => ({
             _id: String(r._id), type: t, label: TYPE_LABEL[t] || t,

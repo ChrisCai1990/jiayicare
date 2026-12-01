@@ -1,3 +1,4 @@
+import TravelActivitySummary from '../components/TravelActivitySummary'
 import DateField from '../../../shared/DateField.jsx'
 import React, { useEffect, useState, useCallback } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
@@ -115,8 +116,8 @@ export default function DailyCheckinPage() {
           <h1 className="page-title">日常健康数据记录</h1>
           <p className="page-subtitle">
             {dateFilter
-              ? `${dateFilter} 共 ${total} 位客户有健康数据记录`
-              : `今日（${todayStr}）共 ${total} 位客户有健康数据记录`}
+              ? `${dateFilter} 共 ${total} 位客户纳入健康监测`
+              : `今日（${todayStr}）共 ${total} 位客户纳入健康监测`}
           </p>
         </div>
         <button className="btn btn-secondary btn-sm" onClick={load}>刷新</button>
@@ -167,7 +168,7 @@ export default function DailyCheckinPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span style={{ fontWeight: 700, fontSize: 15, color: '#1A2B24' }}>{r.patientName}</span>
                     <span style={{ fontSize: 13, color: '#8AA89C' }}>{r.patientPhone}</span>
-                    <span style={{ fontSize: 12, color: '#aaa' }}>最近记录 {fmtTime(r.latestRecordAt)}</span>
+                    <span style={{ fontSize: 12, color: '#aaa' }}>{r.latestRecordAt ? '最近记录 '+fmtTime(r.latestRecordAt) : ''}</span>
                   </div>
                   <button className="btn btn-secondary btn-sm"
                     onClick={e => { e.stopPropagation(); nav(`/patients/${r.patientId}?tab=monitoring`) }}>
@@ -179,6 +180,7 @@ export default function DailyCheckinPage() {
                   </button>
                 </div>
 
+                <TravelActivitySummary activity={r.travelActivity} />
                 {/* 已记录 */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {r.doneItems.filter(item => item.type !== 'symptom').map((item, idx) => (
