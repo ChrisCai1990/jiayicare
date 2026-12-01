@@ -469,11 +469,7 @@ router.post('/wechat', async (req, res) => {
     if (tokenData.errcode) {
       return res.status(400).json({ success: false, message: `微信授权失败: ${tokenData.errmsg}` });
     }
-    const { access_token, openid } = tokenData;
-
-    // 2. 获取用户信息（snsapi_userinfo scope）
-    const userUrl = `https://api.weixin.qq.com/sns/userinfo?access_token=${access_token}&openid=${openid}&lang=zh_CN`;
-    const wxUser = await httpsGet(userUrl);
+    const { openid } = tokenData;
 
     // 3. 查找或创建用户（以 openid 为唯一键）
     const jiayihuiId = await jiayihuiTenantId();
@@ -483,11 +479,8 @@ router.post('/wechat', async (req, res) => {
     if (!user) {
       user = await User.create({
         wechatOpenid: openid,
-        name: wxUser.nickname || '微信用户',
         tenantId: jiayihuiId,
       });
-    } else if (wxUser.nickname && !user.name) {
-      user = await User.findByIdAndUpdate(user._id, { name: wxUser.nickname }, { new: true });
     }
 
     const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
@@ -511,7 +504,7 @@ router.post('/wechat', async (req, res) => {
 // 后端用 code2session 接口换 openid + session_key（无 access_token，无用户信息接口）。
 // 小程序 appid 与网页/公众号 appid 不同，因此 openid 也不同，存到独立字段 wechatMpOpenid。
 router.post('/wechat-mp', async (req, res) => {
-  const { code, userInfo, inviteCode } = req.body;
+  const { code, inviteCode } = req.body;
   if (!code) return res.status(400).json({ success: false, message: '缺少 code' });
 
   const appid  = process.env.WECHAT_MP_APPID;
@@ -544,11 +537,8 @@ router.post('/wechat-mp', async (req, res) => {
     if (!user) {
       user = await User.create({
         wechatMpOpenid: openid,
-        name: userInfo?.nickName || '微信用户',
         tenantId: jiayihuiId,
       });
-    } else if (userInfo?.nickName && !user.name) {
-      user = await User.findByIdAndUpdate(user._id, { name: userInfo.nickName }, { new: true });
     }
 
     if (!user.referralCode) {
@@ -630,7 +620,7 @@ router.post('/wechat-mp/phone-login', async (req, res) => {
         $set: { phone, contactPhone: phone },
       }, { new: true });
     } else {
-      user = await User.create({ phone, contactPhone: phone, wechatMpOpenid: openid, name: '微信用户', tenantId: jiayihuiId });
+      user = await User.create({ phone, contactPhone: phone, wechatMpOpenid: openid, tenantId: jiayihuiId });
     }
 
     if (!user.referralCode) {

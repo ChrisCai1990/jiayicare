@@ -7,7 +7,7 @@ const userSchema = new mongoose.Schema({
   // 小程序 openid：同一微信开放平台账号下，小程序 appid 与网页/公众号 appid 不同，
   // 换算出的 openid 也不同，必须用独立字段存储，避免和 wechatOpenid 互相覆盖
   wechatMpOpenid: { type: String, sparse: true, unique: true },
-  name:     { type: String, default: '用户' },
+  name:     { type: String, default: '' },
   age:      { type: Number },
   gender:   { type: String, enum: ['男', '女', '未知'], default: '未知' },
   // 客户偏好称呼：医护端可为每个客户单独标注(如"潘老师""张姐""李先生")，AI 发消息时优先用它，

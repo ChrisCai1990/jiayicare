@@ -1,3 +1,4 @@
+import realName from '../utils/realName';
 import { useEntryView } from '../../../shared/useEntryView'
 import { returnToEntry } from '../../../shared/returnNavigation.mjs'
 import React, { useEffect, useState } from 'react'
@@ -152,7 +153,7 @@ function DeletePatientModal({ user, onClose, onDeleted }) {
     adminAPI.patientDeleteImpact(user._id).then(r => setImpact(r.data?.counts || {}))
       .catch(e => toast('删除预览失败：' + e.message))
   }, [user._id])
-  const confirmed = [user.name, user.phone].filter(Boolean).includes(confirmation.trim())
+  const confirmed = [realName(user.name), user.phone].filter(Boolean).includes(confirmation.trim())
   const labels = { healthRecords: '健康档案', tasks: '任务', messages: '消息', orders: '订单', reports: '报告', followUpPlans: '随访计划', commissions: '佣金记录' }
   const submit = async () => {
     if (!confirmed || reason.trim().length < 4) return
@@ -171,12 +172,12 @@ function DeletePatientModal({ user, onClose, onDeleted }) {
         <div style={{ padding: 14, borderRadius: 10, background: '#fff5f5', color: '#b42318', marginBottom: 16 }}>
           该操作不会物理删除健康档案、报告、订单和服务记录。会员将无法登录，并从普通会员列表隐藏，可由超级管理员恢复。
         </div>
-        <div style={{ marginBottom: 16 }}><strong>{user.name || '未填写姓名'}</strong>　{user.phone}</div>
+        <div style={{ marginBottom: 16 }}><strong>{realName(user.name) || '待填写真实姓名'}</strong>　{user.phone}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 16 }}>
           {Object.entries(labels).map(([k, label]) => <div key={k} style={{ padding: 8, background: '#f7f8fa', borderRadius: 8 }}>{label}：{impact ? (impact[k] || 0) : '...'}</div>)}
         </div>
         <div className="form-group"><label className="form-label">删除原因（至少4个字）*</label><textarea className="form-input" rows={3} value={reason} onChange={e => setReason(e.target.value)} /></div>
-        <div className="form-group"><label className="form-label">输入会员姓名或手机号确认 *</label><input className="form-input" value={confirmation} onChange={e => setConfirmation(e.target.value)} placeholder={user.name || user.phone} /></div>
+        <div className="form-group"><label className="form-label">输入会员姓名或手机号确认 *</label><input className="form-input" value={confirmation} onChange={e => setConfirmation(e.target.value)} placeholder={realName(user.name) || user.phone} /></div>
       </div>
       <div className="modal-footer"><button className="btn btn-ghost" onClick={onClose}>取消</button><button className="btn" style={{ background: '#d92d20', color: '#fff' }} disabled={loading || !confirmed || reason.trim().length < 4} onClick={submit}>{loading ? '处理中...' : '确认移入回收站'}</button></div>
     </div>
@@ -246,10 +247,10 @@ export default function PatientDetailPage() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <div style={{ width: 60, height: 60, borderRadius: '50%', background: 'var(--primary-bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, fontWeight: 700, color: 'var(--primary)', flexShrink: 0 }}>
-              {(user.name || '用')[0]}
+              {(realName(user.name) || '待')[0]}
             </div>
             <div>
-              <div style={{ fontSize: 20, fontWeight: 800 }}>{user.name || '未填写姓名'}</div>
+              <div style={{ fontSize: 20, fontWeight: 800 }}>{realName(user.name) || '待填写真实姓名'}</div>
               <div style={{ color: 'var(--text-secondary)', fontSize: 13, marginTop: 3 }}>
                 {[user.phone, user.age && `${user.age}岁`, user.gender !== '未知' && user.gender].filter(Boolean).join(' · ')}
               </div>

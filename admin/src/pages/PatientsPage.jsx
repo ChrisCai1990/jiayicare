@@ -1,3 +1,4 @@
+import realName from '../utils/realName';
 import { useEntryView } from '../../../shared/useEntryView'
 import React, { useEffect, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -99,7 +100,7 @@ export default function PatientsPage() {
                 {patients.map(p => (
                   <tr key={p._id} onClick={() => nav(`/patients/${p._id}`)}>
                     <td>
-                      <strong>{p.name || '未填写'}</strong>
+                      <strong>{realName(p.name) || '待填写真实姓名'}</strong>
                     </td>
                     <td style={{ color: 'var(--text-secondary)' }}>{p.phone}</td>
                     <td>{p.onboardingCompleted ? '已建档' : p.loginCount ? '已登录，待建档' : '待建档'}<br />{p.firstLoginChannel || p.source || (p.invitedBy ? '有邀请关系' : '来源未知')}</td>
