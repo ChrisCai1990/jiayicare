@@ -237,17 +237,17 @@ export default function PatientsPage() {
               <tr>
                 <th>姓名</th>
                 <th>手机号</th>
-                <th>建档日期</th>
-                <th>性别/年龄</th>
-                <th>慢病</th>
-                <th>健管专员</th>
-                <th>健康顾问</th>
-                <th>健康规划师</th>
                 <th>会员类型</th>
                 <th>服务到期日</th>
                 <th>App 下载</th>
                 <th>小程序绑定</th>
+                <th>健管专员</th>
+                <th>健康顾问</th>
+                <th>健康规划师</th>
+                <th>性别/年龄</th>
+                <th>建档日期</th>
                 <th>操作</th>
+                <th>慢病</th>
               </tr>
             </thead>
             <tbody>
@@ -258,18 +258,6 @@ export default function PatientsPage() {
                     {p.patientType === 'vip' && <span className="badge badge-warning" style={{ marginLeft: 6 }}>VIP</span>}
                   </td>
                   <td style={{ color: '#666' }}>{p.phone}</td>
-                  <td style={{ color: '#666', whiteSpace: 'nowrap' }}>{p.createdAt ? new Date(p.createdAt).toLocaleDateString('zh-CN') : '-'}</td>
-                  <td style={{ color: '#666' }}>{p.gender} {p.age ? `${p.age}岁` : '-'}</td>
-                  <td>
-                    {p.chronicDiseases?.length > 0
-                      ? p.chronicDiseases.map(d => (
-                          <span key={d} className="badge badge-danger" style={{ marginRight: 4 }}>{d}</span>
-                        ))
-                      : <span style={{ color: '#ccc' }}>-</span>}
-                  </td>
-                  <td style={{ color: '#666' }}>{p.assignedHealthManager?.name || '-'}</td>
-                  <td style={{ color: '#666' }}>{p.assignedFamilyDoctor?.name || '-'}</td>
-                  <td style={{ color: '#666' }}>{p.assignedHealthPlanner?.name || '-'}</td>
                   <td>
                     {p.memberType || p.servicePackage
                       ? <span className="badge badge-success">{p.memberType || p.servicePackage}</span>
@@ -281,11 +269,23 @@ export default function PatientsPage() {
                   </td>
                   <td style={{ whiteSpace: 'nowrap' }} title="根据此会员的 App 登录、浏览或设备记录确认">{p.hasAppActivity ? '已使用' : '未确认'}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{p.miniProgramBound == null ? '未确认' : p.miniProgramBound ? '已绑定' : '未绑定'}</td>
+                  <td style={{ color: '#666' }}>{p.assignedHealthManager?.name || '-'}</td>
+                  <td style={{ color: '#666' }}>{p.assignedFamilyDoctor?.name || '-'}</td>
+                  <td style={{ color: '#666' }}>{p.assignedHealthPlanner?.name || '-'}</td>
+                  <td style={{ color: '#666' }}>{p.gender} {p.age ? `${p.age}岁` : '-'}</td>
+                  <td style={{ color: '#666', whiteSpace: 'nowrap' }}>{p.createdAt ? new Date(p.createdAt).toLocaleDateString('zh-CN') : '-'}</td>
                   <td>
                     <button className="btn btn-secondary btn-sm"
                       onClick={e => { e.stopPropagation(); nav(`/patients/${p._id}`) }}>
                       查看
                     </button>
+                  </td>
+                  <td>
+                    {p.chronicDiseases?.length > 0
+                      ? p.chronicDiseases.map(d => (
+                          <span key={d} className="badge badge-danger" style={{ marginRight: 4 }}>{d}</span>
+                        ))
+                      : <span style={{ color: '#ccc' }}>-</span>}
                   </td>
                 </tr>
               ))}
