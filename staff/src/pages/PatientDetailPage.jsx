@@ -7501,7 +7501,7 @@ export default function PatientDetailPage() {
 
                 return (
                   <div>
-                    {availL1s.length > 0 && <ScreeningPresentation categories={availL1s} tree={treeData} sortRecords={sortByCheckDate} />}
+                    {availL1s.length > 0 && <ScreeningPresentation categories={availL1s} tree={treeData} sortRecords={sortByCheckDate} activeCategory={activeL1Key} activeSubcategory={screeningActiveL2s[activeL1Key]} />}
                     {/* L1 横向 Tab 行 */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '2px solid #f0ece4', marginBottom: 12, gap: 0 }}>
                       {availL1s.map(({ key, label, color }) => {

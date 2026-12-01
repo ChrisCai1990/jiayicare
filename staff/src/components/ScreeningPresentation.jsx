@@ -1,41 +1,57 @@
+import './ScreeningPresentation.css'
 import React, { useEffect, useRef, useState } from 'react'
 
 const undated = '日期待核对'
 
-function PresentationRecord({ record }) {
-  return <article style={{ padding: '0.65em 0', borderBottom: '1px solid #ccdcd3' }}>
-            <strong>{[record.checkDate || '日期待核对', record.hospital].filter(Boolean).join(' · ')}</strong>
-            {[...new Set([record.note, ...Object.values(record.examMainConclusions || {}), record.examConclusion, record.examDescription].filter(Boolean))].map(line => <div key={line}>{line}</div>)}
-            {(record.reportItems || []).map((item, index) => <div key={index} style={{ marginTop: '0.35em' }}>
-              <b>{item.name}</b>
-              {[...new Set([item.conclusion, item.diagnosis, item.findings, [item.value, item.unit].filter(v => v != null && v !== '').join(' ')].filter(Boolean))].map(line => <div key={line}>{line}</div>)}
-              {item.referenceRange && <div>参考范围：{item.referenceRange}</div>}
-            </div>)}
-          </article>
+function yearOf(record) {
+  return String(record.checkDate || '').trim().match(/^((?:19|20)\d{2})(?=$|[-/.年\sT])/)?.[1] || undated
 }
 
-export default function ScreeningPresentation({ categories, tree, sortRecords }) {
-  const title = '专项筛查 · 历年对比'
-  const [category, setCategory] = useState('')
+function PresentationRecord({ record }) {
+  const items = record.reportItems || []
+  const summaries = [...new Set([record.note, ...Object.values(record.examMainConclusions || {}), record.examConclusion].filter(Boolean))]
+  const details = items.map(item => ({
+    name: item.name,
+    lines: [...new Set([item.conclusion, item.diagnosis, item.findings,
+      [item.value, item.unit].filter(v => v != null && v !== '').join(' '),
+      item.referenceRange && '参考范围：' + item.referenceRange].filter(Boolean))],
+  }))
+  const hasDetails = record.examDescription || details.some(item => item.name || item.lines.length)
+  const detailContent = <>
+    {record.examDescription && <p>{record.examDescription}</p>}
+    {details.map((item, index) => <div key={index}><b>{item.name}</b>{item.lines.map(line => <p key={line}>{line}</p>)}</div>)}
+  </>
+  return <article className="screening-slide-record">
+    <div><b>{record.checkDate || undated}</b>{record.hospital && <small>{record.hospital}</small>}</div>
+    <div>{summaries.map(line => <p key={line}>{line}</p>)}
+      {hasDetails && (summaries.length ? <details><summary>查看检查明细</summary>{detailContent}</details> : detailContent)}
+      {!hasDetails && !summaries.length && <p>未记录检查结论</p>}
+    </div>
+  </article>
+}
+
+export default function ScreeningPresentation({ categories, tree, sortRecords, activeCategory, activeSubcategory }) {
+  const [page, setPage] = useState(0)
   const [hiddenYears, setHiddenYears] = useState([])
   const dialog = useRef(null)
   const ownsFullscreen = useRef(false)
   const [open, setOpen] = useState(false)
-  const [size, setSize] = useState(32)
+  const [size, setSize] = useState(28)
+  const pages = categories.flatMap(({ key, label, node }) => {
+    const subs = tree[key]
+    const names = new Set([...(node?.children || []).map(child => child.label), ...Object.keys(subs)])
+    return [...names].filter(sub => subs[sub]).flatMap(sub => Object.entries(subs[sub]).map(([name, records]) =>
+      ({ category: key, label, sub, name, records })))
+  })
+  const current = pages[Math.min(page, pages.length - 1)]
+  const records = open && current ? sortRecords(current.records) : []
+  const years = [...new Set(records.map(yearOf))]
 
-  const groups = open ? categories.flatMap(({ key, label }) =>
-    Object.entries(tree[key]).flatMap(([sub, projects]) => Object.entries(projects).map(([name, records]) => {
-      const byYear = {}
-      for (const record of sortRecords(records)) {
-        const year = String(record.checkDate || '').trim().match(/^((?:19|20)\d{2})(?=$|[-/.年\sT])/)?.[1] || undated
-        if (!byYear[year]) byYear[year] = []
-        byYear[year].push(record)
-      }
-      return { key: JSON.stringify([key, sub, name]), category: key, path: label + ' / ' + sub, title: name, byYear }
-    }))
-  ) : []
-  const years = [...new Set(groups.flatMap(group => Object.keys(group.byYear)))].sort()
-
+  function go(next) {
+    setPage(next)
+    setHiddenYears([])
+    dialog.current?.scrollTo(0, 0)
+  }
   function releaseFullscreen() {
     if (ownsFullscreen.current && document.fullscreenElement === document.documentElement) {
       document.exitFullscreen().catch(() => {})
@@ -62,7 +78,9 @@ export default function ScreeningPresentation({ categories, tree, sortRecords })
       } catch { /* Window-sized presentation remains available. */ }
     }
     if (!dialog.current) { releaseFullscreen(); return }
-    setCategory('')
+    let first = pages.findIndex(item => item.category === activeCategory && item.sub === activeSubcategory)
+    if (first < 0) first = pages.findIndex(item => item.category === activeCategory)
+    setPage(Math.max(0, first))
     setHiddenYears([])
     setOpen(true)
     dialog.current.showModal()
@@ -70,36 +88,30 @@ export default function ScreeningPresentation({ categories, tree, sortRecords })
 
   return <>
     <button type="button" className="btn btn-secondary btn-sm" onClick={present}>全屏讲解 · 历年对比</button>
-    <dialog ref={dialog} aria-label={title + '全屏讲解'} onClose={() => { setOpen(false); releaseFullscreen() }}
-      style={{ inset: 0, width: '100%', height: '100%', maxWidth: '100%', maxHeight: '100%', boxSizing: 'border-box', margin: 0, padding: 0, border: 0, overscrollBehavior: 'contain', color: '#18392d', background: '#fff', fontWeight: 400 }}>
-      {open && <>
-        <header style={{ position: 'sticky', top: 0, background: '#f4f8f5', padding: '10px 3vw', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <strong style={{ marginRight: 'auto', fontSize: 22 }}>{title}</strong>
-          <button type="button" className="btn btn-secondary" disabled={size <= 24} onClick={() => setSize(size - 4)}>字号－</button>
-          <button type="button" className="btn btn-secondary" disabled={size >= 64} onClick={() => setSize(size + 4)}>字号＋</button>
-          <button type="button" className="btn btn-secondary" onClick={() => dialog.current.close()}>退出讲解</button>
-                  <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 16 }}>
-            <select aria-label="筛查分类" value={category} onChange={event => setCategory(event.target.value)}>
-              <option value="">全部筛查分类</option>
-              {categories.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
-            </select>
-            {years.map(year => <label key={year}><input type="checkbox" checked={!hiddenYears.includes(year)}
-              disabled={!hiddenYears.includes(year) && years.filter(y => !hiddenYears.includes(y)).length === 1}
-              onChange={() => setHiddenYears(prev => prev.includes(year) ? prev.filter(y => y !== year) : [...prev, year])} /> {year}</label>)}
+
+    <dialog ref={dialog} className="screening-slide" aria-label="专项筛查分页讲解" onClose={() => { setOpen(false); releaseFullscreen() }}>
+      {open && current && <>
+        <header>
+          <span>{current.label} / {current.sub}</span>
+          <nav aria-label="讲解翻页">
+            <button type="button" disabled={page <= 0} onClick={() => go(page - 1)}>上一页</button>
+            <span>{page + 1} / {pages.length}</span>
+            <button type="button" disabled={page >= pages.length - 1} onClick={() => go(page + 1)}>下一页</button>
+          </nav>
+          <div>
+            <button type="button" disabled={size <= 20} onClick={() => setSize(size - 4)}>字号－</button>
+            <button type="button" disabled={size >= 52} onClick={() => setSize(size + 4)}>字号＋</button>
+            <button type="button" onClick={() => dialog.current.close()}>退出讲解</button>
           </div>
         </header>
-        <div style={{ maxWidth: '48em', margin: 'auto', padding: '0 4vw 4vh', fontSize: size, lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {groups.filter(group => category === '' || group.category === category).map(group => <section key={group.key} style={{ marginTop: '1em' }}>
-            <div style={{ fontSize: '0.65em', color: '#486b5e' }}>{group.path}</div>
-            <h2 style={{ fontSize: '1.1em', margin: '0 0 0.3em' }}>{group.title}</h2>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 14em), 1fr))', gap: '0.5em' }}>
-              {years.filter(year => !hiddenYears.includes(year)).map(year => <section key={year} style={{ minWidth: 0, borderTop: '3px solid #347b62', padding: '0.35em', background: '#f7faf8' }}>
-                <strong>{year === undated ? year : year + '年'}</strong>
-                {group.byYear[year]?.map(record => <PresentationRecord key={record._id} record={record} />) || <div style={{ color: '#586a62' }}>无对应记录</div>}
-              </section>)}
-            </div>
-          </section>)}
-        </div>
+        <section key={page} className="screening-slide-body" style={{ fontSize: size }}>
+          <h2>{current.name}</h2>
+          {years.length > 1 && <div className="screening-slide-years" aria-label="显示年份">{years.map(year =>
+            <label key={year}><input type="checkbox" checked={!hiddenYears.includes(year)}
+              disabled={!hiddenYears.includes(year) && hiddenYears.length === years.length - 1}
+              onChange={() => setHiddenYears(prev => prev.includes(year) ? prev.filter(y => y !== year) : [...prev, year])} /> {year}</label>)}</div>}
+          {records.filter(record => !hiddenYears.includes(yearOf(record))).map(record => <PresentationRecord key={record._id} record={record} />)}
+        </section>
       </>}
     </dialog>
   </>
