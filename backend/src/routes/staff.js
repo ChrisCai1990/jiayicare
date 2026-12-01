@@ -967,7 +967,7 @@ router.get('/patients', staffAuth, checkPermission('patients', 'view'), async (r
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(Number(limit))
-      .select('name phone gender age patientCategory height weight healthScore memberType servicePackage serviceStartDate serviceExpiry chronicDiseases patientType assignedHealthManager assignedFamilyDoctor assignedNutritionist assignedSpecialist assignedTcmDoctor assignedPsychologist assignedRehabSpecialist assignedMedicalAssistant assignedHealthPlanner source createdAt contactPhone')
+      .select('name phone gender age patientCategory height weight healthScore memberType servicePackage serviceStartDate serviceExpiry chronicDiseases patientType assignedHealthManager assignedFamilyDoctor assignedNutritionist assignedSpecialist assignedTcmDoctor assignedPsychologist assignedRehabSpecialist assignedMedicalAssistant assignedHealthPlanner source createdAt contactPhone wechatMpOpenid')
       .populate('assignedHealthManager', 'name title')
       .populate('assignedFamilyDoctor', 'name title')
       .populate('assignedNutritionist', 'name title')
@@ -984,10 +984,24 @@ router.get('/patients', staffAuth, checkPermission('patients', 'view'), async (r
   // 混着自己和团队其他成员的客户分不清）；非导师角色本来就只能看自己名下，不需要这个Tab
   const { resolveServiceAccess } = require('../utils/serviceAccess');
   const now = new Date();
-  const rows = await Promise.all(patients.map(async patient => ({
-    ...patient.toJSON(),
-    serviceAccess: await resolveServiceAccess(patient, now),
-  })));
+  const pageIds = patients.map(patient => patient._id);
+  const [appSessions, appDevices, appVisits] = await Promise.all([
+    require('../models/LoginSession').distinct('user', {
+      user: { $in: pageIds }, 'device.loginOrigin.client': { $in: ['android', 'ios', 'app'] },
+    }),
+    require('../models/PushDevice').distinct('user', { user: { $in: pageIds } }),
+    User.distinct('_id', { _id: { $in: pageIds }, 'recentBrowseVisits.client': { $in: ['Android App', 'iOS App', 'App'] } }),
+  ]);
+  const appUsers = new Set([...appSessions, ...appDevices, ...appVisits].map(String));
+  const rows = await Promise.all(patients.map(async patient => {
+    const { wechatMpOpenid, ...row } = patient.toJSON();
+    return {
+      ...row,
+      hasAppActivity: appUsers.has(String(patient._id)),
+      miniProgramBound: Boolean(wechatMpOpenid?.trim()),
+      serviceAccess: await resolveServiceAccess(patient, now),
+    };
+  }));
   res.json({ success: true, data: { patients: rows, total, page: Number(page), limit: Number(limit), isMentor } });
 });
 

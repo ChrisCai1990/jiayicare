@@ -213,6 +213,8 @@ export default function PatientsPage() {
                 <th>健康规划师</th>
                 <th>会员类型</th>
                 <th>服务到期日</th>
+                <th>App 下载</th>
+                <th>小程序绑定</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -245,6 +247,8 @@ export default function PatientsPage() {
                     <span style={{ whiteSpace: 'nowrap' }}>{p.serviceAccess?.endDate || '未记录'}</span>
                     {p.serviceAccess?.reason && <div>{p.serviceAccess.reason}</div>}
                   </td>
+                  <td style={{ whiteSpace: 'nowrap' }} title="根据此会员的 App 登录、浏览或设备记录确认">{p.hasAppActivity ? '已使用' : '未确认'}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{p.miniProgramBound == null ? '未确认' : p.miniProgramBound ? '已绑定' : '未绑定'}</td>
                   <td>
                     <button className="btn btn-secondary btn-sm"
                       onClick={e => { e.stopPropagation(); nav(`/patients/${p._id}`) }}>
