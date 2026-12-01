@@ -86,6 +86,7 @@ import ReviewSourceImage from '../components/ReviewSourceImage'
 import ReportPlanConflictCard from '../components/ReportPlanConflictCard'
 import AiCaseReviewPanel from '../components/AiCaseReviewPanel'
 import { labManagementSource } from '../utils/annualManagementDecision.mjs'
+import ScreeningPresentation from '../components/ScreeningPresentation'
 import SpecialtyConcernButton, { LabManagementSummary } from '../components/SpecialtyConcernButton'
 import { screeningItemIssueTitle } from '../utils/specialtyIssueSuggestion.mjs'
 import AICheckupReview from '../components/AICheckupReview'
@@ -7448,7 +7449,7 @@ export default function PatientDetailPage() {
                           <div key={l2} style={{ padding: '12px 16px' }}>
                             {Object.entries(l3map).map(([l3, records]) => (
                               <div key={l3} style={{ marginBottom: 6 }}>
-                                <div style={{ fontSize: 12, fontWeight: 600, color: '#4A6558', marginBottom: 4 }}>▶ {l3} ({records.length} 次)</div>
+                                <div style={{ fontSize: 12, fontWeight: 600, color: '#4A6558', marginBottom: 4 }}>▶ {l3} ({records.length} 次) <ScreeningPresentation title={l3} records={sortByCheckDate(records)} /></div>
                                 <div style={{ paddingLeft: 14 }}>{sortByCheckDate(records).map(r => renderRecord(r, color))}</div>
                               </div>
                             ))}
@@ -7487,7 +7488,7 @@ export default function PatientDetailPage() {
                               <div style={{ fontSize: 12, fontWeight: 600, color: '#4A6558', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <span style={{ color, fontSize: 10 }}>▶</span>
                                 {l3Label}
-                                <span style={{ fontSize: 11, color: '#8AA89C', fontWeight: 400 }}>({records.length} 次)</span>
+                                <span style={{ fontSize: 11, color: '#8AA89C', fontWeight: 400 }}>({records.length} 次)</span><ScreeningPresentation title={l3Label} records={sortByCheckDate(records)} />
                               </div>
                               <div style={{ paddingLeft: 14 }}>{sortByCheckDate(records).map(r => renderRecord(r, color))}</div>
                             </div>
