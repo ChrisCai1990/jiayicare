@@ -10,11 +10,12 @@ function createNativePushDispatch({ enabled, Job, Message, User, registry, trans
       if (!enabled() || !eligible(message)) return;
       // The rolling monitoring inbox item is updated throughout the day. Only
       // its scheduled daily slot may create a desktop notification.
-      if (!deliveryKey && String(message.dedupeKey || '').startsWith('health-monitoring:')) return;
+      if (!deliveryKey && /^(?:health-monitoring|upcoming-arrangement):/.test(message.dedupeKey || '')) return;
       await Job.updateOne({ _id: deliveryKey || String(message._id) }, { $setOnInsert: {
         messageId: message._id, state: 'pending', attempts: 0, dueAt: now(),
         expiresAt: new Date(now().getTime() + 24 * 60 * 60 * 1000),
       } }, { upsert: true });
+      return true;
     },
     async tick() {
       if (!enabled()) return;
@@ -31,7 +32,9 @@ function createNativePushDispatch({ enabled, Job, Message, User, registry, trans
           && job._id !== message?.dedupeKey + ':' + message?.action?.version;
         const staleMonitoring = String(job._id).startsWith('monitor:') && message?.action?.lastDeliveryDay
           && job._id !== `monitor:${message.user}:${message.action.lastDeliveryDay}`;
-        if (eligible(message) && !staleCheckup && !staleMonitoring) {
+        const arrangement = String(job._id).startsWith('upcoming-arrangement:');
+        if (eligible(message) && !staleCheckup && !staleMonitoring
+          && (!arrangement || await require('./upcomingArrangementReminders').validDelivery(message, job._id))) {
           const user = await User.findById(message.user).lean();
           const count = user && !user.isDeleted ? await unreadCount(user._id) : 0;
           // Fresh session lookup for each attempt, never reuse a cached recipient list.

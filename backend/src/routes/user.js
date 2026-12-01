@@ -1306,6 +1306,9 @@ router.post('/followup-tasks/:id/form', auth, async (req, res) => {
     if (followup.sourceType === 'annual_service') return res.status(403).json({ message: '不能提交内部派单任务的表单' });
     if (['professional_assessment', 'report_followup'].includes(followup.sourceType) && ['executor', 'supervisor'].includes(followup.taskRole)) return res.status(403).json({ success: false, message: '不能提交医护内部任务的表单' });
     followup.formData = req.body.formData;
+    if (followup.followUpSchemeId && req.body.formData && Object.keys(req.body.formData).length) {
+      followup.customerFormSubmittedAt = new Date();
+    }
     await followup.save();
     res.json({ success: true });
   } catch (err) {
