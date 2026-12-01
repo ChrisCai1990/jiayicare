@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { HospitalMailSettings } from '../components/HospitalMail'
 import { useNavigate } from 'react-router-dom'
 import { API_ORIGIN, serviceGroupAPI, staffAPI } from '../api'
 import { useStaff, useToast } from '../App'
@@ -128,6 +129,7 @@ export default function ProfilePage() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+        {['healthPlanner', 'superadmin'].includes(staff?.role) && <HospitalMailSettings role={staff.role} />}
         {/* 个人信息 */}
         <div className="card">
           <div className="card-header">

@@ -1,0 +1,106 @@
+import React, { useEffect, useState } from 'react'
+import { staffAPI } from '../api'
+
+const mail = staffAPI.hospitalMail
+const labels = { pending: '提交中，请核对后再操作', submitted: '发件服务器已接收', unknown: '结果待核实' }
+
+export function HospitalMailSettings({ role }) {
+  const admin = role === 'superadmin'
+  const path = admin ? '/settings' : '/binding'
+  const [config, setConfig] = useState(null)
+  const [packages, setPackages] = useState('')
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    let active = true
+    mail(path).then(({ data }) => {
+      if (active) { setConfig(data); setPackages((data.packages || []).join('\n')) }
+    }).catch(err => { if (active) setMessage(err.message) })
+    return () => { active = false }
+  }, [path])
+  async function save(remove = false) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const body = admin ? { recipient: config.recipient, packages: packages.split('\n') } : { code }
+      const { data } = await mail(path, remove ? 'DELETE' : 'PUT', remove ? undefined : body)
+      setConfig(prev => ({ ...prev, ...data, ...(!admin && remove ? { email: '' } : {}) }))
+      setMessage(admin ? '医院设置已保存' : remove ? '邮箱已解绑' : '已向本人邮箱提交测试邮件，绑定成功')
+    } catch (err) { setMessage(err.message) }
+    finally { setCode(''); setBusy(false) }
+  }
+  return <section className="card" style={{ padding: 20 }}>
+    <h3>{admin ? '邵逸夫医院体检对接' : '我的体检发件邮箱'}</h3>
+    {config && (admin ? <>
+      <label>医院正式收件邮箱<input className="form-input" type="email" value={config.recipient}
+        onChange={e => setConfig({ ...config, recipient: e.target.value })} /></label>
+      <label>医院套餐名称（每行一个）<textarea className="form-input" value={packages} onChange={e => setPackages(e.target.value)} /></label>
+      <button className="btn btn-primary" disabled={busy} onClick={() => save()}>保存医院设置</button>
+    </> : <>
+      <p>员工企业邮箱　{config.staffEmail || '请管理员先在员工资料中登记'}</p>
+      {config.email && <p>已绑定　{config.email}</p>}
+      <label>客户端授权码<input className="form-input" type="password" autoComplete="new-password" value={code}
+        onChange={e => setCode(e.target.value)} /></label>
+      <button className="btn btn-primary" disabled={busy || !code || !config.staffEmail} onClick={() => save()}>发测试邮件并绑定</button>
+      {config.email && <button className="btn btn-secondary" disabled={busy} onClick={() => save(true)}>解绑</button>}
+    </>)}
+    {message && <p role="status">{message}</p>}
+  </section>
+}
+
+export function HospitalPlanMail({ plan }) {
+  const path = '/plans/' + plan._id
+  const [config, setConfig] = useState(null)
+  const [packageName, setPackageName] = useState('')
+  const [addons, setAddons] = useState(() => (plan.items || []).filter(i => i.itemGroup === 'addon' && i.status !== 'skipped').map(i => i.name).join('、'))
+  const [preview, setPreview] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    let active = true
+    mail(path).then(({ data }) => {
+      if (!active) return
+      setConfig(data)
+      if (data.packages.includes(plan.content?.packageName)) setPackageName(plan.content.packageName)
+    }).catch(err => { if (active) setMessage(err.message) })
+    return () => { active = false }
+  }, [path, plan.content?.packageName])
+  async function submit(send) {
+    setBusy(true)
+    setMessage('')
+    try {
+      const { data } = await mail(path + (send ? '/send' : '/preview'), 'POST', { packageName, addons, token: preview?.token })
+      if (send) { setPreview(null); setMessage('邮件已提交给发件服务器') }
+      else setPreview(data)
+    } catch (err) { setPreview(null); setMessage(err.message) }
+    finally {
+      if (send) {
+        try { setConfig((await mail(path)).data) } catch { /* Submission result remains visible. */ }
+      }
+      setBusy(false)
+    }
+  }
+  return <section style={{ padding: 20 }}>
+    <h3>发送至邵逸夫医院</h3>
+    {config && <>
+      <p>客户　{config.name}　身份证尾号 {config.idTail || '缺失'}　手机尾号 {config.phoneTail || '缺失'}</p>
+      <p>发件　{config.email || '请在个人中心绑定本人邮箱'}　收件　{config.recipient || '请管理员配置医院邮箱'}</p>
+      <label>医院套餐<select className="form-input" disabled={busy} value={packageName} onChange={e => { setPackageName(e.target.value); setPreview(null) }}>
+        <option value="">选择医院确认的套餐</option>{config.packages.map(p => <option key={p}>{p}</option>)}
+      </select></label>
+      <label>本次附加项<textarea className="form-input" disabled={busy} value={addons} maxLength={2500}
+        onChange={e => { setAddons(e.target.value); setPreview(null) }} /></label>
+      <button className="btn btn-secondary" disabled={busy || !packageName || !config.recipient} onClick={() => submit(false)}>生成预约附件</button>
+      {preview && <>
+        <a className="btn btn-secondary" download="邵医体检（嘉医汇）.xlsx"
+          href={'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + preview.file}>下载核对 Excel</a>
+        <button className="btn btn-primary" disabled={busy || !preview.email} onClick={() => {
+          if (window.confirm('确认使用 ' + preview.email + ' 将这份客户名单发送给 ' + preview.recipient + '？')) submit(true)
+        }}>确认并用本人邮箱发送</button>
+      </>}
+      {config.history.map(row => <p key={row._id}>{new Date(row.createdAt).toLocaleString()}　{row.email} → {row.recipient}　{labels[row.state]}</p>)}
+    </>}
+    {message && <p role="status">{message}</p>}
+  </section>
+}

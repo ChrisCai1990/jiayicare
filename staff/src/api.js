@@ -315,6 +315,9 @@ export const staffAPI = {
   // Health Plans
   getPlans:       (p = {}) => req('/staff/plans?' + qs(p)),
   getPlan:        (id)     => req(`/staff/plans/${id}`),
+  hospitalMail: (path, method = 'GET', data) => req('/staff/hospital-mail' + path, {
+    method, ...(data === undefined ? {} : { body: JSON.stringify(data) }),
+  }),
   searchPlanCatalogItems: (q) => req(`/staff/plan-catalog-items?${qs({ q })}`),
   createPlan:     (data)   => req('/staff/plans', { method: 'POST', body: JSON.stringify(data) }),
   updatePlan:     (id, d)  => req(`/staff/plans/${id}`, { method: 'PUT', body: JSON.stringify(d) }),
