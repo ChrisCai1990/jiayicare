@@ -25,6 +25,8 @@ export default function LoginPage() {
     path: '/pages/home/index',
   }));
   const { login } = useAuth();
+  const [registration, setRegistration] = useState(null);
+  const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [countdown, setCountdown] = useState(0);
@@ -93,6 +95,11 @@ export default function LoginPage() {
       setLoading(true);
       const res = await authAPI.login(phone, code);
       if (res.success) {
+        if (res.data.requiresRealName) {
+          setFullName('');
+          setRegistration(res.data);
+          return;
+        }
         await login(res.data.user, res.data.token);
         await waitForAuthCommit();
         afterLoginSuccess(res.data.user);
@@ -115,6 +122,11 @@ export default function LoginPage() {
       setLoading(true);
       const res = await authAPI.wechatPhoneLogin(phoneCode);
       if (res.success) {
+        if (res.data.requiresRealName) {
+          setFullName('');
+          setRegistration(res.data);
+          return;
+        }
         await login(res.data.user, res.data.token);
         await waitForAuthCommit();
         afterLoginSuccess(res.data.user);
@@ -132,12 +144,34 @@ export default function LoginPage() {
       setLoading(true);
       const res = await authAPI.reviewEnter();
       if (res.success) {
+        if (res.data.requiresRealName) {
+          setFullName('');
+          setRegistration(res.data);
+          return;
+        }
         await login(res.data.user, res.data.token);
         await waitForAuthCommit();
         afterLoginSuccess(res.data.user);
       }
     } catch (err) {
       setError(err.message || '审核体验暂时无法进入，请稍后重试');
+    } finally { setLoading(false); }
+  };
+
+  const submitName = async () => {
+    const name = fullName.trim();
+    if (!name || ['用户', '微信用户'].includes(name)) { setError('请填写您的真实姓名'); return; }
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      const result = await authAPI.completeRegistration(registration.token, name);
+      await login(result.data.user, result.data.token);
+      await waitForAuthCommit();
+      afterLoginSuccess(result.data.user);
+    } catch (err) {
+      setError(err.message || '提交失败，请重试');
+      if (err.statusCode === 401 || err.statusCode === 409) setRegistration(null);
     } finally { setLoading(false); }
   };
 
@@ -167,6 +201,24 @@ export default function LoginPage() {
           >《健康管理服务说明》</Text>
           </Text>
         </View>
+  );
+
+  if (registration) return (
+    <View style={{ minHeight: '100vh', backgroundColor: colors.background, padding: '72px 24px', boxSizing: 'border-box' }}>
+      <Text style={{ display: 'block', fontSize: '22px', fontWeight: 700 }}>请填写您的真实姓名</Text>
+      <Text style={{ display: 'block', margin: '10px 0 20px', color: colors.textSecondary }}>
+        {registration.isNew ? '手机号已验证，提交姓名即可完成注册。' : '手机号已验证，补全姓名即可继续登录。'}
+      </Text>
+      <Input style={{ backgroundColor: '#fff', padding: '12px', borderRadius: '8px' }}
+        placeholder="请填写您的真实姓名" value={fullName} onInput={e => setFullName(e.detail.value)} />
+      {!!error && <Text style={{ display: 'block', color: colors.danger, marginTop: '8px' }}>{error}</Text>}
+      <Button loading={loading} disabled={loading || !fullName.trim()} onClick={submitName}
+        style={{ marginTop: '20px', backgroundColor: colors.primary, color: '#fff' }}>
+        {registration.isNew ? '完成注册' : '保存并登录'}
+      </Button>
+      <Button disabled={loading} onClick={() => { setRegistration(null); setFullName(''); setCode(''); setError(''); }}
+        style={{ marginTop: '10px' }}>返回登录</Button>
+    </View>
   );
 
   return (
@@ -211,7 +263,7 @@ export default function LoginPage() {
 
         {reviewEnabled && agreementField}
         <Text style={{ fontSize: '22px', fontWeight: 800, color: colors.textPrimary, display: 'block' }}>{t('手机号登录')}</Text>
-        <Text style={{ fontSize: '13px', color: colors.textMuted, marginBottom: '24px', display: 'block' }}>{t('手机号验证码登录，新用户自动注册')}</Text>
+        <Text style={{ fontSize: '13px', color: colors.textMuted, marginBottom: '24px', display: 'block' }}>{t('新客户验证手机号后，请填写真实姓名完成注册')}</Text>
         <View onClick={() => setLanguage(language === 'en-US' ? 'zh-CN' : 'en-US')} style={{ padding: '4px 0 14px' }}><Text style={{ color: colors.primary, fontSize: '13px' }}>🌐 {language === 'en-US' ? '简体中文' : 'English'}</Text></View>
 
         <View style={{

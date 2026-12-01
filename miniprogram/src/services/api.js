@@ -67,6 +67,11 @@ async function request(path, options = {}) {
     const refreshedToken = res.header?.['X-Auth-Token'] || res.header?.['x-auth-token'];
     if (refreshedToken && requestToken && _token === requestToken) saveToken(refreshedToken);
 
+    if (path === '/auth/complete-registration' && res.statusCode >= 400) {
+      const error = new Error(resData.message || '提交失败，请重试');
+      error.statusCode = res.statusCode;
+      throw error;
+    }
     if (res.statusCode === 401) {
       // 登录前或旧凭证发出的并发请求不能清掉刚保存的新凭证。
       if (requestToken && _token === requestToken) {
@@ -105,6 +110,9 @@ export const weightProgressPhotosAPI = {
 };
 // ── Auth ─────────────────────────────────────────────────────────
 export const authAPI = {
+  completeRegistration: (receipt, name) => request('/auth/complete-registration', {
+    method: 'POST', body: JSON.stringify({ receipt, name }),
+  }),
   bindMemberInvite: inviteCode => request('/auth/member-invite', { method: 'POST', body: JSON.stringify({ inviteCode }) }),
   reviewStatus: () => request('/auth/review-experience/status'),
   reviewEnter: () => Taro.login().then(({ code }) => {

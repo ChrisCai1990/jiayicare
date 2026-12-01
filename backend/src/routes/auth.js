@@ -12,11 +12,98 @@ const { canAttempt, recordAttempt, consumeReviewEntry, validCredentials } = requ
 const { reviewAccessState } = require('../utils/reviewExperienceAccess');
 const aliyunNumberAuth = require('../utils/aliyunNumberAuth');
 const requireUser = require('../middleware/auth');
-const { seedUserData } = require('../config/seedData');
+const PendingRegistration = require('../models/PendingRegistration');
+const realName = require('../utils/realName');
 const { ensureAssignedHealthPlanner } = require('../utils/healthPlannerAssignment');
 const { ensureChildQuestionnairePush } = require('../utils/childQuestionnaireAutoPush');
 const DEMO_PHONE = '13800138000';
 const router = express.Router();
+
+const receiptPrefix = 'registration.';
+const receiptDigest = value => crypto.createHash('sha256').update(value).digest('hex');
+const continuations = { phone: finishPhone, carrier: finishCarrier, web: finishWeb, mp: finishMp, mpPhone: finishMpPhone };
+const pendingProfile = phone => ({ phone: phone || '', name: '', onboardingCompleted: false, requiresRealName: true });
+
+async function needsName(req, res, user, method, proof, name) {
+  if (realName(user?.name)) return false;
+  if (!proof.phone && !user?.phone) {
+    res.status(409).json({ success: false, code: 'PHONE_LOGIN_REQUIRED', message: '请使用手机号验证码或微信手机号授权，再填写真实姓名' });
+    return true;
+  }
+  if (name) {
+    if (user) {
+      const saved = await User.updateOne({ _id: user._id, name: { $in: [user.name ?? null, null] }, isDeleted: { $ne: true } }, { $set: { name } });
+      if (saved.matchedCount !== 1) {
+        res.status(409).json({ success: false, message: '账号资料已更新，请重新登录' });
+        return true;
+      }
+      user.name = name;
+    }
+    return false;
+  }
+  const token = receiptPrefix + crypto.randomBytes(32).toString('hex');
+  await PendingRegistration.create({ _id: receiptDigest(token), ...proof, method,
+    loginOrigin: normalizeOrigin(req.body?.loginOrigin), deviceInfo: { model: String(req.body?.deviceInfo?.model || '').slice(0,100) },
+    expiresAt: new Date(Date.now() + 15 * 60 * 1000) });
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, data: { requiresRealName: true, token, user: pendingProfile(proof.phone), isNew: !user } });
+  return true;
+}
+
+function sendVerifiedLogin(req, res, result) {
+  if (req.continueRegistration) return req.continueRegistration(result);
+  return res.json(result);
+}
+
+// Older releases already submit the name through onboarding/profile. The provisional
+// receipt can only read its empty profile or exchange a name; it is never a user JWT.
+async function registrationReceipt(req, res, next) {
+  const header = req.get('authorization') || '';
+  const path = req.path;
+  const complete = req.method === 'POST' && path === '/auth/complete-registration';
+  const receipt = complete ? req.body?.receipt : header.slice(7);
+  if (typeof receipt !== 'string' || !/^registration\.[0-9a-f]{64}$/.test(receipt)) {
+    if (complete) return res.status(400).json({ success: false, message: '请重新验证手机号' });
+    return next();
+  }
+  if (!complete && !header.startsWith('Bearer ')) return next();
+  if (['/auth/send-code','/auth/login','/auth/one-click/login','/auth/one-click/status','/auth/wechat-mp/phone-login','/auth/review-experience/status','/auth/review-experience/enter','/auth/wechat','/auth/wechat-mp'].includes(path)) return next();
+  const key = { _id: receiptDigest(receipt), expiresAt: { $gt: new Date() } };
+  if (req.method === 'GET' && path === '/user/me') {
+    const pending = await PendingRegistration.findOne(key).select('phone').lean();
+    return pending ? res.json({ success: true, data: pendingProfile(pending.phone) }) : res.status(401).json({ success: false, message: '验证已过期，请重新登录' });
+  }
+  if (path === '/auth/session/activity' && req.method === 'POST') {
+    if (req.body?.event === 'logout') await PendingRegistration.deleteOne(key);
+    return res.json({ success: true });
+  }
+  const onboarding = req.method === 'POST' && path === '/user/onboarding';
+  const profile = req.method === 'PUT' && path === '/user/me';
+  if (!complete && !onboarding && !profile) return res.status(403).json({ success: false, message: '请先填写您的真实姓名' });
+  const name = realName(req.body?.name);
+  if (!name) return res.status(400).json({ success: false, message: '请填写您的真实姓名' });
+  const pending = await PendingRegistration.findOneAndDelete(key).lean();
+  if (!pending) return res.status(401).json({ success: false, message: '验证已过期，请重新登录' });
+  req.body.loginOrigin = pending.loginOrigin;
+  req.body.deviceInfo = pending.deviceInfo;
+  if (!complete) req.continueRegistration = result => {
+    const token = result.data.token;
+    req.headers.authorization = 'Bearer ' + token;
+    res.set('X-Auth-Token', token);
+    const json = res.json.bind(res);
+    res.json = body => {
+      if (onboarding && body.success && body.data && !body.data.token) body.data.token = token;
+      return json(body);
+    };
+    return next();
+  };
+  try {
+    return await continuations[pending.method](req, res, pending, name);
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ success: false, message: '账号已更新，请重新验证手机号' });
+    throw error;
+  }
+}
 
 router.get('/review-experience/status', async (_req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -283,38 +370,39 @@ router.post('/login', async (req, res) => {
   }
 
   // 验证码校验（从 MongoDB 读取，服务重启后依然有效）
-  const stored = await VerificationCode.findOne({ phone });
-  if (!stored || stored.code !== code || stored.expiresAt < new Date()) {
+  const stored = typeof code === 'string' && typeof phone === 'string' && await VerificationCode.findOneAndDelete({ phone, code, expiresAt: { $gt: new Date() } });
+  if (!stored) {
     return res.status(400).json({ success: false, message: '验证码错误或已过期' });
   }
-  await VerificationCode.deleteOne({ phone }); // 一次性使用
+
 
   // 查找用户（新手机号自动创建账号）
   if (phone === DEMO_PHONE) return res.status(403).json({ success: false, message: '演示账号已停用' });
-  const isDemo = false;
+  let openid;
+  if (wxLoginCode && process.env.WECHAT_MP_APPID && process.env.WECHAT_MP_SECRET) {
+    const sessionData = await httpsGet(`https://api.weixin.qq.com/sns/jscode2session?appid=${process.env.WECHAT_MP_APPID}&secret=${process.env.WECHAT_MP_SECRET}&js_code=${encodeURIComponent(wxLoginCode)}&grant_type=authorization_code`);
+    if (!sessionData.errcode) openid = sessionData.openid;
+  }
+  return finishPhone(req, res, { phone, openid, inviteCode });
+});
+
+async function finishPhone(req, res, proof, name) {
+  const { phone, openid, inviteCode } = proof;
   const jiayihuiId = await jiayihuiTenantId();
   let user = await User.findOne({ phone, tenantId: { $in: [jiayihuiId, null] } });
   if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
-  const isNew = !user; // 修复：在创建前判断，而非硬编码 false
-
-  if (isNew) {
-    user = await User.create({ phone, tenantId: jiayihuiId });
-    // 仅演示账号填充演示数据；真实新用户初始为空数据
-    if (isDemo) {
-      seedUserData(user._id).catch(console.error);
-    }
+  let occupied;
+  if (openid) {
+    occupied = await User.findOne({ wechatMpOpenid: openid, tenantId: { $in: [jiayihuiId, null] } });
+    if (occupied && user && occupied._id.equals(user._id)) occupied = null;
+    if (occupied?.phone && occupied.phone !== DEMO_PHONE) return res.status(409).json({ success: false, message: '该微信已绑定其他手机号账户，请联系客服合并账户' });
   }
-
-  // A phone login in the mini program must converge on the same account as wx.login.
-  // Otherwise records/benefits stay on the phone user while payment OpenID lands on a second user.
-  if (!isDemo && wxLoginCode && process.env.WECHAT_MP_APPID && process.env.WECHAT_MP_SECRET) {
-    const sessionData = await httpsGet(`https://api.weixin.qq.com/sns/jscode2session?appid=${process.env.WECHAT_MP_APPID}&secret=${process.env.WECHAT_MP_SECRET}&js_code=${encodeURIComponent(wxLoginCode)}&grant_type=authorization_code`);
-    if (!sessionData.errcode && sessionData.openid) {
-      const occupied = await User.findOne({ wechatMpOpenid: sessionData.openid, tenantId: { $in: [jiayihuiId, null] }, _id: { $ne: user._id } });
-      if (occupied?.phone && occupied.phone !== DEMO_PHONE) return res.status(409).json({ success: false, message: '该微信已绑定其他手机号账户，请联系客服合并账户' });
-      if (occupied) await User.updateOne({ _id: occupied._id }, { $unset: { wechatMpOpenid: 1 } });
-      user = await User.findByIdAndUpdate(user._id, { wechatMpOpenid: sessionData.openid }, { new: true });
-    }
+  if (await needsName(req, res, user, 'phone', proof, name)) return;
+  const isNew = !user;
+  if (isNew) user = await User.create({ phone, name, tenantId: jiayihuiId });
+  if (openid) {
+    if (occupied) await User.updateOne({ _id: occupied._id }, { $unset: { wechatMpOpenid: 1 } });
+    user = await User.findByIdAndUpdate(user._id, { wechatMpOpenid: openid }, { new: true });
   }
 
   if (!user.referralCode) {
@@ -337,12 +425,12 @@ router.post('/login', async (req, res) => {
 
   const healthFund = await computeHealthFund(user);
 
-  res.json({
+  sendVerifiedLogin(req, res, {
     success: true,
     message: isNew ? '注册成功' : '登录成功',
     data: { token, user: { ...user.toObject(), healthFund }, isNew },
   });
-});
+}
 
 router.get('/one-click/status', (_req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -351,6 +439,30 @@ router.get('/one-click/status', (_req, res) => {
 
 // Android SDK token -> Aliyun GetMobile -> the same persistent account/session as SMS login.
 // GetMobile is billable on success, so the feature stays closed until separately configured.
+async function finishCarrier(req, res, proof, name) {
+  const { phone, inviteCode } = proof;
+  if (phone === DEMO_PHONE) return res.status(403).json({ success: false, message: '演示账号已停用' });
+  let user = await User.findOne({ phone });
+  if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
+  const isNew = !user;
+  if (await needsName(req, res, user, 'carrier', proof, name)) return;
+  if (isNew) user = await User.create({ phone, name });
+  if (!user.referralCode) {
+    user.referralCode = crypto.randomBytes(6).toString('hex');
+    await user.save();
+  }
+
+  await bindInvitationAtLogin(user, inviteCode);
+  user = await User.findById(user._id);
+  await ensureAssignedHealthPlanner(user).catch(error => console.error('[health-planner-assignment] 一键登录自动分配失败', error.message));
+  user = await User.findById(user._id);
+  const sessionId = await beginLoginSession(req, user, 'phone_one_click');
+  user = await User.findById(user._id);
+  const token = jwt.sign({ id: user._id, sessionId, persistent: true }, process.env.JWT_SECRET, { expiresIn: '10y' });
+  const healthFund = await computeHealthFund(user);
+  return sendVerifiedLogin(req, res, { success: true, message: isNew ? '注册成功' : '登录成功', data: { token, user: { ...user.toObject(), healthFund }, isNew } });
+}
+
 router.post('/one-click/login', async (req, res) => {
   if (!aliyunNumberAuth.enabled()) return res.status(503).json({ success: false, message: '一键登录暂未开放，请使用短信验证码' });
   const accessToken = req.body?.accessToken;
@@ -369,25 +481,7 @@ router.post('/one-click/login', async (req, res) => {
     return res.status(400).json({ success: false, message: '一键登录未完成，请重试或使用短信验证码' });
   }
   try {
-    if (phone === DEMO_PHONE) return res.status(403).json({ success: false, message: '演示账号已停用' });
-    let user = await User.findOne({ phone });
-    if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
-    const isNew = !user;
-    if (isNew) user = await User.create({ phone });
-    if (!user.referralCode) {
-      user.referralCode = crypto.randomBytes(6).toString('hex');
-      await user.save();
-    }
-    const inviteCode = req.body?.inviteCode;
-    await bindInvitationAtLogin(user, inviteCode);
-    user = await User.findById(user._id);
-    await ensureAssignedHealthPlanner(user).catch(error => console.error('[health-planner-assignment] 一键登录自动分配失败', error.message));
-    user = await User.findById(user._id);
-    const sessionId = await beginLoginSession(req, user, 'phone_one_click');
-    user = await User.findById(user._id);
-    const token = jwt.sign({ id: user._id, sessionId, persistent: true }, process.env.JWT_SECRET, { expiresIn: '10y' });
-    const healthFund = await computeHealthFund(user);
-    return res.json({ success: true, message: isNew ? '注册成功' : '登录成功', data: { token, user: { ...user.toObject(), healthFund }, isNew } });
+    return await finishCarrier(req, res, { phone, inviteCode: req.body?.inviteCode });
   } catch (error) {
     console.error('[one-click-login] account login failed:', error.name || 'unknown');
     return res.status(500).json({ success: false, message: '登录暂时失败，请使用短信验证码' });
@@ -451,6 +545,34 @@ router.post('/session/activity', requireUser, async (req, res) => {
 
 // ── 微信网页授权登录 ──────────────────────────────────────────────
 // POST /auth/wechat  body: { code }
+async function finishWeb(req, res, proof, name) {
+  const { openid } = proof;
+  // 3. 查找或创建用户（以 openid 为唯一键）
+  const jiayihuiId = await jiayihuiTenantId();
+  let user = await User.findOne({ wechatOpenid: openid, tenantId: { $in: [jiayihuiId, null] } });
+  if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
+  if (await needsName(req, res, user, 'web', proof, name)) return;
+  const isNew = !user;
+  if (!user) {
+    user = await User.create({
+      name,
+      wechatOpenid: openid,
+      tenantId: jiayihuiId,
+    });
+  }
+
+  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+    expiresIn: '10y',
+  });
+
+  const healthFund = await computeHealthFund(user);
+  sendVerifiedLogin(req, res, {
+    success: true,
+    message: isNew ? '微信注册成功' : '登录成功',
+    data: { token, user: { ...user.toObject(), healthFund }, isNew },
+  });
+}
+
 router.post('/wechat', async (req, res) => {
   const { code } = req.body;
   if (!code) return res.status(400).json({ success: false, message: '缺少 code' });
@@ -471,28 +593,7 @@ router.post('/wechat', async (req, res) => {
     }
     const { openid } = tokenData;
 
-    // 3. 查找或创建用户（以 openid 为唯一键）
-    const jiayihuiId = await jiayihuiTenantId();
-    let user = await User.findOne({ wechatOpenid: openid, tenantId: { $in: [jiayihuiId, null] } });
-    if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
-    const isNew = !user;
-    if (!user) {
-      user = await User.create({
-        wechatOpenid: openid,
-        tenantId: jiayihuiId,
-      });
-    }
-
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
-      expiresIn: '10y',
-    });
-
-    const healthFund = await computeHealthFund(user);
-    res.json({
-      success: true,
-      message: isNew ? '微信注册成功' : '登录成功',
-      data: { token, user: { ...user.toObject(), healthFund }, isNew },
-    });
+    return await finishWeb(req, res, { openid });
   } catch (err) {
     res.status(500).json({ success: false, message: '微信登录失败', error: err.message });
   }
@@ -503,6 +604,50 @@ router.post('/wechat', async (req, res) => {
 // 小程序登录流程与网页授权完全不同：前端 wx.login() 拿到临时 code，
 // 后端用 code2session 接口换 openid + session_key（无 access_token，无用户信息接口）。
 // 小程序 appid 与网页/公众号 appid 不同，因此 openid 也不同，存到独立字段 wechatMpOpenid。
+async function finishMp(req, res, proof, name) {
+  const { openid, inviteCode } = proof;
+  // 查找或创建用户（以 wechatMpOpenid 为唯一键）
+  const jiayihuiId = await jiayihuiTenantId();
+  let user = await User.findOne({ wechatMpOpenid: openid, tenantId: { $in: [jiayihuiId, null] } });
+  // 历史版本曾把体验者的 OpenID 绑定到演示账号；首次再次登录时自动释放并建真实新账号。
+  if (user?.phone === DEMO_PHONE) {
+    await User.updateOne({ _id: user._id }, { $unset: { wechatMpOpenid: 1 } });
+    user = null;
+  }
+  if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
+  if (await needsName(req, res, user, 'mp', proof, name)) return;
+  const isNew = !user;
+  if (!user) {
+    user = await User.create({
+      name,
+      wechatMpOpenid: openid,
+      tenantId: jiayihuiId,
+    });
+  }
+
+  if (!user.referralCode) {
+    user.referralCode = crypto.randomBytes(6).toString('hex');
+    await user.save();
+  }
+  await bindInvitationAtLogin(user, inviteCode);
+  user = await User.findById(user._id);
+  await ensureAssignedHealthPlanner(user).catch(error => console.error('[health-planner-assignment] 微信登录时自动分配失败', error.message));
+  user = await User.findById(user._id);
+  await ensureChildQuestionnairePush(user).catch(error => console.error('[child-questionnaire] 微信登录自动推送失败', error.message));
+  const sessionId = await beginLoginSession(req, user, 'wechat');
+  user = await User.findById(user._id);
+  const token = jwt.sign({ id: user._id, sessionId, persistent: true }, process.env.JWT_SECRET, {
+    expiresIn: '10y',
+  });
+
+  const healthFund = await computeHealthFund(user);
+  sendVerifiedLogin(req, res, {
+    success: true,
+    message: isNew ? '微信注册成功' : '登录成功',
+    data: { token, user: { ...user.toObject(), healthFund }, isNew },
+  });
+}
+
 router.post('/wechat-mp', async (req, res) => {
   const { code, inviteCode } = req.body;
   if (!code) return res.status(400).json({ success: false, message: '缺少 code' });
@@ -524,44 +669,7 @@ router.post('/wechat-mp', async (req, res) => {
     }
     const { openid } = sessionData;
 
-    // 查找或创建用户（以 wechatMpOpenid 为唯一键）
-    const jiayihuiId = await jiayihuiTenantId();
-    let user = await User.findOne({ wechatMpOpenid: openid, tenantId: { $in: [jiayihuiId, null] } });
-    // 历史版本曾把体验者的 OpenID 绑定到演示账号；首次再次登录时自动释放并建真实新账号。
-    if (user?.phone === DEMO_PHONE) {
-      await User.updateOne({ _id: user._id }, { $unset: { wechatMpOpenid: 1 } });
-      user = null;
-    }
-    if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
-    const isNew = !user;
-    if (!user) {
-      user = await User.create({
-        wechatMpOpenid: openid,
-        tenantId: jiayihuiId,
-      });
-    }
-
-    if (!user.referralCode) {
-      user.referralCode = crypto.randomBytes(6).toString('hex');
-      await user.save();
-    }
-    await bindInvitationAtLogin(user, inviteCode);
-    user = await User.findById(user._id);
-    await ensureAssignedHealthPlanner(user).catch(error => console.error('[health-planner-assignment] 微信登录时自动分配失败', error.message));
-    user = await User.findById(user._id);
-    await ensureChildQuestionnairePush(user).catch(error => console.error('[child-questionnaire] 微信登录自动推送失败', error.message));
-    const sessionId = await beginLoginSession(req, user, 'wechat');
-    user = await User.findById(user._id);
-    const token = jwt.sign({ id: user._id, sessionId, persistent: true }, process.env.JWT_SECRET, {
-      expiresIn: '10y',
-    });
-
-    const healthFund = await computeHealthFund(user);
-    res.json({
-      success: true,
-      message: isNew ? '微信注册成功' : '登录成功',
-      data: { token, user: { ...user.toObject(), healthFund }, isNew },
-    });
+    return await finishMp(req, res, { openid, inviteCode });
   } catch (err) {
     res.status(500).json({ success: false, message: '小程序登录失败', error: err.message });
   }
@@ -569,6 +677,56 @@ router.post('/wechat-mp', async (req, res) => {
 
 // 微信手机号快捷登录：wx.login 确认微信身份，getPhoneNumber 的动态 code 确认手机号。
 // 两者在服务端合并到同一个会员账号，避免先建微信临时账号、建档时又重复短信验证。
+async function finishMpPhone(req, res, proof, name) {
+  const { phone, openid, inviteCode } = proof;
+  const jiayihuiId = await jiayihuiTenantId();
+  let [openidUser, phoneUser] = await Promise.all([
+    User.findOne({ wechatMpOpenid: openid, tenantId: { $in: [jiayihuiId, null] } }),
+    User.findOne({ phone, tenantId: { $in: [jiayihuiId, null] } }),
+  ]);
+  if (openidUser?.isDeleted || phoneUser?.isDeleted) {
+    return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
+  }
+  if (openidUser?.phone && openidUser.phone !== phone) {
+    return res.status(409).json({ success: false, message: '该微信已绑定其他手机号账户，请联系客服核验' });
+  }
+
+  if (await needsName(req, res, phoneUser || openidUser, 'mpPhone', proof, name)) return;
+  const isNew = !openidUser && !phoneUser;
+  let user;
+  if (phoneUser) {
+    if (openidUser && !openidUser._id.equals(phoneUser._id)) {
+      await User.updateOne({ _id: openidUser._id }, { $unset: { wechatMpOpenid: 1 } });
+    }
+    user = await User.findByIdAndUpdate(phoneUser._id, {
+      $set: { wechatMpOpenid: openid, contactPhone: phone },
+    }, { new: true });
+  } else if (openidUser) {
+    user = await User.findByIdAndUpdate(openidUser._id, {
+      $set: { phone, contactPhone: phone },
+    }, { new: true });
+  } else {
+    user = await User.create({ phone, name, contactPhone: phone, wechatMpOpenid: openid, tenantId: jiayihuiId });
+  }
+
+  if (!user.referralCode) {
+    user.referralCode = crypto.randomBytes(6).toString('hex');
+    await user.save();
+  }
+  await bindInvitationAtLogin(user, inviteCode);
+  user = await User.findById(user._id);
+  await ensureAssignedHealthPlanner(user).catch(error => console.error('[health-planner-assignment] 小程序登录时自动分配失败', error.message));
+  user = await User.findById(user._id);
+  await ensureChildQuestionnairePush(user).catch(error => console.error('[child-questionnaire] 小程序手机号登录自动推送失败', error.message));
+  const sessionId = await beginLoginSession(req, user, 'phone_wechat');
+  user = await User.findById(user._id);
+  const token = jwt.sign({ id: user._id, sessionId, persistent: true }, process.env.JWT_SECRET, {
+    expiresIn: process.env.JWT_EXPIRES_IN || '30d',
+  });
+  const healthFund = await computeHealthFund(user);
+  sendVerifiedLogin(req, res, { success: true, message: isNew ? '微信注册成功' : '登录成功', data: { token, user: { ...user.toObject(), healthFund }, isNew } });
+}
+
 router.post('/wechat-mp/phone-login', async (req, res) => {
   const { loginCode, phoneCode, inviteCode } = req.body;
   if (!loginCode || !phoneCode) return res.status(400).json({ success: false, message: '缺少微信登录或手机号授权凭证' });
@@ -594,51 +752,7 @@ router.post('/wechat-mp/phone-login', async (req, res) => {
     }
 
     const openid = sessionData.openid;
-    const jiayihuiId = await jiayihuiTenantId();
-    let [openidUser, phoneUser] = await Promise.all([
-      User.findOne({ wechatMpOpenid: openid, tenantId: { $in: [jiayihuiId, null] } }),
-      User.findOne({ phone, tenantId: { $in: [jiayihuiId, null] } }),
-    ]);
-    if (openidUser?.isDeleted || phoneUser?.isDeleted) {
-      return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
-    }
-    if (openidUser?.phone && openidUser.phone !== phone) {
-      return res.status(409).json({ success: false, message: '该微信已绑定其他手机号账户，请联系客服核验' });
-    }
-
-    const isNew = !openidUser && !phoneUser;
-    let user;
-    if (phoneUser) {
-      if (openidUser && !openidUser._id.equals(phoneUser._id)) {
-        await User.updateOne({ _id: openidUser._id }, { $unset: { wechatMpOpenid: 1 } });
-      }
-      user = await User.findByIdAndUpdate(phoneUser._id, {
-        $set: { wechatMpOpenid: openid, contactPhone: phone },
-      }, { new: true });
-    } else if (openidUser) {
-      user = await User.findByIdAndUpdate(openidUser._id, {
-        $set: { phone, contactPhone: phone },
-      }, { new: true });
-    } else {
-      user = await User.create({ phone, contactPhone: phone, wechatMpOpenid: openid, tenantId: jiayihuiId });
-    }
-
-    if (!user.referralCode) {
-      user.referralCode = crypto.randomBytes(6).toString('hex');
-      await user.save();
-    }
-    await bindInvitationAtLogin(user, inviteCode);
-    user = await User.findById(user._id);
-    await ensureAssignedHealthPlanner(user).catch(error => console.error('[health-planner-assignment] 小程序登录时自动分配失败', error.message));
-    user = await User.findById(user._id);
-    await ensureChildQuestionnairePush(user).catch(error => console.error('[child-questionnaire] 小程序手机号登录自动推送失败', error.message));
-    const sessionId = await beginLoginSession(req, user, 'phone_wechat');
-    user = await User.findById(user._id);
-    const token = jwt.sign({ id: user._id, sessionId, persistent: true }, process.env.JWT_SECRET, {
-      expiresIn: process.env.JWT_EXPIRES_IN || '30d',
-    });
-    const healthFund = await computeHealthFund(user);
-    res.json({ success: true, message: isNew ? '微信注册成功' : '登录成功', data: { token, user: { ...user.toObject(), healthFund }, isNew } });
+    return await finishMpPhone(req, res, { phone, openid, inviteCode });
   } catch (err) {
     console.error('wechat phone login error:', err.message);
     res.status(500).json({ success: false, message: '微信手机号登录失败，请稍后重试或使用验证码登录' });
@@ -672,3 +786,4 @@ router.post('/wechat-mp/bind', requireUser, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.registrationReceipt = registrationReceipt;

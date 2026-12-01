@@ -67,7 +67,9 @@ app.get('/api/health', (req, res) => {
 });
 
 // 路由
-app.use('/api/auth',    require('./routes/auth'));
+const customerAuth = require('./routes/auth');
+app.use('/api', customerAuth.registrationReceipt);
+app.use('/api/auth', customerAuth);
 const serviceNeeds = require('./routes/serviceNeeds');
 app.use('/api/service-needs', serviceNeeds.router);
 app.use('/api/staff/service-needs', serviceNeeds.staffRouter);
