@@ -11,6 +11,18 @@
   <meta property="og:locale" content="zh_CN">
   <title>嘉医汇官网｜个人、家庭与企业健康管理服务</title>
   <link rel="stylesheet" href="styles.css?v=20261130-seven">
+  <style>
+    @media (max-width: 760px) {
+      .home-introduction { display: flex; flex-direction: column; }
+      .home-introduction > img {
+        display: block;
+        order: -1;
+        height: clamp(120px, 36vw, 180px);
+        object-position: center 62%;
+      }
+      .home-introduction > div { align-self: stretch; }
+    }
+  </style>
   <script type="application/ld+json">
   {
     "@context":"https://schema.org",
@@ -31,7 +43,7 @@
 
     <div class="shell directory-main" id="services">
       <section class="home-introduction">
-        <div><h1>从体检规划到持续健康管理</h1><p>嘉医汇为个人、家庭和企业提供健康管理服务。家庭医生协助规划体检、解读指标变化，团队持续跟进饮食、运动、日常监测与复查安排。</p></div>
+        <div><h1>从体检规划到持续健康管理</h1><p>嘉医汇为个人、家庭和企业提供健康管理服务。家庭医生协助规划体检、解读指标，团队持续跟进日常管理与复查。</p></div>
         <img src="/media/jiayihui-reception.jpg" alt="嘉医汇服务空间" width="850" height="650">
       </section>
       <h2 class="home-services-title">健康服务</h2>
