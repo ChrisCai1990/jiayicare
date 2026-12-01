@@ -15,6 +15,7 @@ test('dense annual page checks four bands and does not stop after a partial loca
   let cropsSplit = 0;
   const report = { _id: 'synthetic', user: 'synthetic', type: 'annual', title: '合成体检', reportItems: [] };
   const modules = {
+    '../utils/shawPrintedReport': { canReadPrintedReport: () => false },
     '../utils/ai': { parseImage: async () => {
       modelCalls++;
       throw Object.assign(new Error('AI 输出达到长度上限'), { code: 'AI_OUTPUT_LENGTH' });

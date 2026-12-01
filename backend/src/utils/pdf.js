@@ -92,7 +92,29 @@ async function getPdfPageCountFromBuffer(pdfBuffer) {
 // 转换 PDF 指定页范围为 JPEG base64 数组（单批，转完即清理临时文件）。
 // 扫描版 PDF 渲染为 PNG 的 CPU/磁盘开销很高：生产实测同一页 JPEG 约 0.9 秒、
 // PNG 约 17 秒。质量 90 的 JPEG 对印刷文字足够，能避免大报告首批转图超时。
-function convertPdfRange(pdfPath, firstPage, lastPage, dpi, crop = null) {
+async function convertPdfRange(pdfPath, firstPage, lastPage, dpi) {
+  // Camera PDFs sometimes store image pixels as PDF points. Keep ordinary
+  // paper at requested DPI and bound oversized pages before rasterization.
+  const maxEdge = Math.max(1800, Math.ceil(12 * dpi));
+  const sizes = await new Promise(resolve => execFile('pdfinfo',
+    ['-f', String(firstPage), '-l', String(lastPage), pdfPath], { timeout: 10000 },
+    (error, output) => resolve(error ? [] : [...output.matchAll(/^Page\s+(\d+) size:\s*([\d.]+) x ([\d.]+) pts/gm)])));
+  const bounded = new Map(sizes.map(([, page, w, h]) =>
+    [Number(page), Math.max(Number(w), Number(h)) * dpi / 72 > maxEdge]));
+  const images = [];
+  for (let start = firstPage; start <= lastPage;) {
+    const scale = bounded.get(start) ?? true;
+    let end = start;
+    while (end < lastPage && (bounded.get(end + 1) ?? true) === scale) end++;
+    const batch = await renderPdfRange(pdfPath, start, end, dpi, scale ? maxEdge : null);
+    images.push(...batch);
+    if (batch.length < end - start + 1) break;
+    start = end + 1;
+  }
+  return images;
+}
+
+function renderPdfRange(pdfPath, firstPage, lastPage, dpi, maxEdge) {
   return new Promise((resolve, reject) => {
     let tmpDir;
     try {
@@ -101,10 +123,9 @@ function convertPdfRange(pdfPath, firstPage, lastPage, dpi, crop = null) {
     const outPrefix = path.join(tmpDir, 'page');
     const cleanup = () => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {} };
 
-    const cropArgs = crop ? ['-x', String(crop.x), '-y', String(crop.y), '-W', String(crop.width), '-H', String(crop.height)] : [];
     execFile('pdftoppm', [
       '-jpeg', '-jpegopt', 'quality=90', '-r', String(dpi),
-      ...cropArgs,
+      ...(maxEdge ? ['-scale-to', String(maxEdge)] : []),
       '-f', String(firstPage), '-l', String(lastPage),
       pdfPath, outPrefix,
     ], { timeout: 60000 }, (err, _stdout, stderr) => {
@@ -232,77 +253,39 @@ async function renderSinglePage(pdfBuffer, pageNum, dpi = 96) {
   }
 }
 
-// 高密度表格页分区渲染，减少单次视觉模型输入和输出，避免整页识别超时。
-async function renderSinglePageRegions(pdfBuffer, pageNum, dpi = 160) {
-  const tmpPdf = path.join(os.tmpdir(), `pdf-regions-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
-  fs.writeFileSync(tmpPdf, pdfBuffer);
-  try {
-    const width = Math.round(8.27 * dpi);
-    const height = Math.round(11.69 * dpi);
-    const overlap = Math.round(height * 0.08);
-    const split = Math.round(height * 0.55);
-    const crops = [
-      { x: 0, y: 0, width, height: split },
-      { x: 0, y: split - overlap, width, height: height - split + overlap },
-    ];
-    const images = [];
-    for (const crop of crops) {
-      const rendered = await convertPdfRange(tmpPdf, pageNum, pageNum, dpi, crop);
-      if (rendered[0]) images.push(rendered[0]);
-    }
-    return images;
-  } finally {
-    try { fs.unlinkSync(tmpPdf); } catch {}
+// Derive every crop from the rendered bitmap, including rotated and non-A4 pages.
+async function renderPageSlices(pdfBuffer, pageNum, dpi, count, horizontal, splitRatio) {
+  const Jimp = require('jimp-compact');
+  const page = await renderSinglePage(pdfBuffer, pageNum, dpi);
+  if (!page) throw new Error(`第${pageNum}页未生成图像`);
+  const image = await Jimp.read(Buffer.from(page, 'base64'));
+  const { width, height } = image.bitmap;
+  const length = horizontal ? height : width;
+  const overlap = Math.round(length * (count === 4 ? 0.025 : 0.08));
+  const edges = Array.from({ length: count + 1 }, (_, i) =>
+    Math.round(length * (count === 2 && i === 1 ? splitRatio : i / count)));
+  const slices = [];
+  for (let i = 0; i < count; i++) {
+    const start = Math.max(0, edges[i] - (i ? overlap : 0));
+    const end = Math.min(length, edges[i + 1] + (count === 4 && i < count - 1 ? overlap : 0));
+    const crop = horizontal ? image.clone().crop(0, start, width, end - start)
+      : image.clone().crop(start, 0, end - start, height);
+    const buffer = await new Promise((resolve, reject) => crop.quality(90).getBuffer(Jimp.MIME_JPEG, (error, data) => error ? reject(error) : resolve(data)));
+    slices.push(buffer.toString('base64'));
   }
+  return slices;
 }
 
-// Very dense result tables can exhaust the model output limit even after a
-// top/bottom split. Narrow horizontal bands keep each table row intact.
-async function renderSinglePageBands(pdfBuffer, pageNum, dpi = 160) {
-  const tmpPdf = path.join(os.tmpdir(), `pdf-bands-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
-  fs.writeFileSync(tmpPdf, pdfBuffer);
-  try {
-    const width = Math.round(8.27 * dpi);
-    const height = Math.round(11.69 * dpi);
-    const band = Math.ceil(height / 4);
-    const overlap = Math.round(height * 0.025);
-    const images = [];
-    for (let index = 0; index < 4; index++) {
-      const y = Math.max(0, index * band - (index ? overlap : 0));
-      const bottom = Math.min(height, (index + 1) * band + (index < 3 ? overlap : 0));
-      const rendered = await convertPdfRange(tmpPdf, pageNum, pageNum, dpi,
-        { x: 0, y, width, height: bottom - y });
-      if (!rendered[0]) throw new Error(`第${pageNum}页第${index + 1}分区渲染不完整`);
-      images.push(rendered[0]);
-    }
-    return images;
-  } finally {
-    try { fs.unlinkSync(tmpPdf); } catch {}
-  }
+function renderSinglePageRegions(pdfBuffer, pageNum, dpi = 160) {
+  return renderPageSlices(pdfBuffer, pageNum, dpi, 2, true, 0.55);
 }
 
-// 双栏检验单按左右半幅物理切图；整图提示无法保证视觉模型真正移动到右栏。
-async function renderSinglePageColumns(pdfBuffer, pageNum, dpi = 180) {
-  const tmpPdf = path.join(os.tmpdir(), `pdf-columns-${Date.now()}-${Math.random().toString(36).slice(2)}.pdf`);
-  fs.writeFileSync(tmpPdf, pdfBuffer);
-  try {
-    const width = Math.round(8.27 * dpi);
-    const height = Math.round(11.69 * dpi);
-    const overlap = Math.round(width * 0.08);
-    const split = Math.round(width * 0.52);
-    const crops = [
-      { x: 0, y: 0, width: split, height },
-      { x: split - overlap, y: 0, width: width - split + overlap, height },
-    ];
-    const images = [];
-    for (const crop of crops) {
-      const rendered = await convertPdfRange(tmpPdf, pageNum, pageNum, dpi, crop);
-      if (rendered[0]) images.push(rendered[0]);
-    }
-    return images;
-  } finally {
-    try { fs.unlinkSync(tmpPdf); } catch {}
-  }
+function renderSinglePageBands(pdfBuffer, pageNum, dpi = 160) {
+  return renderPageSlices(pdfBuffer, pageNum, dpi, 4, true);
+}
+
+function renderSinglePageColumns(pdfBuffer, pageNum, dpi = 180) {
+  return renderPageSlices(pdfBuffer, pageNum, dpi, 2, false, 0.52);
 }
 
 async function splitImageColumns(imageBuffer) {
