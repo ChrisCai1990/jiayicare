@@ -7449,7 +7449,7 @@ export default function PatientDetailPage() {
                           <div key={l2} style={{ padding: '12px 16px' }}>
                             {Object.entries(l3map).map(([l3, records]) => (
                               <div key={l3} style={{ marginBottom: 6 }}>
-                                <div style={{ fontSize: 12, fontWeight: 600, color: '#4A6558', marginBottom: 4 }}>▶ {l3} ({records.length} 次) <ScreeningPresentation title={l3} records={sortByCheckDate(records)} /></div>
+                                <div style={{ fontSize: 12, fontWeight: 600, color: '#4A6558', marginBottom: 4 }}>▶ {l3} ({records.length} 次)</div>
                                 <div style={{ paddingLeft: 14 }}>{sortByCheckDate(records).map(r => renderRecord(r, color))}</div>
                               </div>
                             ))}
@@ -7488,7 +7488,7 @@ export default function PatientDetailPage() {
                               <div style={{ fontSize: 12, fontWeight: 600, color: '#4A6558', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <span style={{ color, fontSize: 10 }}>▶</span>
                                 {l3Label}
-                                <span style={{ fontSize: 11, color: '#8AA89C', fontWeight: 400 }}>({records.length} 次)</span><ScreeningPresentation title={l3Label} records={sortByCheckDate(records)} />
+                                <span style={{ fontSize: 11, color: '#8AA89C', fontWeight: 400 }}>({records.length} 次)</span>
                               </div>
                               <div style={{ paddingLeft: 14 }}>{sortByCheckDate(records).map(r => renderRecord(r, color))}</div>
                             </div>
@@ -7501,6 +7501,7 @@ export default function PatientDetailPage() {
 
                 return (
                   <div>
+                    {availL1s.length > 0 && <ScreeningPresentation categories={availL1s} tree={treeData} sortRecords={sortByCheckDate} />}
                     {/* L1 横向 Tab 行 */}
                     <div style={{ display: 'flex', flexWrap: 'wrap', borderBottom: '2px solid #f0ece4', marginBottom: 12, gap: 0 }}>
                       {availL1s.map(({ key, label, color }) => {
