@@ -94,37 +94,6 @@ function AssignModal({ onClose, onSuccess }) {
   )
 }
 
-function MemberTableViewport({ children }) {
-  const viewport = useRef(null)
-  const [maximum, setMaximum] = useState(0)
-  const [position, setPosition] = useState(0)
-
-  useEffect(() => {
-    const el = viewport.current
-    const measure = () => {
-      setMaximum(el.scrollWidth - el.clientWidth)
-      setPosition(el.scrollLeft)
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    observer.observe(el.firstElementChild)
-    measure()
-    return () => observer.disconnect()
-  }, [])
-
-  return <>
-    {maximum > 0 && <label className="member-table-slider">
-      左右查看
-      <input type="range" min="0" max={maximum} value={position}
-        onChange={e => { viewport.current.scrollLeft = e.currentTarget.valueAsNumber }} />
-    </label>}
-    <div className="member-table-viewport" ref={viewport} tabIndex={0} role="region" aria-label="会员列表"
-      onScroll={e => setPosition(e.currentTarget.scrollLeft)}>
-      {children}
-    </div>
-  </>
-}
-
 // ── 主页面 ────────────────────────────────────────────────────────
 export default function PatientsPage() {
   const nav = useNavigate()
@@ -231,7 +200,7 @@ export default function PatientsPage() {
             {' 或 '}<span style={{ color: '#1E6B50', cursor: 'pointer' }} onClick={() => setShowAssign(true)}>分配已有会员</span>
           </div>
         ) : (
-          <MemberTableViewport>
+          <div className="member-table-viewport" tabIndex={0} role="region" aria-label="会员列表">
           <table className="table">
             <thead>
               <tr>
@@ -291,7 +260,7 @@ export default function PatientsPage() {
               ))}
             </tbody>
           </table>
-          </MemberTableViewport>
+          </div>
         )}
       </div>
 
