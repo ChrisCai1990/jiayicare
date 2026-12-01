@@ -4,7 +4,7 @@ import {formatChineseDateTime} from '../utils/date'
 import {careFlowAPI} from '../api'
 import config from '../../../shared/careFlow.cjs'
 import booking from '../../../shared/annualBookingPlan.cjs'
-import {bookingBrief,bookingRequirements} from '../../../shared/annualBookingDisplay.cjs'
+import {bookingBrief} from '../../../shared/annualBookingDisplay.cjs'
 import briefTools from '../../../shared/annualConsultationBrief.cjs'
 import CareFlowHandoff from './CareFlowHandoff'
 import CareFlowReviewEvidence from './CareFlowReviewEvidence'
@@ -28,8 +28,13 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
   if(data.unstarted)return <section><h3>完整就医协助流程</h3><p>启用后，本次事项进入执行、资料上传、健管审核、随访草稿和顾问审核流程。各环节支持定向回退、修订直返，年度方案保持不变。</p><button className="btn btn-primary" disabled={busy} onClick={()=>act(()=>careFlowAPI.start(task._id))}>进入本次完整流程</button>{error&&<p role="alert">{error}</p>}</section>
   const s=data.state,stage=s.stage,current=s.people[config.roles[stage]],mine=staff?.role==='superadmin'||(staff?.role===current?.role&&String(staff?._id)===String(current?.id))
   const existing=s.data[stage]||{},get=(key,fallback='')=>form[key]??existing[key]??fallback,set=(key,value)=>setForm(p=>({...p,[key]:value}))
-  const plan={plannedContent:s.data.advisor?.text||'',sourceScheduleKey:s.sourceScheduleKey,
-    visitItems:s.data.visitItems?.length>1?s.data.visitItems:bookingRequirements({plannedContent:s.data.advisor?.text||''}).visitItems},slots=booking.bookingSlots(plan)
+  const plan=booking.careFlowPlan(s),slots=booking.bookingSlots(plan)
+  const returned=s.returns?.at(-1)
+  const advisorReturn=stage==='advisor'&&returned&&s.mode!=='reminder'
+  const departmentFor=slot=>form.departments?.[slot.id]??slot.department
+  const departmentReturn=advisorReturn&&returned.from==='booking'&&returned.reason?.includes('科室')
+  const missingDepartments=slots.filter(slot=>!departmentFor(slot)?.trim())
+  const correctionBlocked=advisorReturn&&(Object.values(form.departments||{}).some(value=>!value.trim())||(departmentReturn&&missingDepartments.length>0))
   const brief=briefTools.consultationBrief({},plan)
   const input=(key,label,rows=3,fallback='')=><label style={{display:'grid',gap:6}}>{label}<textarea aria-invalid={key==='note'&&!!fieldError} aria-describedby={key==='note'&&fieldError?'care-flow-note-error':undefined} className="form-input" rows={rows} value={get(key,fallback)} onChange={e=>{set(key,e.target.value);if(key==='note')setFieldError('')}} maxLength={key==='note'?(stage==='audit'?5000:3000):10000}/></label>
   const entries=slots.map(slot=>({id:slot.id,mode:'prebook',date:'',time:'',note:'',hospital:slot.hospital,...s.data.booking?.entries?.find(e=>e.id===slot.id),...form.entries?.find(e=>e.id===slot.id)}))
@@ -43,6 +48,13 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
     if(verifying&&!noDocuments&&!get('note').trim()){setFieldError(stage==='audit'?'请填写本次核实意见。':'请填写资料完整性说明。');return}
     setFieldError('')
     let value={...existing,...form}
+    if(advisorReturn){
+      const revisedSlots=booking.bookingSlots({...plan,plannedContent:get('text')})
+      value.departments=revisedSlots.flatMap(slot=>{
+        const department=departmentFor(slot)?.trim()
+        return department?[{id:slot.id,department}]:[]
+      })
+    }
     if(stage==='booking')value={entries:entries.map(e=>({id:e.id,mode:e.mode,date:e.date,time:e.time,note:e.note,hospital:e.hospital}))}
     if(stage==='planner')value={assigneeId:get('assigneeId'),note:get('note')}
     if(stage==='execute')value={...value,examinations:get('examinations',initialExaminations(s))}
@@ -51,7 +63,7 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
     return act(()=>careFlowAPI.action(data._id,{action:'complete',revision:data.revision,confirmed:canConfirm,correction,value}),true)
   }
   return <section className="care-flow-card" ref={topRef} style={{display:'grid',gap:16,fontSize:14,lineHeight:1.6}}>
-    <header><h3 style={{margin:0}}>{s.title}</h3><p style={{margin:'6px 0 0',color:'#65776F'}}>当前：{stage==='closed'&&!s.finalized?'顾问已通过，待同步随访任务':config.labels[stage]}{current&&` · ${current.name}`}</p></header>
+    <header><h3 style={{margin:0}}>{advisorReturn?'核对本次就医交接':s.title}</h3><p style={{margin:'6px 0 0',color:'#65776F'}}>当前：{stage==='closed'&&!s.finalized?'顾问已通过，待同步随访任务':config.labels[stage]}{current&&` · ${current.name}`}</p></header>
 
     {s.customerUpload?.declaration&&<section style={{background:'#EDF6F1',padding:16,borderRadius:12,marginBottom:0}}><b>客户资料反馈 · {s.data.upload?.noDocuments?'已核实无资料':'待核实'}</b><div>客户提交：{formatChineseDateTime(s.customerUpload.declaration.submittedAt)||'时间未记录'}</div><p>{s.customerUpload.declaration.label}</p><p style={{whiteSpace:'pre-wrap'}}>{s.customerUpload.declaration.note}</p></section>}
     {error&&<div ref={errorRef} role="alert" style={{color:'#B91C1C',background:'#FFF1F2',padding:16,borderRadius:12}}>提交未完成：{error}。已填写的内容仍保留，请核对后重试。</div>}
@@ -60,7 +72,15 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
     {s.bookingStale&&<p role="alert">顾问要求已变化，请定向退回健管预约核对，再直返本环节。</p>}
     {(data.reports||[]).length>0&&<section><h4>本次资料</h4>{data.reports.map(r=><div key={r._id}><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a> · {r.audit_status==='audited'?'已审核':'待审核'}</div>)}</section>}
     {mine&&stage!=='closed'&&<div ref={formRef} className="care-flow-form" style={{display:'grid',gap:12,scrollMarginTop:16}}>
-      {stage==='advisor'&&input('text','修订本次顾问交接（保留明确的原因、项目、科室、专家及沟通要求）',10)}
+      {advisorReturn&&<section style={{display:'grid',gap:10}}>
+        <b>逐项核对预约科室</b>
+        {departmentReturn&&<div role="status">{missingDepartments.length?`还有 ${missingDepartments.length} 项需要填写科室。请确认每项检查实际办理的科室。`:'各项科室已齐全，请填写修订说明并核对后提交。'}</div>}
+        {[...slots].sort((a,b)=>Number(Boolean(a.department))-Number(Boolean(b.department))).map(slot=><label key={slot.id}><b>{slot.title}</b> · {slot.type==='exam'?'检查科室':'预约科室'}{slot.orderDepartment&&<small>（开单科室：{slot.orderDepartment}）</small>}
+          <input className="form-input" aria-label={slot.title+'预约科室'} placeholder="填写该事项的预约科室" maxLength={200} value={departmentFor(slot)} onChange={e=>set('departments',{...form.departments,[slot.id]:e.target.value})}/>
+        </label>)}
+        <details><summary>查看或修订其他交接内容</summary>{input('text','顾问交接原文',6)}</details>
+      </section>}
+      {stage==='advisor'&&!advisorReturn&&input('text','修订本次顾问交接',6)}
       {stage==='booking'&&<div style={{display:'grid',gap:10}}><div><b>本次任务要求</b><p>{bookingBrief(task,slots)}</p></div><b>本次需核对并安排 {slots.length} 项</b>{slots.map((slot,i)=>{const e=entries[i];return <section key={slot.id} style={{background:'#F6FBF8',border:'1px solid #DCE8E2',borderRadius:10,padding:14,display:'grid',gap:9}}><b>{i+1}. {slot.title}</b><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:8}}>{[['医院',slot.hospital||'医院待顾问明确'],['科室',slot.department||'科室待顾问明确'],['专家',slot.expert||'未指定专家']].map(([label,value])=><div key={label} style={{background:'#fff',padding:'7px 10px',borderRadius:7}}><small style={{color:'#65776F'}}>{label}</small><div>{value}</div></div>)}</div>{slot.type==='exam'&&(slot.orderDepartment||slot.orderExpert)&&<div style={{color:'#4A6558'}}>先就诊／开单：{slot.orderDepartment||'科室待明确'} · {slot.orderExpert||'专家未指定'}{slot.examDepartment&&slot.examDepartment!==slot.orderDepartment?`；实际检查科室：${slot.examDepartment}`:''}</div>}<label>预约方式<select className="form-input" value={e.mode} onChange={ev=>changeEntry(slot.id,'mode',ev.target.value)}><option value="prebook">提前预约</option>{slot.type==='exam'&&<option value="onsite">现场预约</option>}<option value="not_required">无需预约（说明依据）</option></select></label>{e.mode==='prebook'&&<><label>实际预约日期<DateField aria-label={`${slot.title}预约日期`} type="date" className="form-input" value={e.date} onChange={ev=>changeEntry(slot.id,'date',ev.target.value)}/></label><label>实际预约时间<input aria-label={`${slot.title}预约时间`} type="time" className="form-input" value={e.time} onChange={ev=>changeEntry(slot.id,'time',ev.target.value)}/></label>{!slot.hospital&&<input placeholder="实际医院" className="form-input" value={e.hospital} onChange={ev=>changeEntry(slot.id,'hospital',ev.target.value)}/>}</>}<textarea aria-label={`${slot.title}预约备注或现场交接要求`} placeholder="预约备注或现场交接要求" className="form-input" value={e.note} onChange={ev=>changeEntry(slot.id,'note',ev.target.value)}/></section>})}</div>}
       {stage==='planner'&&<><label>办理人员<select className="form-input" value={get('assigneeId')} onChange={e=>set('assigneeId',e.target.value)}><option value="">请选择就医专员</option>{data.assistants.map(a=><option key={a._id} value={a._id}>{a.name}</option>)}</select></label>{input('note','派单说明（选填）')}</>}
       {stage==='execute'&&<>{input('text','专家沟通与实际办理结果',5)}<CareFlowExaminations rows={get('examinations',initialExaminations(s))} onChange={rows=>set('examinations',rows)}/></>}
@@ -83,6 +103,6 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
 
     <details><summary>完整流转及修订记录（{data.events.length}）</summary>{data.events.map((e,i)=><div key={i} style={{borderBottom:'1px solid #ddd',padding:10}}><b>{config.labels[e.stage]||e.stage} · {({start:'接入',reminder_visit_completed:'已就医，转资料收集',complete:'完成交接',return:'回退',correct:'修订直返',upload:'上传',draft_requested:'生成草稿',draft_generated:'草稿生成完成',draft_failed:'生成未完成',quality_review:'质量复核',upload_owner_updated:'报告承接岗位调整',customer_report_uploaded:'客户上传资料',customer_documents_declared:'客户提交资料情况',customer_upload_completed:'客户确认资料已上传完毕'})[e.action]||e.action}</b><div>{e.name||e.role||'系统'} · {new Date(e.at).toLocaleString('zh-CN')}</div>{e.action==='upload_owner_updated'&&<div>{e.reason}（原负责人：{e.previousAssignee}；现负责人：{e.assignedTo}）</div>}{e.action==='customer_documents_declared'&&<div>{e.declaration?.label}：{e.declaration?.note}</div>}{e.action==='customer_report_uploaded'&&<div>资料：{e.title}</div>}{e.action==='customer_upload_completed'&&<div>本次共 {e.reportIds?.length||0} 份资料，仍需健管审核。</div>}{e.reason&&e.action!=='upload_owner_updated'&&<div>问题：{e.reason}；责任环节：{config.labels[e.targetStage]} · {e.targetName}（归因待复核）</div>}{e.correction&&<div>修订：{e.correction}；返回{config.labels[e.returnTo]}；耗时{Math.round(e.durationMs/60000)}分钟</div>}{(e.before||e.after)&&<details><summary>修订前后原文</summary><pre style={{whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{JSON.stringify({修订前:e.before,修订后:e.after},null,2)}</pre></details>}</div>)}</details>
     <details><summary>任务同步</summary>    <button disabled={busy} onClick={()=>act(()=>careFlowAPI.action(data._id,{action:'sync'}))}>刷新并同步本环节任务（不重复创建）</button></details>
-    {mine&&stage!=='closed'&&stage!=='draft'&&!(stage==='review'&&s.draftStale)&&<div className="care-flow-actions">{config.targets(s).length>0&&<button className="btn btn-secondary" disabled={busy} onClick={()=>{if(returnRef.current){returnRef.current.open=true;returnRef.current.scrollIntoView({block:'center',behavior:'smooth'})}}}>退回修订</button>}<button className="btn btn-primary" disabled={busy||uploadBusy||uploadPending||!canConfirm||(s.returns?.length>0&&!correction.trim())} onClick={complete}>{s.returns?.length?'修订完成，直接返回发起环节':stage==='review'?'审核通过，生成随访任务并结束服务':stage==='followup'?(get('followupNeeded','')===false?'确认无需随访并结束服务':'确认转健康顾问制定随访'):stage==='planner'?'确认派单，交就医专员':verifying?'确认核实并提交':'完成本环节，交下一步'}</button></div>}
+    {mine&&stage!=='closed'&&stage!=='draft'&&!(stage==='review'&&s.draftStale)&&<div className="care-flow-actions">{config.targets(s).length>0&&<button className="btn btn-secondary" disabled={busy} onClick={()=>{if(returnRef.current){returnRef.current.open=true;returnRef.current.scrollIntoView({block:'center',behavior:'smooth'})}}}>退回修订</button>}<button className="btn btn-primary" disabled={busy||uploadBusy||uploadPending||correctionBlocked||!canConfirm||(s.returns?.length>0&&!correction.trim())} onClick={complete}>{returned?`提交修订，返回${config.labels[returned.from]}`:stage==='review'?'审核通过，生成随访任务并结束服务':stage==='followup'?(get('followupNeeded','')===false?'确认无需随访并结束服务':'确认转健康顾问制定随访'):stage==='planner'?'确认派单，交就医专员':verifying?'确认核实并提交':'完成本环节，交下一步'}</button></div>}
   </section>
 }
