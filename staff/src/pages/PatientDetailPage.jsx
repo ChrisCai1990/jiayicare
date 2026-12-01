@@ -11437,6 +11437,7 @@ export default function PatientDetailPage() {
                           : r.aiStatus === 'none' ? '待解析'
                           : r.aiStatus === 'processing' ? '解析中'
                           : r.parseJob?.status === 'paused' ? '识别已暂停'
+                          : r.parseJob?.status === 'partial' ? '部分识别·待核对漏页'
                           : r.aiStatus === 'failed' ? '识别失败'
                           : '待审核'
                         const auditColor = r.archiveOnly ? '#64748B' : getReportTaskKey(r) === 'target' ? '#B45309' : r.advisorCorrection?.status === 'returned' ? '#DC3545' : r.audit_status === 'audited' ? '#22A06B'
@@ -11452,7 +11453,7 @@ export default function PatientDetailPage() {
                             <td>
                               <button type="button" onClick={() => openReportDetail(r)} className="report-table-list-title-btn">{r.title || '未命名报告'}</button>
                               {!manualOnly && r.parseJob?.status === 'paused' && <div style={{ fontSize: 11, color: '#B86A19', marginTop: 5, maxWidth: 280 }}>{r.parseJob.message}；请联系管理员恢复。</div>}
-                              {((r.parseJob?.status === 'failed') || (r.parseJob?.status === 'completed' && /识别失败|待核对/.test(r.parseJob.message || ''))) && <div style={{ fontSize: 11, color: '#B86A19', marginTop: 5, maxWidth: 280 }}>首轮：{r.parseJob.message}；补提结果请进入审核页核对。</div>}
+                              {(['failed', 'partial'].includes(r.parseJob?.status) || (r.parseJob?.status === 'completed' && /识别失败|待核对/.test(r.parseJob.message || ''))) && <div style={{ fontSize: 11, color: '#B86A19', marginTop: 5, maxWidth: 280 }}>首轮：{r.parseJob.message}；补提结果请进入审核页核对。</div>}
                               {r.screeningL2 && <div style={{ fontSize: 11, color: '#8AA89C', marginTop: 3 }}>{r.screeningL2}</div>}
                             </td>
                             <td><strong style={{ fontSize: 12, color: '#315F4E', whiteSpace: 'nowrap' }}>{DOCUMENT_CATEGORY_LABEL[inferDocumentCategory(r)] || '其他资料'}</strong><div style={{ fontSize: 11, color: '#8AA89C', marginTop: 2 }}>{r.insuranceClaim ? '高端险事后报销资料' : typeLabel}</div></td>

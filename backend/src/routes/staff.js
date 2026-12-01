@@ -19393,6 +19393,16 @@ async function runReportParseControlled(reportId) {
       // 大 PDF 不再把“合法 JSON + 空值”误记为成功。只有异常页才进行一次高分辨率回退，
       // 正常页仍保持快速首轮，避免整份报告翻倍消耗视觉 token。
       const qualityRetryPages = new Set(savedProgress?.qualityRetryPages || []);
+      const pdfJobFilter = { _id: reportId, aiStatus: 'processing',
+        ...(report.parseJob?.attemptId ? { 'parseJob.attemptId': report.parseJob.attemptId } : { 'parseJob.attemptId': null }),
+      };
+      const pdfWriteFilter = { ...pdfJobFilter, reviewRevision: reviewRevisionMatch(parseStartRevision) };
+      const stopObsoletePdfJob = async () => {
+        await MedicalReport.updateOne(pdfJobFilter, { $set: {
+          aiStatus: 'pending', 'parseJob.status': 'partial', 'parseJob.completedAt': new Date(),
+          'parseJob.message': '解析期间审核草稿已修改，已保留人工内容，请核对。',
+        } });
+      };
       if (nextPage > 1) console.log(`[parse-ai] ${reportId} 从第${nextPage}页继续识别，已保存${nextPage - 1}页首轮结果`);
 
       // onBatch：每批图片转出后立即识别，识别完就释放这批图片内存
@@ -19532,8 +19542,10 @@ async function runReportParseControlled(reportId) {
 
       // 大扫描 PDF 的首轮使用低成本模型；仅对被质量门槛拦下的页回退到完整高分辨率视觉识别。
       // 这样既不会漏把空壳项标为成功，也不会把每一页都昂贵地重跑。
-      if (!isPrescriptionReport && report.type !== 'body_comp' && isLargeScannedPdf && qualityRetryPages.size) {
-        for (const pageNum of [...qualityRetryPages]) {
+      if (!isPrescriptionReport && report.type !== 'body_comp' && isLargeScannedPdf) {
+        for (const page of failedPageNumbers) qualityRetryPages.add(page);
+        const attemptedPages = new Set(savedProgress?.qualityAttempts || []);
+        const recoverPage = async pageNum => {
           if (isComprehensiveCheckup) {
             try {
               const firstRows = allItems.filter(item => item._page === pageNum);
@@ -19557,10 +19569,19 @@ async function runReportParseControlled(reportId) {
           }
           try {
             const img = await renderSinglePage(pdfBuf, pageNum, 180);
-            if (!img) continue;
+            if (!img) return;
             const retryText = await parseImage(img, `${REPORT_PARSE_PROMPT}\n\n【高分辨率质量回退】首轮中本页存在空项目或未提取数值。请按原版面逐行完整重读；lab/data 项没有对应原文数值时不得输出该项，imaging 项没有所见或结论原文时不得输出该项。`, { sourcePage: pageNum, isUrl: false, model: 'qwen-vl-max', maxTokens: 8192, timeoutMs: 120000 });
             const retryPage = safeParseJSON(retryText);
-            if (!retryPage || shouldSkipParsedReportPage(retryPage) || !Array.isArray(retryPage.items)) continue;
+            if (!retryPage || !Array.isArray(retryPage.items)) return;
+            if (shouldSkipParsedReportPage(retryPage)) {
+              // Keep any contradictory first-pass rows visible for review.
+              if (!allItems.some(item => item._page === pageNum)) {
+                qualityRetryPages.delete(pageNum);
+                failedPageNumbers.delete(pageNum);
+                okPages++;
+              }
+              return;
+            }
             const oldPage = allItems.filter(item => item._page === pageNum);
             const retryItems = tagReportPageItems(retryPage.items, pageNum).filter(hasReportItemEvidence);
             if (retryItems.length) {
@@ -19581,6 +19602,22 @@ async function runReportParseControlled(reportId) {
           } catch (error) { rethrowAiControl(error);
             console.log(`[parse-ai] 页${pageNum}高分辨率质量回退异常: ${error.message}`);
           }
+        };
+        for (const pageNum of [...qualityRetryPages]) {
+          if (attemptedPages.has(pageNum)) continue;
+          await recoverPage(pageNum);
+          attemptedPages.add(pageNum);
+          const checkpoint = await MedicalReport.updateOne(pdfWriteFilter, { $set: {
+            'parseJob.message': `已复核第${pageNum}页，仍有${qualityRetryPages.size}页待核对`,
+            'parseJob.progress.qualityAttempts': [...attemptedPages],
+            'parseJob.progress.qualityRetryPages': [...qualityRetryPages],
+            'parseJob.progress.failedPageNumbers': [...failedPageNumbers],
+            'parseJob.progress.detailPages': [...detailPages],
+            'parseJob.progress.imagePageEvidence': imagePageEvidence,
+            'parseJob.progress.allItems': allItems,
+            'parseJob.progress.okPages': okPages,
+          } });
+          if (!checkpoint.matchedCount) return await stopObsoletePdfJob();
         }
       }
 
@@ -19727,7 +19764,7 @@ async function runReportParseControlled(reportId) {
           }
         }
       } else if (isLargeScannedPdf) {
-        console.log(`[parse-ai] 大扫描PDF ${reportId} 首轮完成后跳过自动覆盖复核，保留给人工按页补提`);
+        console.log(`[parse-ai] 大扫描PDF ${reportId} 已按页复核首轮质量问题，尚待核对页数：${qualityRetryPages.size}`);
       }
 
       if (!isPrescriptionReport) {
@@ -20022,17 +20059,17 @@ async function runReportParseControlled(reportId) {
           ? `${summaryText}${summaryText ? '\n' : ''}⚠️ 有${failedPages}/${totalPageCount}页识别失败${failedPageLabel}，请核对是否有遗漏项目${qualityWarning ? `\n${qualityWarning}` : ''}`
           : [summaryText, qualityWarning].filter(Boolean).join('\n');
       const reviewedSummary = [aiSummaryOut, textGapWarning].filter(Boolean).join('\n');
-      const savedPdf = await MedicalReport.findOneAndUpdate({ _id: reportId, reviewRevision: reviewRevisionMatch(parseStartRevision) }, {
+      const savedPdf = await MedicalReport.findOneAndUpdate(pdfWriteFilter, {
         $inc: { reviewRevision: 1 },
         reportItems: classified,
         imagePageEvidence,
         aiSummary:   reviewedSummary,
         aiStatus:    allFailed ? 'failed' : 'pending',
-        parseJob:    { startedAt, status: allFailed ? 'failed' : 'completed', completedAt: new Date(), message: `${failedPages || textCoverage?.uncoveredRows || imageEvidenceNeedsReview ? '识别待核对' : '识别完成'}：${totalPageCount}页，提取${classified.length}项${failedPages ? `；识别失败${failedPages}页${failedPageLabel}` : ''}${textCoverage?.uncoveredRows ? `；文字层至少${textCoverage.uncoveredRows}行待核对` : ''}`,
+        parseJob:    { startedAt, status: allFailed ? 'failed' : isLargeScannedPdf && failedPageList.length ? 'partial' : 'completed', completedAt: new Date(), message: `${failedPages || textCoverage?.uncoveredRows || imageEvidenceNeedsReview ? '识别待核对' : '识别完成'}：${totalPageCount}页，提取${classified.length}项${failedPages ? `；识别失败${failedPages}页${failedPageLabel}` : ''}${textCoverage?.uncoveredRows ? `；文字层至少${textCoverage.uncoveredRows}行待核对` : ''}`,
           failedPages: failedPageList, ...(textCoverage ? { textCoverage } : {}) },
         institution, checkDate: resolvedCheckDate, reportYear: resolvedCheckDate ? Number(resolvedCheckDate.slice(0, 4)) : null,
       });
-      if (!savedPdf) throw new Error('审核期间内容已修改，AI结果未覆盖人工数据');
+      if (!savedPdf) return await stopObsoletePdfJob();
       const totalMs = Date.now() - t0;
       console.log(`[parse-ai] PDF完成 ${reportId} 共${totalPageCount}页 成功${okPages}页 提取${allItems.length}项 归类${matchedCount}项 | 总耗时${(totalMs/1000).toFixed(1)}s`);
       return;
@@ -20727,7 +20764,7 @@ router.post('/medical-reports/:id/parse-ai', staffAuth, async (req, res) => {
     // 但此前完成的 parseJob 会保留作审计记录。不能仅因该历史任务是 completed
     // 就阻止这次明确的重试，否则前端提示“可重新触发AI识别”实际无法完成。
     const retryAfterRejectedReview = report.aiStatus === 'none' && report.audit_status !== 'audited';
-    if ((report.parseJob?.status === 'completed' && !retryAfterRejectedReview && !forcePrescriptionParse && !forceOutpatientParse) || report.audit_status === 'audited') {
+    if ((['completed', 'partial'].includes(report.parseJob?.status) && !retryAfterRejectedReview && !forcePrescriptionParse && !forceOutpatientParse) || report.audit_status === 'audited') {
       return res.status(409).json({ success: false, message: '报告已完成识别，请使用审核中的补提本页，避免重复解析整份报告' });
     }
     if (report.parseJob?.status === 'paused') return res.status(409).json({ success: false, message: report.parseJob.message + '；请管理员在 AI 用量管理中恢复' });
