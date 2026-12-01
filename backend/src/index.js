@@ -232,6 +232,7 @@ app.listen(PORT, () => {
   require('./utils/medicationLifecycleScheduler').startMedicationLifecycleScheduler();
   require('./utils/combinedMedicationReminder').startMedicationReminderScheduler();
   require('./utils/customerReminderPushScheduler').startCustomerReminderPushScheduler();
+  require('./utils/upcomingArrangementReminders').start();
   require('./utils/serviceExpiryPushScheduler').startServiceExpiryPushScheduler();
   require('./utils/appointmentReminderScheduler').startAppointmentReminderScheduler();
   require('./utils/nutritionServiceFollowUp').startScheduler();
