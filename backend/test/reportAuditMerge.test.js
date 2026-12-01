@@ -87,7 +87,7 @@ test('a simple numeric lab result inside its printed range becomes normal', () =
   assert.equal(normalizeExplicitNormalStatus(lab).status, 'abnormal');
   assert.equal(normalizeExplicitNormalStatus({ ...lab, value: '0.12', findings: '异常' }).status, 'unknown');
   assert.equal(normalizeExplicitNormalStatus({ ...lab, value: '0.12', reviewIssues: ['读数不清'] }).status, 'unknown');
-  assert.equal(normalizeExplicitNormalStatus({ ...lab, value: '0.12', referenceRange: '<0.60' }).status, 'unknown');
+  assert.equal(normalizeExplicitNormalStatus({ ...lab, value: '0.12', referenceRange: '<0.60' }).status, 'normal');
   assert.equal(normalizeExplicitNormalStatus({ ...lab, value: '0.12', status: 'abnormal' }).status, 'abnormal');
   assert.equal(normalizeExplicitNormalStatus({ ...lab, status: 'normal' }).status, 'abnormal');
   assert.equal(normalizeExplicitNormalStatus({ ...lab, status: 'normal', manualReviewStatus: 'reviewed' }).status, 'normal');
@@ -133,4 +133,19 @@ test('single-page supplement aligns a textual cervical pathology lab result with
   assert.equal(merged.items[0].findings, candidate.value);
   assert.equal(alignSupplementCandidate([{ ...old, manualReviewStatus: 'reviewed' }], candidate), null);
   assert.equal(alignSupplementCandidate([{ ...old, findings: '人工已录入' }], candidate), null);
+});
+
+test('printed reference controls numeric limits, qualitative urine results and uncertain readings', () => {
+  for (const [value, referenceRange, expected] of [
+    ['1.031', '1.003-1.031', 'normal'], ['0', '<1', 'normal'], ['<1', '<1', 'normal'],
+    ['<2', '<1', 'unknown'], ['5-8', '6-9', 'unknown'], ['≥10', '<10', 'abnormal'],
+    ['阴性', '阴性', 'normal'], ['阴性（-）', '阴性或弱阳性', 'normal'],
+    ['弱阳性', '阴性', 'abnormal'], ['轻微浑浊', '清', 'abnormal'], ['阴性', '见备注', 'unknown'],
+  ]) {
+    const item = { itemType: 'lab', name: '浊度', status: 'unknown', value, referenceRange };
+    assert.equal(normalizeExplicitNormalStatus(item).status, expected);
+    for (const guard of [{ manualReviewStatus: 'reviewed' }, { manualReviewedAt: new Date() }, { reviewIssues: ['字迹不清'] }]) {
+      assert.equal(normalizeExplicitNormalStatus({ ...item, ...guard }).status, 'unknown');
+    }
+  }
 });

@@ -13705,6 +13705,13 @@ export default function PatientDetailPage() {
         const isSubstantiveItem = checkupReviewGate.hasReviewContent
         const requireChecked = checkupReviewGate.needsCheckupReview(ocrReviewReport) && !ocrReviewReport._screeningRecordEdit
         const substantiveItems = ocrEditItems.map((it, i) => ({ it, i })).filter(({ it }) => isSubstantiveItem(it))
+        const hasUnknownStatus = it => isSubstantiveItem(it) && it.itemType !== 'medication' && (!it.status || it.status === 'unknown')
+        const unknownCount = ocrEditItems.filter(hasUnknownStatus).length
+        const markUnknownNormal = () => {
+          if (!unknownCount || !window.confirm(`将整份报告中状态为“未知”的 ${unknownCount} 项检验和检查标记为“正常”？请确认已对照原件核实这些项目。`)) return
+          setOcrEditItems(items => items.map(it => hasUnknownStatus(it) ? { ...it, status: 'normal' } : it))
+          setOcrDraftSavedAt(null)
+        }
         const unclassifiedItems = substantiveItems.filter(({ it }) => String(it.name || '').trim() ? !isClassified(it) : requireChecked)
         const unclassifiedN = ocrReviewReport.documentCategory === 'prescription_order' ? 0 : unclassifiedItems.length
         const ambiguousItems = ocrReviewReport.documentCategory === 'prescription_order' ? [] : substantiveItems.filter(({ it }) => {
@@ -14226,6 +14233,11 @@ export default function PatientDetailPage() {
                   title="用最新专项筛查目录仅对待归类项目重新自动归类，已有及人工归类不受影响">
                   {ocrSaving ? '处理中…' : '🔄 刷新系统分类'}
                 </button>}
+                {!ocrReviewReport._screeningRecordEdit && ocrReviewReport.documentCategory !== 'prescription_order' && (
+                  <button className="btn btn-secondary" disabled={ocrSaving || pageParsing || !unknownCount} onClick={markUnknownNormal}>
+                    标记所有未知为正常（{unknownCount}）
+                  </button>
+                )}
                 {!ocrReviewReport._screeningRecordEdit && <button className="btn btn-secondary" style={{ flex: 0.6 }}
                   disabled={ocrSaving} onClick={handleSaveOCRDraft}>
                   {ocrSaving ? '保存中…' : '💾 保存草稿'}

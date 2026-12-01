@@ -10,6 +10,25 @@ const {
   selectMatchesForItem,
 } = require('../src/utils/screeningMatch');
 
+test('Admin检验项目绑定优先于其他分类同名别名，尿检项目和重复绑定单独处理', () => {
+  const name = '视黄醇结合蛋白';
+  const entry = (label, raw, bound) => ({
+    node: { id: label, label, boundLabNames: new Set(bound) },
+    cands: [{ raw, n: norm(raw) }],
+  });
+  const index = [
+    entry('肝功能', name, []),
+    entry('组织修复与营养指标', name, [name]),
+    entry('尿肾功能检测', '尿' + name, ['尿' + name]),
+  ];
+  const match = raw => selectMatchesForItem({ name: raw, itemType: 'lab', sourceSection: '糖脂肝肾指标' }, index)
+    .map(hit => hit.node.label);
+  assert.deepEqual(match(name), ['组织修复与营养指标']);
+  assert.deepEqual(match('尿' + name), ['尿肾功能检测']);
+  index[0].node.boundLabNames.add(name);
+  assert.deepEqual(match(name), []);
+});
+
 test('血清前缀作为新增候选，不替换报告原名', () => {
   const cases = [
     ['血清碱性磷酸酶', '碱性磷酸酶'],
