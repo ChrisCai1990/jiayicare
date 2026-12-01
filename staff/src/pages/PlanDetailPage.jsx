@@ -2,7 +2,7 @@ import { returnToEntry } from '../../../shared/returnNavigation.mjs'
 import DateField from '../../../shared/DateField.jsx'
 import React, { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { HospitalPlanMail } from '../components/HospitalMail'
+import { HospitalMailHandoff } from '../components/HospitalMail'
 import { staffAPI, API_ORIGIN } from '../api'
 import { useToast, useStaff } from '../App'
 import AiRuleHint from '../components/AiRuleHint'
@@ -785,9 +785,9 @@ export default function PlanDetailPage() {
           {canEdit && <button className="btn btn-primary btn-sm" onClick={() => setShowAddItem(!showAddItem)}>＋ 添加项目</button>}
         </div>
 
-        {['annual_checkup', 'checkup'].includes(plan.type) && plan.status !== 'cancelled' && staff?.role === 'healthPlanner' &&
-          String(plan.patientId?.assignedHealthPlanner?._id || plan.patientId?.assignedHealthPlanner) === String(staff._id) &&
-          <HospitalPlanMail key={plan._id} plan={plan} />}
+        {['annual_checkup', 'checkup'].includes(plan.type) && plan.status !== 'cancelled' && staff?.role === 'familyDoctor' &&
+          String(plan.patientId?.assignedFamilyDoctor?._id || plan.patientId?.assignedFamilyDoctor) === String(staff._id) &&
+          <HospitalMailHandoff key={plan._id + plan.updatedAt} plan={plan} />}
         {canReviewCheckup && screeningEvidence && !screeningEvidence.reports?.length && screeningEvidence.progress?.pending?.length > 0 &&
           <div role="status" style={{ padding: '10px 20px', color: '#8A5314', background: '#FFF8EA', fontSize: 13 }}>
             本方案年度暂无可核对的已审核检查报告。请先在报告解读完成审核，并核对报告检查日期是否属于 {plan.year} 年。

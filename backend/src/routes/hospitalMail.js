@@ -5,13 +5,18 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 const HealthPlan = require('../models/HealthPlan');
 const User = require('../models/User');
+const Admin = require('../models/Admin');
 const { isValidIdCard } = require('../utils/idCard');
 const realName = require('../utils/realName');
 const staffAuth = require('../middleware/staffAuth');
 
 const { ObjectId } = mongoose.Schema.Types;
 const schema = fields => new mongoose.Schema(fields, { timestamps: true });
-const Settings = mongoose.model('HospitalMailSettings', schema({ _id: ObjectId, recipient: String, packages: [String] }));
+const Settings = mongoose.model('HospitalMailSettings', schema({ _id: ObjectId, recipient: String, packages: [String], planner: ObjectId }));
+const Handoff = mongoose.model('HospitalMailHandoff', schema({
+  _id: ObjectId, tenant: ObjectId, planner: ObjectId, advisor: ObjectId, patient: ObjectId,
+  title: String, customer: String, packageName: String, addons: String, revision: String, state: String,
+}));
 const Binding = mongoose.model('HospitalMailBinding', schema({ _id: ObjectId, tenant: ObjectId, email: String, credential: String }));
 const Delivery = mongoose.model('HospitalMailDelivery', schema({
   _id: String, tenant: ObjectId, plan: ObjectId, sender: ObjectId, email: String, recipient: String,
@@ -95,28 +100,72 @@ router.delete('/binding', endpoint('healthPlanner', async ({ staff }) => {
   return {};
 }));
 
-async function context(req) {
+async function findPlan(req) {
   if (!mongoose.isValidObjectId(req.params.id)) fail(404, '体检方案不存在');
   const plan = await HealthPlan.findOne({ _id: req.params.id, type: { $in: ['annual_checkup', 'checkup'] }, status: { $ne: 'cancelled' } }).lean();
+  if (!plan) fail(404, '未找到可提交的体检方案');
+  return plan;
+}
+async function advisorContext(req) {
+  const plan = await findPlan(req);
+  const { staff } = req;
+  const patient = await User.findOne({ _id: plan.patientId, tenantId: staff.tenantId, assignedFamilyDoctor: staff._id }).select('name').lean();
+  if (!patient) fail(403, '仅客户负责的健康顾问可交接方案');
+  const settings = await Settings.findById(staff.tenantId).lean();
+  const planner = settings?.planner && await Admin.findOne({ _id: settings.planner, tenantId: staff.tenantId, role: 'healthPlanner', staffStatus: 'active' }).select('name').lean();
+  if (!planner) fail(409, '本机构尚未配置有效的接单规划师');
+  return { plan, patient, settings, planner };
+}
+router.get('/plans/:id/handoff', endpoint('familyDoctor', async req => {
+  const { settings, planner } = await advisorContext(req);
+  const prior = await Handoff.findOne({ _id: req.params.id, tenant: req.staff.tenantId }).select('state updatedAt').lean();
+  return { planner: planner.name, packages: settings.packages, prior };
+}));
+router.post('/plans/:id/handoff', endpoint('familyDoctor', async req => {
+  const { plan, patient, settings, planner } = await advisorContext(req);
+  const { packageName, addons } = req.body;
+  if (!settings.packages.includes(packageName) || typeof addons !== 'string' || addons.length > 2500 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(addons)) fail(400, '请核对医院套餐和附加项');
+  if (String(req.body.planVersion) !== String(new Date(plan.updatedAt).toISOString())) fail(409, '方案已更新，请刷新后重新核对');
+  const revision = crypto.createHash('sha256').update(JSON.stringify([String(planner._id), packageName, addons.trim(), req.body.planVersion])).digest('hex');
+  const filter = { _id: plan._id, tenant: req.staff.tenantId };
+  const old = await Handoff.findOne(filter).lean();
+  if (old?.revision === revision) return { state: old.state };
+  if (old && ['sending', 'unknown'].includes(old.state)) fail(409, '前一版的发送结果待核实');
+  const fields = { tenant: req.staff.tenantId, planner: planner._id, advisor: req.staff._id, patient: plan.patientId,
+    title: plan.title, customer: patient.name, packageName, addons: addons.trim(), revision, state: 'ready' };
+  try {
+    if (!old) await Handoff.create({ _id: plan._id, ...fields });
+    else if (!(await Handoff.updateOne({ ...filter, revision: old.revision, state: old.state }, { $set: fields })).modifiedCount)
+      fail(409, '交接状态已变化，请刷新');
+  } catch (err) { if (err.code === 11000) fail(409, '该方案已交接，请刷新'); throw err; }
+  return { state: 'ready' };
+}));
+router.get('/inbox', endpoint('healthPlanner', async ({ staff }) =>
+  Handoff.find({ tenant: staff.tenantId, planner: staff._id, state: { $ne: 'submitted' } }).sort({ updatedAt: -1 }).select('title customer state revision').lean()));
+async function context(req) {
+  const plan = await findPlan(req);
   const staff = req.staff;
-  const patient = plan && await User.findOne({ _id: plan.patientId, tenantId: staff.tenantId, assignedHealthPlanner: staff._id })
+  const task = await Handoff.findOne({ _id: plan._id, tenant: staff.tenantId, planner: staff._id, patient: plan.patientId }).lean();
+  if (!task) fail(403, '仅本次方案的接单规划师可查看名单');
+  const patient = await User.findOne({ _id: plan.patientId, tenantId: staff.tenantId })
     .select('name idType idNumber phone').lean();
   if (!patient) fail(403, '仅客户当前负责的健康规划师可提交体检名单');
   const settings = await Settings.findById(staff.tenantId).lean();
   const binding = await Binding.findOne(bindingFilter(staff)).lean();
   const email = binding && binding.email === String(staff.email || '').trim().toLowerCase() ? binding.email : '';
-  return { plan, patient, settings, binding, email };
+  return { plan, patient, settings, binding, email, task };
 }
 router.get('/plans/:id', endpoint('healthPlanner', async req => {
-  const { plan, patient, settings, email } = await context(req);
+  const { plan, patient, settings, email, task } = await context(req);
   const history = await Delivery.find({ plan: plan._id, tenant: req.staff.tenantId }).sort({ createdAt: -1 })
     .limit(5).select('createdAt state email recipient').lean();
-  return { email, recipient: settings?.recipient || '', packages: settings?.packages || [], name: patient.name,
+  return { email, recipient: settings?.recipient || '', packageName: task.packageName, addons: task.addons, state: task.state, name: patient.name,
     idTail: patient.idNumber?.slice(-4), phoneTail: patient.phone?.slice(-4), history };
 }));
 async function snapshot(req) {
-  const { plan, patient, settings, binding, email } = await context(req);
+  const { plan, patient, settings, binding, email, task } = await context(req);
   const { packageName, addons } = req.body;
+  if (task.state !== 'ready' || task.packageName !== packageName || task.addons !== addons) fail(409, '交接内容或状态已更新，请重新打开待办');
   if (!settings?.packages.includes(packageName) || !settings.recipient) fail(400, '请选择已配置的邵逸夫医院套餐');
   if (!realName(patient.name) || patient.idType === 'passport' || !isValidIdCard(patient.idNumber || '') ||
       !/^1\d{10}$/.test(patient.phone || '')) fail(400, '请核对档案中的客户姓名、身份证号码和手机号码');
@@ -124,23 +173,26 @@ async function snapshot(req) {
     fail(400, '附加项内容无效');
   const fields = { name: patient.name, idNumber: patient.idNumber, phone: patient.phone, packageName, addons: addons.trim() };
   const file = await worker({ action: 'render', fields });
-  const token = crypto.createHmac('sha256', key()).update(JSON.stringify([String(plan._id), String(req.staff._id), email, settings.recipient, file])).digest('hex');
-  return { token, file, email, recipient: settings.recipient, binding };
+  const token = crypto.createHmac('sha256', key()).update(JSON.stringify([String(plan._id), String(req.staff._id), task.revision, email, settings.recipient, file])).digest('hex');
+  return { token, file, email, recipient: settings.recipient, binding, task };
 }
 router.post('/plans/:id/preview', endpoint('healthPlanner', async req => {
   const { token, file, recipient, email } = await snapshot(req);
   return { token, file, recipient, email };
 }));
 router.post('/plans/:id/send', endpoint('healthPlanner', async req => {
-  const { token, file, email, recipient, binding } = await snapshot(req);
+  const { token, file, email, recipient, binding, task } = await snapshot(req);
   if (!email) fail(400, '请先在个人中心绑定本人的企业邮箱');
   if (token !== req.body.token) fail(409, '名单或发件设置已变化，请重新预览附件');
   const code = unseal(binding.credential, String(req.staff._id));
+  const scope = { _id: task._id, revision: task.revision, planner: req.staff._id, tenant: req.staff.tenantId };
+  if (!(await Handoff.updateOne({ ...scope, state: 'ready' }, { $set: { state: 'sending' } })).modifiedCount)
+    fail(409, '此版本已处理或已更新');
   try {
     await Delivery.create({ _id: token, tenant: req.staff.tenantId, plan: req.params.id, sender: req.staff._id,
       email, recipient, state: 'pending', attachment: seal(file, token) });
   } catch (err) {
-    if (err.code !== 11000) throw err;
+    if (err.code !== 11000) { await Handoff.updateOne(scope, { $set: { state: 'ready' } }); throw err; }
     const retry = await Delivery.updateOne({ _id: token, state: 'failed' }, { $set: { state: 'pending' } });
     if (!retry.modifiedCount) fail(409, '本版名单已有发送记录，请核对记录后处理');
   }
@@ -148,9 +200,11 @@ router.post('/plans/:id/send', endpoint('healthPlanner', async req => {
     await worker({ action: 'send', email, code, to: recipient, file });
   } catch (err) {
     await Delivery.updateOne({ _id: token }, { $set: { state: err.rejected ? 'failed' : 'unknown' } });
+    await Handoff.updateOne(scope, { $set: { state: err.rejected ? 'ready' : 'unknown' } });
     throw err;
   }
   await Delivery.updateOne({ _id: token }, { $set: { state: 'submitted' } });
+  await Handoff.updateOne(scope, { $set: { state: 'submitted' } });
   return { state: 'submitted' };
 }));
 module.exports = router;

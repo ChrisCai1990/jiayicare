@@ -3,6 +3,7 @@ import { groupPurchasedItems } from '../../../shared/groupPurchasedItems.cjs'
 import ExpertConsultationTasksPanel from '../components/ExpertConsultationTasksPanel'
 import { isServiceActionable } from '../utils/workbenchReminder.mjs'
 import CheckupProgressPanel from '../components/CheckupProgressPanel'
+import { HospitalMailInbox } from '../components/HospitalMail'
 import GeoReviewPanel, { canShowGeoReview } from '../components/GeoReviewPanel'
 import useWorkbenchResource from '../hooks/useWorkbenchResource'
 import { getToken } from '../api'
@@ -143,6 +144,7 @@ export default function HomePage() {
         </button>
       </div>
 
+      {staff?.role === 'healthPlanner' && <HospitalMailInbox />}
       {workbenchReminder.error && <div role="alert" className="workbench-reminder-error">部分待办未能刷新{workbenchReminder.failedSources?.length ? `（${workbenchReminder.failedSources.join('、')}）` : ''}，已保留上次结果。<button className="btn btn-secondary btn-sm" onClick={workbenchReminder.refresh}>刷新待办</button></div>}
       {/* 数据卡片 */}
       <div className="stats-grid home-stats">

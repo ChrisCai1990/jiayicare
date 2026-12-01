@@ -11,15 +11,24 @@ test('assigned planner previews the hospital form and one version can be submitt
   const plan = new mongoose.Types.ObjectId();
   const staff = { _id: planner, tenantId: tenant, role: 'healthPlanner', email: 'planner@example.test' };
   const query = data => ({ select() { return this; }, lean: async () => data });
-  const settings = { recipient: 'hospital@example.test', packages: ['示例套餐'] };
+  const settings = { recipient: 'hospital@example.test', packages: ['示例套餐'], planner };
   let patient = { name: '测试客户', idNumber: '11010519491231002X', phone: '13000000000' };
-  t.mock.method(Plan, 'findOne', () => query({ _id: plan, patientId: plan }));
+  t.mock.method(Plan, 'findOne', () => query({ _id: plan, patientId: plan, updatedAt: new Date(0) }));
   t.mock.method(User, 'findOne', filter => {
-    assert.equal(filter.assignedHealthPlanner, planner);
     assert.equal(filter.tenantId, tenant);
     return query(patient);
   });
   t.mock.method(mongoose.model('HospitalMailSettings'), 'findById', () => query(settings));
+  t.mock.method(mongoose.model('Admin'), 'findOne', () => query({ _id: planner, name: '测试规划师' }));
+  let task;
+  const Handoff = mongoose.model('HospitalMailHandoff');
+  t.mock.method(Handoff, 'findOne', filter => query(task && (!filter.planner || String(filter.planner) === String(task.planner)) ? task : null));
+  t.mock.method(Handoff, 'create', async fields => { task = fields; });
+  t.mock.method(Handoff, 'updateOne', async (filter, update) => {
+    if (filter.state && task.state !== filter.state) return { modifiedCount: 0 };
+    Object.assign(task, update.$set);
+    return { modifiedCount: 1 };
+  });
   let binding;
   const Binding = mongoose.model('HospitalMailBinding');
   t.mock.method(Binding, 'findOne', () => query(binding));
@@ -59,6 +68,12 @@ test('assigned planner previews the hospital form and one version can be submitt
   assert.equal(calls[0].to, staff.email);
   assert.notEqual(binding.credential, 'example');
   const selection = { packageName: '示例套餐', addons: '', to: 'foreign@example.test' };
+  assert.equal((await call('/plans/:id/preview', 'post', selection)).code, 403);
+  const handoff = { ...selection, planVersion: new Date(0).toISOString() };
+  assert.equal((await call('/plans/:id/handoff', 'post', handoff)).code, 403);
+  assert.equal((await call('/plans/:id/handoff', 'post', handoff, 'familyDoctor')).value.data.state, 'ready');
+  assert.equal((await call('/plans/:id/handoff', 'post', handoff, 'familyDoctor')).value.data.state, 'ready');
+  assert.equal(calls.filter(c => c.action === 'send').length, 0);
   const preview = (await call('/plans/:id/preview', 'post', selection)).value.data;
   assert.equal(preview.recipient, settings.recipient);
   const request = { ...selection, token: preview.token };
