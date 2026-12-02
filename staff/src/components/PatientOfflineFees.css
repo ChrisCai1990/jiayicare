@@ -1,7 +1,7 @@
 .offline-fees { container-type: inline-size; }
 .offline-fees .card-body { padding: 16px 20px 20px; }
 .offline-fees__form { background: #f7faf8; border: 1px solid #dce7e0; border-radius: 12px; padding: 20px; }
-.offline-fees__fields { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 16px 20px; }
+.offline-fees__fields { align-items: start; margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 16px 20px; }
 .offline-fees__fields label { grid-column: span 2; display: grid; gap: 6px; min-width: 0; color: #43594d; font-size: 13px; font-weight: 600; }
 .offline-fees__fields .payment-field { grid-column: span 3; }
 .offline-fees__fields .reason-field { grid-column: 1 / -1; }

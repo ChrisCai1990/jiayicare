@@ -88,6 +88,18 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
     assert.equal(String(query.tenantId), String(tenantId));
     return { select: () => ({ lean: async () => [{ _id: productId, name: '产品一' }] }) };
   });
+  let catalogName = '产品一';
+  t.mock.method(require('../src/models/Product'), 'findOne', query => {
+    assert.equal(String(query.tenantId), String(tenantId));
+    assert.equal(query.status, 'on');
+    return { select: () => ({ lean: async () => catalogName ? { name: catalogName } : null }) };
+  });
+  const catalogFee = { ...entry, item: catalogName, itemProductId: String(productId), submissionId: require('node:crypto').randomUUID() };
+  assert.equal((await call('post', catalogFee)).code, 201);
+  assert.equal(String(rows.at(-1).itemProductId), String(productId));
+  catalogName = '';
+  assert.equal((await call('post', catalogFee)).code, 200);
+  assert.equal((await call('post', { ...catalogFee, submissionId: require('node:crypto').randomUUID() })).code, 400);
   let teamLookups = 0;
   t.mock.method(require('../src/models/Team'), 'find', query => {
     teamLookups++;

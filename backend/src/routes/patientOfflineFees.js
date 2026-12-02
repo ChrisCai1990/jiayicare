@@ -44,11 +44,11 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
     } catch (error) { next(error); }
   });
   router.post(path, staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize, async (req, res, next) => {
-    const { item, amount, method, paidOn, listPrice = amount, discountReason = '', reference = '', submissionId = '' } = req.body || {};
+    const { item, itemProductId, amount, method, paidOn, listPrice = amount, discountReason = '', reference = '', submissionId = '' } = req.body || {};
     if (typeof reference !== 'string' || reference.length > 160
       || (!reference.trim() && (typeof submissionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(submissionId)))
       || typeof amount !== 'string' || !/^\d{1,9}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0
-      || typeof item !== 'string' || !item.trim() || item.length > 80 || !['转账', '扫码收款'].includes(method)
+      || typeof item !== 'string' || !item.trim() || (!itemProductId && item.length > 80) || (itemProductId !== undefined && !mongoose.isObjectIdOrHexString(itemProductId)) || !['转账', '扫码收款'].includes(method)
       || !validDate(paidOn) || typeof listPrice !== 'string' || !/^\d{1,9}(\.\d{1,2})?$/.test(listPrice) || Number(listPrice) <= 0
       || typeof discountReason !== 'string' || discountReason.length > 500) {
       return res.status(400).json({ message: '请核对收费项目、定价、实收和到账日期' });
@@ -77,7 +77,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
     const receiptId = createHash('sha256').update(JSON.stringify(receiptKey)).digest('hex');
     const fields = { item: item.trim(), amountFen, listPriceFen, discountReason: amountFen < listPriceFen ? discountReason.trim() : '', method, paidOn, reference: receiptNumber };
     const sameReceipt = data => {
-      const matches = data && Object.entries(fields).every(([key, value]) => {
+      const matches = data && String(data.itemProductId || '') === String(itemProductId || '') && Object.entries(fields).every(([key, value]) => {
         if (key === 'listPriceFen') return (data.listPriceFen ?? data.amountFen) === value;
         if (key === 'discountReason') return (data.discountReason || '') === value;
         return data[key] === value;
@@ -92,9 +92,15 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
     };
     try {
       let businessAllocations, allocations;
-      if (businessRows?.length) {
+      if (itemProductId || businessRows?.length) {
         const previous = await Fee.findOne({ _id: receiptId, ...req.feeScope }).lean();
         if (previous) return sameReceipt(previous) ? res.json({ success: true, data: receiptForStaff(previous, req.staff._id) }) : res.status(409).json({ message: '该笔收费已登记，请核对收费明细' });
+      }
+      if (itemProductId) {
+        const product = await require('../models/Product').findOne({ _id: itemProductId, tenantId: req.feeScope.tenantId, status: 'on' }).select('name').lean();
+        if (!product || product.name.trim() !== fields.item) return res.status(400).json({ message: '商城产品已变更，请重新打开登记并选择' });
+      }
+      if (businessRows?.length) {
         ({ businessAllocations, allocations } = await business.resolveRows(businessRows, req.feePatient));
       }
       if (shares.length) {
@@ -108,7 +114,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
           staffId, amountFen, staffName: byId.get(staffId).name, role: byId.get(staffId).role,
         }));
       }
-      const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
+      const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, itemProductId, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
       res.status(201).json({ success: true, data: receiptForStaff(data, req.staff._id) });
     } catch (error) {
       if (error.statusCode === 400) return res.status(400).json({ message: error.message });

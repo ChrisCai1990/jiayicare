@@ -15,15 +15,25 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
   const [products, setProducts] = useState(null)
   const [productError, setProductError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const hasProduct = parts.some(row => row.kind === 'product')
+  const [query, setQuery] = useState('')
+  const [itemProductId, setItemProductId] = useState('')
+  const matches = (products || []).filter(product => [product.name, product.subtitle, product.category]
+    .some(text => text?.toLowerCase().includes(query.trim().toLowerCase())))
+  const selectedProduct = products?.find(product => product.id === itemProductId)
+  function chooseProduct(id) {
+    const product = products?.find(row => row.id === id)
+    setItemProductId(id)
+    setListPrice(product?.price > 0 ? String(product.price) : '')
+    setActual(null)
+  }
   useEffect(() => {
-    if (!hasProduct || products) return
+    if (!submissionId) return
     let active = true
     setProductError('')
     staffAPI.getProducts().then(result => { if (active) setProducts(result.data.products) })
       .catch(err => { if (active) setProductError(err.message || '商品加载失败') })
     return () => { active = false }
-  }, [hasProduct, products, attempt])
+  }, [submissionId, attempt])
   const totalFen = Math.round(Number(amount || 0) * 100)
   const basisPoints = parts.map(row => row.percent == null ? 0 : Math.round(Number(row.percent) * 100))
   const percentSum = basisPoints.reduce((sum, n) => sum + n, 0)
@@ -62,6 +72,9 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
     if (busy) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
     if (parts.length && !ready) { setError('请核对各项分摊，金额合计须等于实收，按比例分摊全部款项时比例须合计 100%'); return }
+    if (!selectedProduct) { setError('请选择商城产品'); return }
+    fields.item = selectedProduct.name
+    fields.itemProductId = selectedProduct.id
     fields.businessAllocations = parts.map((row, index) => ({
       businessType: ['enterprise', 'product'].includes(row.kind) ? row.kind : 'service',
       teamRole: row.kind === 'product' ? row.teamRole : row.kind === 'enterprise' ? 'enterpriseResource' : row.kind,
@@ -79,19 +92,25 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
   const today = new Date().toLocaleDateString('sv-SE')
   return <section className="card offline-fees">
     <div className="card-header"><div className="card-title">线下收费记录</div>
-      {rows && !submissionId && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setListPrice(''); setActual(null); setParts([]); setSubmissionId(crypto.randomUUID()) }}>登记线下收费</button>}
+      {rows && !submissionId && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setQuery(''); setItemProductId(''); setProducts(null); setListPrice(''); setActual(null); setParts([]); setSubmissionId(crypto.randomUUID()) }}>登记线下收费</button>}
     </div>
     <div className="card-body">
       {error && <p role="alert">{error} {!rows && <button onClick={() => { setError(''); setReload(value => value + 1) }}>重试</button>}</p>}
       {submissionId && <form className="offline-fees__form" onSubmit={save}>
         <fieldset disabled={busy} className="offline-fees__fields">
-          <label>收费项目<input className="form-input" name="item" required maxLength={80} defaultValue="年度服务费" /></label>
+          <label>收费项目<input className="form-input" aria-label="搜索收费项目" type="search" placeholder="搜索商城产品名称或分类" value={query} onChange={e => { setQuery(e.target.value); if (itemProductId) chooseProduct('') }} />
+            <select className="form-input" aria-label="选择收费项目" value={itemProductId} required onChange={e => chooseProduct(e.target.value)}>
+              <option value="">{productError ? '商城产品加载失败' : !products ? '正在加载商城产品…' : matches.length ? '请选择商城产品' : '没有匹配的商城产品'}</option>
+              {matches.map(product => <option key={product.id} value={product.id}>{product.name}{product.price > 0 ? ' · ¥' + product.price : ''}</option>)}
+            </select>
+          </label>
           <label>定价（元）<input className="form-input" name="listPrice" type="number" required min="0.01" max="999999999.99" step="0.01" value={listPrice} onChange={e => setListPrice(e.target.value)} /></label>
           <label>实收金额（元）<input className="form-input" name="amount" value={amount} onChange={e => setActual(e.target.value === listPrice ? null : e.target.value)} type="number" required min="0.01" max="999999999.99" step="0.01" /></label>
           <label className="payment-field">收款方式<select className="form-input" name="method" required defaultValue=""><option value="">请选择</option><option>转账</option><option>扫码收款</option></select></label>
           <label className="payment-field">到账日期<input className="form-input" type="date" name="paidOn" required defaultValue={today} /></label>
           {amount && Number(amount) < Number(listPrice) && <label className="reason-field">折扣原因<input className="form-input" name="discountReason" required maxLength={500} /></label>}
         </fieldset>
+        {productError && <div role="alert">{productError} <button type="button" onClick={() => setAttempt(n => n + 1)}>重试</button></div>}
         <details className="offline-fees__allocation">
           <summary>业务归属分摊<span>{parts.length ? summary : '选填'}</span></summary>
           <fieldset disabled={busy} className="offline-fees__parts">
@@ -115,7 +134,7 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
                 <button type="button" className="btn btn-secondary btn-sm" aria-label="移除此项归属" onClick={() => setParts(previous => previous.filter(part => part.key !== row.key))}>移除</button>
               </div>
             })}
-            {hasProduct && productError && <div role="alert">{productError} <button type="button" onClick={() => setAttempt(n => n + 1)}>重试</button></div>}
+
             <select aria-label="添加归属项" value="" onChange={e => addPart(e.target.value)}>
               <option value="">＋ 选择归属项</option>
               <optgroup label="服务团队">{teamOptions.map(team => <option key={team.value} value={team.value} disabled={parts.some(row => row.kind === team.value)}>{team.label}团队</option>)}</optgroup>
