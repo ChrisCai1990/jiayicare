@@ -54,6 +54,7 @@ export default function SearchableStaffSelect({ people = [], value = '', onChang
   }
 
   function handleKeyDown(event) {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
     if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); setQuery(''); return }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()

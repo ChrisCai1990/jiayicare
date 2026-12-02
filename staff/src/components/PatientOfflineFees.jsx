@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
+import SearchableStaffSelect from './SearchableStaffSelect'
 import './PatientOfflineFees.css'
 import { staffAPI } from '../api'
 
 function PromoterField({ patientId, previousId }) {
+  const [selected, setSelected] = useState(previousId ? '' : 'self')
   const [people, setPeople] = useState(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -13,10 +15,14 @@ function PromoterField({ patientId, previousId }) {
       .catch(err => { if (current) setError(err.message) })
     return () => { current = false }
   }, [patientId, attempt])
-  return <label>实际推广人<select className="form-input" name="promoterId" required={!!previousId} defaultValue="">
-    <option value="">{previousId ? '选择实际推广人' : '本人（录入人）'}</option>
-    {(people || []).filter(person => person._id !== previousId).map(person => <option key={person._id} value={person._id}>{person.name}</option>)}
-  </select>{error && <span role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>重试</button></span>}</label>
+  const candidates = previousId ? people || [] : [{ _id: 'self', name: '本人（录入人）' }, ...(people || [])]
+  return <div className="offline-fees__search">
+    <SearchableStaffSelect label="实际推广人" people={candidates} value={selected} onChange={setSelected}
+      excludeId={previousId} getLabel={person => person.name} placeholder="输入推广人姓名搜索"
+      emptyMessage={people === null && !error ? '正在加载人员…' : '未找到匹配的推广人'} required />
+    <input type="hidden" name="promoterId" value={selected} />
+    {error && <span role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>重试</button></span>}
+  </div>
 }
 
 function CorrectPromoter({ patientId, fee, onSaved, onCancel }) {
@@ -26,6 +32,7 @@ function CorrectPromoter({ patientId, fee, onSaved, onCancel }) {
     e.preventDefault()
     if (busy) return
     const fields = Object.fromEntries(new FormData(e.currentTarget))
+    if (!fields.promoterId) { setError('请从搜索结果中选择推广人'); return }
     setBusy(true)
     try {
       const result = await staffAPI.correctFeePromoter(patientId, fee._id, { ...fields, previousId: fee.promoterId })
@@ -183,6 +190,8 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
     if (busy) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
     if (!selectedProduct) { setError('请选择商城产品'); return }
+    if (!fields.promoterId) { setError('请从搜索结果中选择推广人'); return }
+    if (fields.promoterId === 'self') delete fields.promoterId
     fields.item = selectedProduct.name
     fields.itemProductId = selectedProduct.id
     fields.specificationLabel = specificationLabel
