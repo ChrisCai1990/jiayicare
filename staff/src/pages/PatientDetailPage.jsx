@@ -10,6 +10,7 @@ import ConsultationCorrespondence from '../components/ConsultationCorrespondence
 import ConsultationReadStatus from '../components/ConsultationReadStatus'
 import ReferralScreeningList, { ScreeningResult } from '../components/ReferralScreeningList'
 import { currentRecords, screeningAttachments, diseaseHistoryAttachments } from '../utils/referralAttachments.mjs'
+import { isFeaturedMetric, matchesBloodMetric } from '../utils/featuredBloodMetrics.mjs'
 import checkupKeyMetrics from '../../../shared/checkupKeyMetrics.cjs'
 import AnnualNutritionAssessmentForm from '../components/AnnualNutritionAssessmentForm'
 import BodyCompInvitation, { isBodyCompInvitation } from '../components/BodyCompInvitation'
@@ -7957,7 +7958,7 @@ export default function PatientDetailPage() {
               // ── 从专项筛查 reportItems 派生指标值 ──
               // 按检查日期倒序，每个 key 取最新一条
               // 每项可为 string[] 或 { names: string[], exclude: string[] }
-              const REPORT_KEY_MAP = checkupKeyMetrics.REPORT_KEY_MAP
+              const REPORT_KEY_MAP = { ...checkupKeyMetrics.REPORT_KEY_MAP, alp: [], hgb: [], rbc: [] }
               // 排序报告（最新在前）
               const sortedReports = [...screeningReports].sort((a, b) =>
                 new Date(b.checkDate || b.createdAt || 0) - new Date(a.checkDate || a.createdAt || 0)
@@ -7969,11 +7970,11 @@ export default function PatientDetailPage() {
                 const exclude = Array.isArray(def) ? [] : (def.exclude || [])
                 for (const report of sortedReports) {
                   const item = (report.reportItems || []).find(ri =>
-                    ri.name &&
+                    isFeaturedMetric(key) ? matchesBloodMetric(key, ri, report) : ri.name &&
                     names.some(n => ri.name.toLowerCase().includes(n.toLowerCase())) &&
                     !exclude.some(ex => ri.name.includes(ex))
                   )
-                  if (item && item.value) {
+                  if (item && item.value != null && item.value !== '') {
                     derived[key] = {
                       value: item.value,
                       unit: item.unit || '',
@@ -8032,7 +8033,10 @@ export default function PatientDetailPage() {
                 { key: 'egfr',    label: 'eGFR',           unit: 'mL/min/1.73m²', check: v => parseFloat(v) < 60,  ref: '≥60',     refLow: 60 },
                 { key: 'alt',     label: 'ALT',            unit: 'U/L',           check: v => parseFloat(v) > 40,   ref: '7-40',    refLow: 7,   refHigh: 40 },
                 { key: 'ast',     label: 'AST',            unit: 'U/L',           check: v => parseFloat(v) > 40,   ref: '13-40',   refLow: 13,  refHigh: 40 },
-                { key: 'ggt',     label: 'GGT',            unit: 'U/L',           check: v => parseFloat(v) > (gender === 'F' ? 35 : 50), ref: gender === 'F' ? '7-35' : '11-50', refLow: gender === 'F' ? 7 : 11, refHigh: gender === 'F' ? 35 : 50 },
+                { key: 'alp', label: '碱性磷酸酶 ALP' },
+                { key: 'hgb', label: '血红蛋白 HGB' },
+                { key: 'rbc', label: '红细胞计数 RBC' },
+                { key: 'ggt',     label: '谷氨酰转移酶 GGT',            unit: 'U/L',           check: v => parseFloat(v) > (gender === 'F' ? 35 : 50), ref: gender === 'F' ? '7-35' : '11-50', refLow: gender === 'F' ? 7 : 11, refHigh: gender === 'F' ? 35 : 50 },
                 { key: 'hcy',     label: '同型半胱氨酸 Hcy', unit: 'μmol/L',      check: v => parseFloat(v) > 15,   ref: '≤15',     refHigh: 15 },
                 { key: 'lpla2',   label: 'Lp-PLA2',        unit: 'ng/mL',        check: v => parseFloat(v) > 200,  ref: '≤200',    refHigh: 200 },
               ]
@@ -8061,15 +8065,15 @@ export default function PatientDetailPage() {
                 const def = REPORT_KEY_MAP[key]
                 const names = Array.isArray(def) ? def : (def?.names || [])
                 const exclude = Array.isArray(def) ? [] : (def?.exclude || [])
-                if (!names.length) return []
+                if (!names.length && !isFeaturedMetric(key)) return []
                 const pts = []
                 ;[...sortedReports].reverse().forEach(report => {
                   const item = (report.reportItems || []).find(ri =>
-                    ri.name &&
+                    isFeaturedMetric(key) ? matchesBloodMetric(key, ri, report) : ri.name &&
                     names.some(n => ri.name.toLowerCase().includes(n.toLowerCase())) &&
                     !exclude.some(ex => ri.name.includes(ex))
                   )
-                  if (item && item.value && parseFloat(item.value)) {
+                  if (item && Number.isFinite(parseFloat(item.value))) {
                     const d = report.checkDate || report.date || ''
                     // 带年份（如 25/12），否则跨年历史点在 x 轴上无法区分（2026-07-10 金娟"AST历年只显示最新一年"同源问题）
                     let dateStr = '?'
@@ -8086,7 +8090,7 @@ export default function PatientDetailPage() {
                       reportId: report._id,
                       itemName: item.name,
                       lastEdit: [...(report.dataEditLog || [])].reverse().find(log => log.itemName === item.name && log.field === 'value'),
-                      rawValue: item.value,
+                      rawValue: item.value, unit: item.unit,
                       date: d,
                     })
                   }
@@ -8109,7 +8113,7 @@ export default function PatientDetailPage() {
               // 展示的项（默认只显示异常，有体重就加上）
               const displayDefs = showAllLab ? filledDefs : [
                 ...abnormalDefs,
-                ...(getVal('weight') ? [LAB_DEFS.find(d => d.key === 'weight')] : []),
+                ...filledDefs.filter(d => isFeaturedMetric(d.key) || d.key === 'weight'),
               ].filter((d, i, arr) => d && arr.findIndex(x => x && x.key === d.key) === i)
 
               if (!hasData) return (
@@ -8129,7 +8133,7 @@ export default function PatientDetailPage() {
                       <span style={{ fontSize: 12, color: '#aaa' }}>来自专项筛查，共 {filledDefs.length} 项</span>
                     </div>
                     <button className="btn btn-secondary btn-sm" onClick={() => setShowAllLab(s => !s)}>
-                      {showAllLab ? '只看异常' : `查看全部 ${filledDefs.length} 项`}
+                      {showAllLab ? '查看重点与异常' : `查看全部 ${filledDefs.length} 项`}
                     </button>
                   </div>
 
@@ -8145,6 +8149,8 @@ export default function PatientDetailPage() {
                       const { val, sourceLabel, date, abnormal: itemAbnormal } = cur
                       const isAbnormal = itemAbnormal === true || (itemAbnormal !== false && d.check && d.check(val))
                       const pts = trendData(d.key)
+                      const unit = derived[d.key]?.unit || d.unit || ''
+                      const chartPoints = isFeaturedMetric(d.key) ? pts.filter(p => (p.unit || d.unit || '') === unit) : pts
                       const bgColor = isAbnormal ? '#FEF2F2' : d.key === 'weight' ? '#f9f7f3' : '#f0faf5'
                       const borderColor = isAbnormal ? '#DC3545' : d.key === 'weight' ? '#aaa' : '#22A06B'
                       const textColor = isAbnormal ? '#DC3545' : '#1A2B24'
@@ -8167,13 +8173,13 @@ export default function PatientDetailPage() {
                                 onChange={e => setEditingMetricVal(e.target.value)}
                                 onKeyDown={e => { if (e.key === 'Enter' && !savingMetric) handleSaveMetric() }}
                                 style={{ fontSize: 14, fontWeight: 700, padding: '3px 8px', width: 80 }} />
-                              <span style={{ fontSize: 11, color: '#8AA89C' }}>{d.unit}</span>
+                              <span style={{ fontSize: 11, color: '#8AA89C' }}>{unit}</span>
                               <button className="btn btn-primary btn-sm" style={{ fontSize: 11, padding: '2px 8px' }} disabled={savingMetric} onClick={handleSaveMetric}>{savingMetric ? '...' : '保存'}</button>
                               <button className="btn btn-secondary btn-sm" style={{ fontSize: 11, padding: '2px 8px' }} disabled={savingMetric} onClick={() => { setEditingMetric(null); setEditingMetricVal('') }}>取消</button>
                             </div>
                           ) : (
                             <div style={{ fontSize: 15, fontWeight: 700, color: textColor, display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                              <span>{val} <span style={{ fontSize: 11, fontWeight: 400, color: '#8AA89C' }}>{d.unit}</span></span>
+                              <span>{val} <span style={{ fontSize: 11, fontWeight: 400, color: '#8AA89C' }}>{unit}</span></span>
                               {canEdit && (
                                 <button title="单项修改（直接改来源报告数据，无需AI重跑）" className="btn btn-secondary btn-sm"
                                   style={{ fontSize: 11, fontWeight: 500, color: '#1E6B50', padding: '2px 8px', lineHeight: 1.3 }}
@@ -8183,10 +8189,10 @@ export default function PatientDetailPage() {
                           )}
                           {sourceLabel && <div style={{ fontSize: 10, color: '#8AA89C', marginTop: 2 }}>{sourceLabel}{date ? `  ${date}` : ''}</div>}
                           {src.lastEdit && <div style={{ fontSize: 10, color: '#D97706', marginTop: 2 }}>最近修改：{src.lastEdit.operatorName || '未知人员'} · {new Date(src.lastEdit.at).toLocaleString('zh-CN')}</div>}
-                          {!isEditingThis && pts.length >= 2 && (
+                          {!isEditingThis && chartPoints.length >= 2 && (
                             <div style={{ marginTop: 4 }}>
                               <MiniTrendChart
-                                data={pts}
+                                data={chartPoints}
                                 color={borderColor}
                                 label=""
                                 refLow={displayRefLow}
@@ -8209,7 +8215,7 @@ export default function PatientDetailPage() {
                                     <button className="btn btn-primary btn-sm" disabled={savingMetric} onClick={handleSaveMetric}>保存</button>
                                     <button className="btn btn-secondary btn-sm" onClick={() => setEditingMetric(null)}>取消</button>
                                   </> : <>
-                                    <span style={{ fontWeight: 600 }}>{point.rawValue} {d.unit}</span>
+                                    <span style={{ fontWeight: 600 }}>{point.rawValue} {point.unit || d.unit}</span>
                                     <button className="btn btn-secondary btn-sm" style={{ padding: '1px 6px', fontSize: 10 }} onClick={() => {
                                       setEditingMetric({ key: d.key, reportId: point.reportId, itemName: point.itemName, label: `${d.label}（历史）`, history: true })
                                       setEditingMetricVal(String(point.rawValue))
