@@ -259,7 +259,7 @@ test('补记保留原派单和预约，限制负责人、环节和并发版本',
     flow.state.visitHandoff=change.$set['state.visitHandoff'];
     flow.events.push(change.$push.events);flow.revision++;return {modifiedCount:1};
   }};
-  const api=runtime({Flow,Task:{},Admin:{},User:{},Report:{},enabled:()=>true});
+  const api=runtime({Flow,Task:{findById:()=>({lean:async()=>null})},Admin:{},User:{},Report:{},enabled:()=>true});
   const payload={action:'record_visit',revision:1,note:'已向实际办理人核对'};
   const result=await api.action('flow',manager,payload);
   assert.equal(result.state.stage,'planner');assert.equal(result.state.sequence,0);
@@ -270,4 +270,27 @@ test('补记保留原派单和预约，限制负责人、环节和并发版本',
   flow.state.stage='audit';
   await assert.rejects(api.action('flow',manager,{...payload,revision:2}),/派单或执行期间/);
   assert.equal(flow.events.length,1);
+});
+for (const serviceType of ['proxy_booking','proxy_visit']) {
+  for (const stage of ['booking','planner','execute']) {
+    test(serviceType+' '+stage+' 核实已办结果从同一服务结案且重试不重复',async()=>{
+      const s=setup(stage),flow=s.flows.get('flow');
+      flow.state.data.upload={reportIds:[]};
+      flow.state.assistanceTemplate={serviceMode:'single',serviceType};
+      flow.state.visitHandoff={note:'已办并向客户反馈'};
+      await s.api.sync(flow);
+      const action={action:'close_verified_service',confirmed:true,note:'已核对本次委托和客户回执',revision:0};
+      await assert.rejects(s.api.action('flow',actor('booking'),action),/规划师/);
+      await assert.rejects(s.api.action('flow',actor('planner'),{...action,confirmed:false}),/请确认/);
+      await s.api.action('flow',actor('planner'),action);
+      await s.api.action('flow',actor('planner'),action);
+      assert.equal(flow.state.finalized,true);assert.equal(flow.state.stage,'closed');assert.equal(flow.events.length,1);
+      assert.equal(s.tasks.get('flow').status,'completed');assert.equal(s.tasks.get(hash('care:flow:0')).status,'completed');
+      assert.equal(s.tasks.get('parent').status,'planned');assert.equal(s.tasks.size,3);
+    });
+  }
+}
+test('一站式、陪诊、组合事项、待现场预约、退回修订不可走单项结果结案',()=>{
+ const single={...state('planner'),assistanceTemplate:{serviceMode:'single',serviceType:'proxy_visit'}};
+ for(const patch of [{assistanceTemplate:{serviceMode:'managed',serviceType:'proxy_visit'}},{assistanceTemplate:{serviceMode:'single',serviceType:'escort_visit'}},{data:{visitItems:[{},{}]}},{data:{booking:{entries:[{mode:'onsite',status:'pending'}]}}},{returns:[{}]},{stage:'audit'}])assert.equal(config.singleResultReview({...single,...patch}),false);
 });

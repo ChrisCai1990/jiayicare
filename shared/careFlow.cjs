@@ -20,9 +20,15 @@ function targets(state) {
   return path.slice(0, path.indexOf(state.stage)).filter(s => s !== 'draft' && !(state.returns || []).some(r => r.from === s));
 }
 const pathFor=state=>state.mode==='reminder'?['advisor','upload','audit','followup','draft','review']:stages;
+function singleResultReview(state) {
+  const template = state?.assistanceTemplate;
+  return template?.serviceMode === 'single' && ['proxy_booking','proxy_visit'].includes(template.serviceType)
+    && ['booking','planner','execute'].includes(state.stage) && !state.bookingStale && !state.returns?.length
+    && !state.customerUpload && !state.data.upload?.reportIds?.length && !(state.data.visitItems?.length > 1) && !require('./annualBookingPlan.cjs').pendingOnsite(state.data.booking).length;
+}
 function canRecordVisit(state, staff) {
   const manager = state.people?.healthManager;
-  return ['planner', 'execute'].includes(state.stage) && state.mode !== 'reminder'
+  return (['planner', 'execute'].includes(state.stage) || (state.stage === 'booking' && singleResultReview(state))) && state.mode !== 'reminder'
     && (staff?.role === 'superadmin' || (staff?.role === 'healthManager' && manager?.id && String(manager.id) === String(staff._id)));
 }
-module.exports = { canRecordVisit, stages, labels, roles, categories, problemLabels, isTask, targets,pathFor };
+module.exports = { singleResultReview, canRecordVisit, stages, labels, roles, categories, problemLabels, isTask, targets,pathFor };

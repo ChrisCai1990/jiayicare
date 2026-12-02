@@ -1,4 +1,5 @@
 import React from 'react'
+import { singleResultReview } from '../../../shared/careFlow.cjs'
 import booking from '../../../shared/annualBookingPlan.cjs'
 
 export default function CareFlowHandoff({state}) {
@@ -10,7 +11,7 @@ export default function CareFlowHandoff({state}) {
   const instructions = {
     advisor:'核对就医目的、项目及科室要求，完善本次交接。',
     booking:'按顾问要求逐项落实预约，填写具体日期、时间及现场交接。',
-    planner:'核对下方预约和现场待办，安排合适的就医专员。',
+    planner:state.visitHandoff?.note && singleResultReview(state) ? '核对已提交的办理记录和客户反馈；本次委托已全部完成时可直接结案。' : '核对下方预约和现场待办，安排合适的就医专员。',
     execute:'按预约时间办理，向专家沟通顾问要求，并记录实际结果。',
     upload:'健管专员核对实际检查安排，收集客户已上传资料或代为上传，再完成报告审核。',
     audit:'核对本次资料及办理结果，完成逐份报告审核。',

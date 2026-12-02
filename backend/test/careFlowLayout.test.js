@@ -3,7 +3,7 @@ const staffRequire=require('node:module').createRequire(path.join(__dirname,'../
 const React=staffRequire('react'),{renderToStaticMarkup}=staffRequire('react-dom/server');
 const config=require('../../shared/careFlow.cjs');
 function handoff(){
-  const ctx={module:{exports:{}},require:name=>name==='react'?React:require('../../shared/annualBookingPlan.cjs')};
+  const ctx={module:{exports:{}},require:name=>name==='react'?React:name.endsWith('careFlow.cjs')?config:require('../../shared/annualBookingPlan.cjs')};
   vm.runInNewContext(require('esbuild').transformSync(fs.readFileSync(path.join(__dirname,'../../staff/src/components/CareFlowHandoff.jsx'),'utf8'),{loader:'jsx',format:'cjs'}).code,ctx);
   return ctx.module.exports.default;
 }
@@ -32,12 +32,13 @@ test('误增项目可删除，原项目和已提交项目不可删除，其他�
   walk(tree);assert.equal(buttons.length,2);buttons[0].props.onClick();
   assert.deepEqual(result,[rows[0],rows[1],rows[3]]);assert.equal(rows.length,4);
 });
-function render(stage,own=true,viewer){
+function render(stage,own=true,viewer,patch={}){
   const role=config.roles[stage],staff=viewer || {_id:own?role:'other',role};
   const people=Object.fromEntries([...new Set(Object.values(config.roles))].map(role=>[role,{id:role,role,name:role}]));
   const data={_id:'flow',revision:1,patientId:'patient',reports:[],assistants:[],events:[],state:{stage,title:'测试事项',people,returns:[],data:{advisor:{text:'医院：医院甲\n科室：内科\n原因：既往结果需核对\n项目：复诊'},draft:{content:'顾问待审核的草稿',date:''},upload:{reportIds:[]}}}};
+  Object.assign(data.state,patch);
   let n=0;const fakeReact={...React,useEffect:()=>{},useState:init=>[n++===0?data:typeof init==='function'?init():init,()=>{}]};
-  const ctx={module:{exports:{}},require:name=>name.endsWith('DateField.jsx')?'input':name==='react'?fakeReact:name==='./CareFlowReviewEvidence'?()=>null:name==='./CareFlowReportUploads'?()=>null:name==='./CareFlowHandoff'?handoff():name==='./CareFlowExaminations'?examinations():name==='../api'?{careFlowAPI:{}}:name.includes('/shared/')?require(path.join(__dirname,'../../shared',path.basename(name))):{}};
+  const ctx={module:{exports:{}},require:name=>name.endsWith('DateField.jsx')?'input':name==='react'?fakeReact:name==='../utils/date'?{formatChineseDateTime:()=>''}:name==='./AssistanceTemplateField'?{AssistanceTemplateSummary:()=>null}:name==='./CareFlowReviewEvidence'?()=>null:name==='./CareFlowReportUploads'?()=>null:name==='./CareFlowHandoff'?handoff():name==='./CareFlowExaminations'?examinations():name==='../api'?{careFlowAPI:{}}:name.includes('/shared/')?require(path.join(__dirname,'../../shared',path.basename(name))):{}};
   vm.runInNewContext(require('esbuild').transformSync(fs.readFileSync(path.join(__dirname,'../../staff/src/components/CareFlowCard.jsx'),'utf8'),{loader:'jsx',format:'cjs'}).code,ctx);
   return renderToStaticMarkup(React.createElement(ctx.module.exports.default,{task:{_id:'task'},staff}));
 }
@@ -71,4 +72,11 @@ test('派单阶段允许本次健管补记实际代诊，规划师保留派单�
   assert.doesNotMatch(html,/确认派单，交就医专员|等待当前负责人处理/);
   assert.doesNotMatch(render('planner',false,{_id:'another',role:'healthManager'}),/提交记录，交规划师核对/);
   assert.match(render('planner'),/确认派单，交就医专员/);
+});
+test('规划师查看存量代诊记录直接看到核实结案，未办事项仍可派单',()=>{
+ const patch={assistanceTemplate:{serviceMode:'single',serviceType:'proxy_visit'},visitHandoff:{note:'已代诊并反馈'}};
+ const html=render('planner',true,null,patch);
+ assert.match(html,/确认办理结果并结案/);assert.doesNotMatch(html,/确认派单，交就医专员/);
+ assert.match(render('planner',true,null,{...patch,visitHandoff:null}),/确认派单，交就医专员/);
+ assert.doesNotMatch(render('planner',false,{role:'healthManager',_id:'healthManager'},patch),/确认办理结果并结案/);
 });

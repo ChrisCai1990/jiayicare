@@ -12559,7 +12559,7 @@ export default function PatientDetailPage() {
         <div className="modal-overlay" onClick={() => setFollowUpDetail(null)}>
           <div className="modal" style={{ maxWidth: 560 }} onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">{isDecisionReferralTask(followUpDetail) ? '企业家健康决策计划 · 转介流程' : ibdStage(followUpDetail) ? 'IBD 专病管理 · 任务记录' : annualDispatch.dedicated(followUpDetail) ? (annualDispatch.isExecution(followUpDetail) ? '就医协助 · 办理记录' : '就医协助 · 派单安排') : annualServiceItem.isAssistance(followUpDetail) ? '就医协助 · 预约安排' : '随访详情'}</h3>
+              <h3 className="modal-title">{isDecisionReferralTask(followUpDetail) ? '企业家健康决策计划 · 转介流程' : ibdStage(followUpDetail) ? 'IBD 专病管理 · 任务记录' : followUpDetail.careFlowId ? '就医协助 · 服务办理' : annualDispatch.dedicated(followUpDetail) ? (annualDispatch.isExecution(followUpDetail) ? '就医协助 · 办理记录' : '就医协助 · 派单安排') : annualServiceItem.isAssistance(followUpDetail) ? '就医协助 · 预约安排' : '随访详情'}</h3>
               <button className="modal-close" onClick={() => setFollowUpDetail(null)}>✕</button>
             </div>
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

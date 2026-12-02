@@ -83,7 +83,7 @@ export default function AnnualDispatchCard({ task, staff, onLinked }) {
       {!execution && d.status === 'completed' && child?.status !== 'completed' && <button className="btn btn-primary" disabled={busy} onClick={() => act(staffAPI.annualDispatchReview, { confirmed: true })}>同步已验收的执行状态</button>}
       <small>代办验收不代替健康顾问的医疗结果审核，原健管随访继续保留。</small>
     </>}
-    {mode==='single' && !locked && active && <button className="btn btn-primary" onClick={()=>setFullFlow(true)}>继续办理（完整流程）</button>}
+    {mode==='single' && !locked && active && <button className="btn btn-primary" disabled={busy} onClick={openReturn}>{['proxy_booking','proxy_visit'].includes(request.formData?.serviceRequest?.serviceType || request.deliveryType) && !d ? '已办完？进入结果核实与结案' : '继续办理（完整流程）'}</button>}
     {error && <p role="alert" style={{ color: '#B91C1C' }}>{error}</p>}
   </section>
 }

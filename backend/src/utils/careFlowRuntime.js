@@ -14,6 +14,14 @@ function runtime(injected = {}) {
     const flow = await Flow.findOne({ _id: flowId, tenantId: tenant(actor) }).lean();
     if (!flow || (!enabled(flow.patientId) && !(flow.state?.mode === 'reminder' && flow.state?.adHocMedicalReminder === true))) fail('未找到已开放的本次服务', 404);
     if (actor.staffStatus === 'inactive' || (actor.role !== 'superadmin' && !Object.values(flow.state.people).some(p => id(p.id) === id(actor._id) && p.role === actor.role))) fail('无本次服务权限', 403);
+    if (!flow.state.assistanceTemplate && flow.state.mode !== 'reminder' && ['booking','planner','execute'].includes(flow.state.stage)) {
+      const request = await Task.findById(flow._id).lean();
+      const service = request?.formData?.serviceRequest;
+      if (service?.mode === 'single') {
+        flow.state.assistanceTemplate = { serviceMode: service.mode, serviceType: service.serviceType || request.deliveryType, moduleKey: service.moduleKey };
+        if (service.itemSnapshot?.visitItems?.length > 1) flow.state.data.visitItems = service.itemSnapshot.visitItems;
+      }
+    }
     if (['advisor', 'booking'].includes(flow.state?.stage) && flow.state.mode !== 'reminder' && !flow.state.data?.visitItems?.length) {
       const request = await Task.findById(flow._id).lean();
       const visitItems = [request?.annualDispatch?.itemSnapshot?.visitItems, request?.formData?.serviceRequest?.itemSnapshot?.visitItems].find(items => items?.length > 1);
@@ -62,6 +70,17 @@ function runtime(injected = {}) {
           if(updated.modifiedCount) await Flow.updateOne({_id:flow._id},{$push:{events:{action:'upload_owner_updated',stage:'upload',at:new Date(),role:'system',previousAssignee:id(previous.assignedTo),assignedTo:id(person.id),reason:'报告收集交健管专员承接，原执行记录保留'}}});
         }
       }
+    } else if (s.singleServiceClosure) {
+      const closure = s.singleServiceClosure;
+      const completed = { status: 'completed', completedAt: closure.at, completedBy: 'staff', completedByStaffId: closure.by, executedContent: closure.note };
+      const request = await Task.findById(flow._id).lean();
+      const fields = { ...completed };
+      if (request?.annualDispatch) {
+        fields['annualDispatch.status'] = 'completed';
+        fields['annualDispatch.review'] = { by: closure.by, at: closure.at };
+        if (request.annualDispatch.executionId) await Task.updateOne({ _id: request.annualDispatch.executionId, sourceId: flow._id, careFlowId: flow._id, status: { $in: ['planned','in_progress','missed'] } }, { $set: completed });
+      }
+      await Task.updateOne({ _id: flow._id, careFlowId: flow._id, status: { $in: ['planned','in_progress','missed'] } }, { $set: fields });
     } else {
       const review = s.data.review;
       if (s.data.followup?.followupNeeded !== false) {
@@ -88,7 +107,7 @@ function runtime(injected = {}) {
             content: '执行及顾问审核已完成，请核对服务结果后确认结案。' } }, { upsert: true, new: true }).lean();
       }
     }
-    await Task.updateMany({ careFlowId: flow._id, workflowKey: /^care_flow:/, 'formData.careFlowSequence': { $lt: s.sequence }, status: { $in: ['planned', 'in_progress'] } }, { $set: { status: 'completed', completedAt: new Date() } });
+    await Task.updateMany({ careFlowId: flow._id, workflowKey: /^care_flow:/, 'formData.careFlowSequence': { $lt: s.sequence }, status: { $in: ['planned', 'in_progress', 'missed'] } }, { $set: { status: 'completed', completedAt: new Date() } });
     const after = await Flow.findOne({ _id: flow._id, tenantId: flow.tenantId }).lean();
     if (after && after.state.sequence !== s.sequence) {
       await Task.updateOne({ _id: activeId, careFlowId: flow._id }, { $set: { status: 'completed', completedAt: new Date() } });
@@ -152,12 +171,14 @@ function runtime(injected = {}) {
       if (!person) fail(`客户缺少有效的${({familyDoctor:'健康顾问',healthManager:'健管专员',healthPlanner:'健康规划师'})[role] || '就医专员'}`);
       people[role] = { id: id(person._id), name: person.name, role };
     }
+    const priorProgress = parent.progressRecords?.filter(row => typeof row.content === 'string' && row.content.trim()).at(-1);
     const stage = request.annualDispatch?.status === 'pending_review' ? 'upload' : request.annualDispatch ? 'execute' : require('../../../shared/annualBookingPlan.cjs').bookingReady(parent.annualBooking) ? 'planner' : 'booking';
     const visitItems = [request.annualDispatch?.itemSnapshot?.visitItems, request.formData?.serviceRequest?.itemSnapshot?.visitItems,
       parent.formData?.bookingRequest?.visitItems].find(items => items?.length > 1) || [];
     const visitBrief = visitItems.length > 1 ? `\n同次就诊需逐项核对：\n${visitItems.map((item, index) => `${index + 1}. ${item.title}${item.reason ? `；原因：${item.reason}` : ''}${item.basisSummary ? `；依据：${item.basisSummary}` : ''}${item.goal ? `；目标：${item.goal}` : ''}${item.precautions ? `；注意事项：${item.precautions}` : ''}`).join('\n')}` : '';
     const plan = `${request.annualDispatch?.advisorPlanText || parent.plannedContent || parent.content || ''}${visitBrief}`;
     const state = { stage, sequence: 0, title: request.formData.serviceRequest.itemSnapshot?.items || request.theme,
+      ...(priorProgress ? { visitHandoff: { note: priorProgress.content, name: priorProgress.staffName, at: priorProgress.recordedAt, by: priorProgress.staffId } } : {}),
       assistanceTemplate: { serviceMode: 'single', serviceType: request.formData.serviceRequest.serviceType || parent.deliveryType,
         moduleKey: request.formData.serviceRequest.moduleKey, assistanceTemplateId: request.formData.serviceRequest.itemSnapshot?.assistanceTemplateId },
       people, returns: [], initialDueAt: parent.remindAt || parent.date || null, data: { advisor: { text: plan }, visitItems, booking: parent.annualBooking || null, planner: request.annualDispatch || null,
@@ -252,6 +273,9 @@ function runtime(injected = {}) {
   async function action(flowId, actor, body) {
     const flow = await view(flowId, actor);
     if (body.action === 'sync') { await sync(flow); return view(flowId,actor); }
+    if (body.action === 'close_verified_service' && flow.state.singleServiceClosure && id(flow.state.singleServiceClosure.by) === id(actor._id)) {
+      await sync(flow); return view(flowId, actor);
+    }
     if (body.revision !== flow.revision) fail('内容已更新，请刷新后核对');
     if (body.action === 'record_visit') {
       if (!config.canRecordVisit(flow.state, actor)) fail('仅本次健管专员可在派单或执行期间补记就医情况', 403);
@@ -261,6 +285,17 @@ function runtime(injected = {}) {
         { $set: { 'state.visitHandoff': record }, $inc: { revision: 1 }, $push: { events: record } });
       if (!saved.modifiedCount) fail('流程已更新，请刷新核对');
       return view(flowId, actor);
+    }
+    if (body.action === 'close_verified_service') {
+      if (actor.role !== 'superadmin' && (actor.role !== 'healthPlanner' || id(actor._id) !== id(flow.state.people.healthPlanner?.id))) fail('仅本次规划师可核实结案', 403);
+      if (!config.singleResultReview(flow.state)) fail('当前服务或环节不适用单项办理结果结案');
+      if (body.confirmed !== true) fail('请确认本次委托已完成、客户已收到反馈且没有剩余办理事项', 400);
+      const closure = { note: text(body.note, 5000), by: id(actor._id), name: actor.name, at: new Date(), handoff: flow.state.visitHandoff || null };
+      const saved = await Flow.updateOne({ _id: flow._id, tenantId: flow.tenantId, revision: flow.revision },
+        { $set: { 'state.stage': 'closed', 'state.finalized': true, 'state.singleServiceClosure': closure }, $inc: { revision: 1, 'state.sequence': 1 },
+          $push: { events: { action: body.action, stage: flow.state.stage, ...closure } } });
+      if (!saved.modifiedCount) fail('流程已更新，请刷新核对');
+      const current = await view(flowId, actor); await sync(current); return current;
     }
     const payload = { ...body };
     // Check ownership before reading/validating clinical mutations.

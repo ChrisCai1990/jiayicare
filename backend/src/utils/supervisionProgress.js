@@ -54,7 +54,7 @@ async function loadSupervisionProgress(tasks, FollowUp) {
     const flow=cases.find(c=>id(c._id)===id(task.careFlowId));
     if(!flow)return [id(task._id),summarize(task,rows)];
     const s=flow.state,person=s.people[config.roles[s.stage]];
-    return [id(task._id),{total:config.stages.length,completed:s.finalized?config.stages.length:s.stage==='closed'?config.stages.length-1:Math.max(0,config.stages.indexOf(s.stage)),current:s.finalized?[]:[{id:task._id,label:(s.stage==='closed'?'顾问已通过，待同步随访':config.labels[s.stage])+(s.returns?.length?'（退回修订）':''),assignee:person?.name||'待同步',blocked:false}],message:s.finalized?'顾问审核通过，服务结束':'按本次就医流程办理；修订后直接返回发起环节'}];
+    return [id(task._id),{total:config.stages.length,completed:s.finalized?config.stages.length:s.stage==='closed'?config.stages.length-1:Math.max(0,config.stages.indexOf(s.stage)),current:s.finalized?[]:[{id:task._id,label:(s.stage==='closed'?'顾问已通过，待同步随访':config.labels[s.stage])+(s.returns?.length?'（退回修订）':''),assignee:person?.name||'待同步',blocked:false}],message:s.singleServiceClosure?'规划师已核实单项服务结果并结案':s.finalized?'顾问审核通过，服务结束':'按本次就医流程办理；修订后直接返回发起环节'}];
   }));
 }
 module.exports = { scope, summarize, loadSupervisionProgress };
