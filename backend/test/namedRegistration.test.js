@@ -48,13 +48,13 @@ test('phone verification or abandoned/invalid name creates no customer or login 
   for(const name of ['', '  ', '用户', ' 微信用户 ']) assert.equal((await f.exchange({receipt:challenge.token,name})).res.statusCode,400);
   assert.equal(f.pending.size,1);assert.equal(f.sessions.length,0);assert.equal(f.users.length,0);
   const [a,b]=await Promise.all([1,2].map(()=>f.exchange({receipt:challenge.token,name:' 王芳 '})));
-  assert.deepEqual([a.res.statusCode,b.res.statusCode].sort(),[200,401]);assert.equal(f.users.length,1);assert.equal(f.users[0].name,'王芳');assert.equal(f.sessions.length,1);
+  assert.deepEqual([a.res.statusCode,b.res.statusCode].sort(),[200,401]);assert.equal(f.users.length,1);assert.equal(f.users[0].name,'王芳');assert.equal(f.users[0].registrationTaskStatus,'pending');assert.equal(f.sessions.length,1);
 });
 test('named customer logs in directly and legacy placeholder is completed on original account',async()=>{
   const named=fixture('张华');assert.equal((await named.verify()).body.data.token,'full-session');assert.equal(named.pending.size,0);
   const f=fixture('微信用户');const token=(await f.verify()).body.data.token;
   assert.equal(f.sessions.length,0);assert.equal(f.users.length,1);
-  const {res}=await f.exchange({receipt:token,name:'张华'});assert.equal(res.body.data.isNew,false);assert.equal(f.users.length,1);assert.equal(f.users[0].name,'张华');
+  const {res}=await f.exchange({receipt:token,name:'张华'});assert.equal(res.body.data.isNew,false);assert.equal(f.users.length,1);assert.equal(f.users[0].name,'张华');assert.equal(f.users[0].registrationTaskStatus,undefined);
 });
 test('legacy onboarding exchanges a receipt only after name is supplied and unrelated private routes are denied',async()=>{
   const f=fixture();const token=(await f.verify()).body.data.token;const auth='Bearer '+token;

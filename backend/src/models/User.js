@@ -37,6 +37,7 @@ const userSchema = new mongoose.Schema({
   smoking:  { type: String, default: '' },
   drinking: { type: String, default: '' },
   exercise: { type: String, default: '' },
+  registrationTaskStatus: { type: String, enum: ['pending', 'completed'], select: false },
   onboardingCompleted: { type: Boolean, default: false },
   onboardingCompletedAt: { type: Date, default: null }, // 完成首次登录建档的时间，用于分批推送问卷计时
   reviewExperience: { enabled: { type: Boolean, default: false } }, // 专用、无真实资料的微信审核账号
@@ -416,6 +417,8 @@ const userSchema = new mongoose.Schema({
 
 // ── 索引：医护端会员列表按分配医护过滤 + 按创建时间排序，慢病筛选 ──
 // 常用路径：healthManager 角色 { assignedHealthManager } + sort(createdAt)
+userSchema.index({ tenantId: 1, assignedHealthPlanner: 1, registrationTaskStatus: 1, createdAt: 1 },
+  { partialFilterExpression: { registrationTaskStatus: { $exists: true } } });
 userSchema.index({ assignedHealthManager: 1, createdAt: -1 });
 userSchema.index({ assignedFamilyDoctor: 1, createdAt: -1 });
 userSchema.index({ assignedNutritionist: 1, createdAt: -1 });

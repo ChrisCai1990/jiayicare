@@ -2325,13 +2325,33 @@ router.get('/patients/:id/followups', staffAuth, async (req, res) => {
   });
 });
 
+function registrationTaskScope(staff) {
+  return { tenantId: staff.tenantId || null, assignedHealthPlanner: { $in: [staff._id, null] }, isDeleted: { $ne: true } };
+}
+
+router.get('/registration-tasks', staffAuth, async (req, res) => {
+  if (req.staff.role !== 'healthPlanner') return res.sendStatus(403);
+  const rows = await User.find({ ...registrationTaskScope(req.staff), registrationTaskStatus: 'pending' })
+    .select('name createdAt assignedHealthPlanner').sort({ createdAt: 1, _id: 1 }).lean();
+  res.json({ success: true, data: rows });
+});
+
+router.post('/registration-tasks/:id/complete', staffAuth, async (req, res) => {
+  if (req.staff.role !== 'healthPlanner') return res.sendStatus(403);
+  if (!mongoose.isValidObjectId(req.params.id)) return res.sendStatus(400);
+  const result = await User.updateOne({ ...registrationTaskScope(req.staff), _id: req.params.id, registrationTaskStatus: 'pending' },
+    { $set: { registrationTaskStatus: 'completed' } });
+  if (!result.matchedCount) return res.status(409).json({ success: false, message: '待办已处理或已转交其他规划师' });
+  res.json({ success: true });
+});
+
 // Personal inbox by issue time. Execution dates and subsequent status changes do not shift the day.
 router.get('/today-issued-tasks', staffAuth, checkPermission('followups', 'view'), async (req, res) => {
   const day = require('../utils/serviceAccess').chinaDay(new Date());
   const start = new Date(day + 'T00:00:00+08:00');
   const range = { $gte: start, $lt: new Date(start.getTime() + 86400000) };
   const { humanFollowUpQuery } = require('../utils/humanFollowUpQuery');
-  const [needs, tasks, referrals] = await Promise.all([
+  const [needs, tasks, referrals, registrations] = await Promise.all([
     req.staff.role === 'healthPlanner' ? require('../models/ServiceNeedsReply').find({tenantId:req.staff.tenantId,createdAt:range,followUpRequested:true}).select('createdAt handled followUpStartedAt answers.goal').lean() : [],
     FollowUp.find({
       assignedTo: req.staff._id, isBlocked: { $ne: true }, aiStatus: { $ne: 'pending' },
@@ -2342,8 +2362,12 @@ router.get('/today-issued-tasks', staffAuth, checkPermission('followups', 'view'
     }).select('patientId theme content plannedContent date status assignedAt createdAt').populate('patientId', 'name').lean(),
     Referral.find({ toStaffId: req.staff._id, createdAt: range, expertConsultationCaseId: null })
       .select('patientId reason content status createdAt').populate('patientId', 'name').lean(),
+    req.staff.role === 'healthPlanner' ? User.find({ ...registrationTaskScope(req.staff), createdAt: range, registrationTaskStatus: { $exists: true } })
+      .select('name createdAt +registrationTaskStatus').lean() : [],
   ]);
   const items = [
+    ...registrations.map(row => ({ id: String(row._id), kind: 'registration', title: '新客户注册', patient: row.name,
+      issued: row.createdAt, status: row.registrationTaskStatus })),
     ...needs.map(row => ({id:row._id,kind:'serviceNeeds',title:'健康服务需求问卷',details:row.answers?.goal,issued:row.createdAt,status:row.handled?'completed':row.followUpStartedAt?'in_progress':'pending'})),
     ...tasks.map(t => ({ id: String(t._id), kind: 'task', title: t.theme || '指派任务', details: t.plannedContent || t.content,
       patient: t.patientId?.name, scheduled: t.date, issued: t.assignedAt || t.createdAt, status: t.status })),

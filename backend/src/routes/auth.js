@@ -399,7 +399,7 @@ async function finishPhone(req, res, proof, name) {
   }
   if (await needsName(req, res, user, 'phone', proof, name)) return;
   const isNew = !user;
-  if (isNew) user = await User.create({ phone, name, tenantId: jiayihuiId });
+  if (isNew) user = await User.create({ registrationTaskStatus: 'pending', phone, name, tenantId: jiayihuiId });
   if (openid) {
     if (occupied) await User.updateOne({ _id: occupied._id }, { $unset: { wechatMpOpenid: 1 } });
     user = await User.findByIdAndUpdate(user._id, { wechatMpOpenid: openid }, { new: true });
@@ -446,7 +446,7 @@ async function finishCarrier(req, res, proof, name) {
   if (user?.isDeleted) return res.status(403).json({ success: false, message: '该会员信息已停用，如需恢复请联系管理员' });
   const isNew = !user;
   if (await needsName(req, res, user, 'carrier', proof, name)) return;
-  if (isNew) user = await User.create({ phone, name });
+  if (isNew) user = await User.create({ registrationTaskStatus: 'pending', phone, name, tenantId: await jiayihuiTenantId() });
   if (!user.referralCode) {
     user.referralCode = crypto.randomBytes(6).toString('hex');
     await user.save();
@@ -555,10 +555,12 @@ async function finishWeb(req, res, proof, name) {
   const isNew = !user;
   if (!user) {
     user = await User.create({
+      registrationTaskStatus: 'pending',
       name,
       wechatOpenid: openid,
       tenantId: jiayihuiId,
     });
+    await ensureAssignedHealthPlanner(user).catch(error => console.error('[health-planner-assignment] 微信网页注册自动分配失败', error.message));
   }
 
   const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
@@ -619,6 +621,7 @@ async function finishMp(req, res, proof, name) {
   const isNew = !user;
   if (!user) {
     user = await User.create({
+      registrationTaskStatus: 'pending',
       name,
       wechatMpOpenid: openid,
       tenantId: jiayihuiId,
@@ -706,7 +709,7 @@ async function finishMpPhone(req, res, proof, name) {
       $set: { phone, contactPhone: phone },
     }, { new: true });
   } else {
-    user = await User.create({ phone, name, contactPhone: phone, wechatMpOpenid: openid, tenantId: jiayihuiId });
+    user = await User.create({ registrationTaskStatus: 'pending', phone, name, contactPhone: phone, wechatMpOpenid: openid, tenantId: jiayihuiId });
   }
 
   if (!user.referralCode) {

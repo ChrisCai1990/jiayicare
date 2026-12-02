@@ -30,18 +30,19 @@ function loader(mocks) {
 test('sidebar reminder works away from home, survives viewing, follows completion and preserves failures', async () => {
   let role = 'specialist', token = 'expert', location = { pathname: '/profile', search: '' }
   let todos = [{ id: 'expert-case', type: 'expert_consultation_task' }], followups = 0, fail = false
+  let registrations = []
   const empty = async () => ({ data: [] })
-  const api = { getAiTodos: async () => { if (fail) throw Error('offline'); return { data: todos } },
+  const api = { aiWorkspaceStatus: empty, getAiTodos: async () => { if (fail) throw Error('offline'); return { data: todos } },
     getFollowUps: async () => ({ data: { followUps: [], total: 0, workbenchSummary: { counts: { all: followups } } } }),
     getServiceTasks: empty, getMonthlyReviewWorkbench: async () => ({ data: { pending: [], actions: [] } }),
     getServiceSupervision: async () => ({ data: { inbox: [], services: [] } }),
     clinicalStandardUpdates: empty, inventoryDispatches: empty, getCheckupProgress: empty,
-    getConsultationTodos: empty, getOrderShipments: empty, getNutritionAssessments: empty }
+    getRegistrationTasks: async () => ({ data: registrations }), getConsultationTodos: empty, getOrderShipments: empty, getNutritionAssessments: empty }
   const mocks = {
     '../api': { staffAPI: api, getToken: () => token },
     '../App': { useStaff: () => ({ staff: { _id: token, role, name: '测试' }, logout() {} }) },
     'react-router-dom': { Outlet: () => null, useNavigate: () => p => { location = { pathname: p.split('?')[0], search: '?' + p.split('?')[1] } }, useLocation: () => location },
-    './NotificationSummary': { NotificationSummaryProvider: ({ children }) => children, useNotificationSummary: () => ({ count: 0 }) },
+    './NotificationSummary': { NotificationSummaryProvider: ({ children }) => children, useGroupReminders: () => ({ total: 0 }), useNotificationSummary: () => ({ count: 0 }) },
     './AppIcon': () => null,
     '../setupNav': { getSetupNav: () => [] }, '../modulePermission': { hasModulePermission: () => true },
     './GeoReviewPanel': { canShowGeoReview: () => false },
@@ -62,6 +63,9 @@ test('sidebar reminder works away from home, survives viewing, follows completio
     role = 'healthManager'; token = 'manager'; followups = 1; await render()
     assert.ok(dot(), 'non-AI pending followup must also light sidebar')
     followups = 0; await refresh(); assert.equal(dot(), null)
+    role = 'healthPlanner'; token = 'planner'; registrations = [{ _id: 'new-customer' }]
+    await render(); assert.ok(dot(), 'new registration lights the planner workbench')
+    registrations = []; await refresh(); assert.equal(dot(), null, 'handled registration clears the reminder')
     role = 'familyDoctor'; token = 'advisor'; todos = [{ id: 'advisor-case', type: 'expert_consultation_task' }]; await render(); assert.ok(dot())
     role = 'specialist'; token = 'different-expert'; todos = []; await render(); assert.equal(dot(), null, 'account switch cannot inherit another person’s task')
     fail = true; await refresh(); assert.ok(dot().classList.contains('is-unknown'), 'first failure is unknown, not empty')

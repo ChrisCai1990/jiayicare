@@ -109,6 +109,13 @@ export default function HomePage() {
   const [reports, setReports] = useState(null)
   const [loading, setLoading] = useState(true)
   const notification = useNotificationSummary()
+  const [registrationError, setRegistrationError] = useState('')
+  async function completeRegistration(id) {
+    setRegistrationError('')
+    try { await staffAPI.completeRegistrationTask(id) }
+    catch (err) { setRegistrationError(err.message || '处理失败，请重试') }
+    finally { window.dispatchEvent(new Event('notif-refresh')) }
+  }
   const workbenchReminder = useWorkbenchReminder()
   const issuedTasks = useWorkbenchResource(async () => (await staffAPI.getTodayIssuedTasks()).data, getToken(), null)
   const [issuedOpen, setIssuedOpen] = useEntryView('issuedOpen', false)
@@ -223,7 +230,7 @@ export default function HomePage() {
           {issuedTasks.data?.items.map(item => <article key={item.kind + item.id}>
             <div className="issued-task-title"><strong>{item.patient && item.patient + ' · '}{item.title}</strong>
               <span className={'issued-status issued-status-' + item.status}>{issuedStatusLabel(item)}</span></div>
-            <div className="issued-task-meta">{item.kind === 'serviceNeeds' ? '客户提交问卷' : item.kind === 'referral' ? '岗位转介' : '指派任务'} · {issuedTime.format(new Date(item.issued))} 下达
+            <div className="issued-task-meta">{item.kind === 'registration' ? '客户注册' : item.kind === 'serviceNeeds' ? '客户提交问卷' : item.kind === 'referral' ? '岗位转介' : '指派任务'} · {issuedTime.format(new Date(item.issued))} 下达
               {item.scheduled && ' · 计划执行 ' + scheduledDate.format(new Date(item.scheduled))}</div>
             {item.kind === 'serviceNeeds' && <button className="btn btn-secondary btn-sm" onClick={() => nav('/notifications', {state:{tab:'serviceNeeds'}})}>查看需求答卷</button>}{item.details && <div className="issued-task-details">{item.details}</div>}
           </article>)}
@@ -248,6 +255,17 @@ export default function HomePage() {
         {progressTabs.map(([key, label]) => <button key={key} type="button" className={advisorProgressView === key ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm'} aria-pressed={advisorProgressView === key} onClick={() => setAdvisorProgressView(key)}>{label}</button>)}
       </div>}
 
+      {showWorkbenchView('todo', 'service') && staff?.role === 'healthPlanner' && <>
+        {registrationError && <p role="alert">{registrationError}</p>}
+        {!!workbenchReminder.registrations?.length && <section className="card issued-tasks" aria-label="新客户注册待办">
+          <div className="card-header"><strong>新客户注册待办（{workbenchReminder.registrations.length}）</strong></div>
+          <div className="card-body">{workbenchReminder.registrations.map(row => <article key={row._id}>
+            <strong>{row.name}</strong> · {new Date(row.createdAt).toLocaleString('zh-CN')} 注册
+            <div>{row.assignedHealthPlanner ? <button className="btn btn-secondary btn-sm" onClick={() => nav(`/patients/${row._id}`)}>查看客户档案</button> : <span>待分配健康规划师 · </span>}
+              <button className="btn btn-primary btn-sm" onClick={() => completeRegistration(row._id)}>标记已处理</button></div>
+          </article>)}</div>
+        </section>}
+      </>}
       {showWorkbenchView('todo', 'service') && staff?.role === 'healthPlanner' && hasModulePermission(staff, 'followups', 'view') && <ServiceNeedsPanel planner workbench />}
       <GeoReviewPanel compact={hasWorkbenchNav && !showWorkbenchView('todo', 'geo')} onCountChange={setGeoCount} onOpen={() => { setAdvisorArea('todo'); setAdvisorTodoView('geo') }} />
 
