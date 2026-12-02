@@ -82,6 +82,8 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   const otherView = (await call('get', null, tenantId, otherStaff)).body.data.find(row => row._id === first.body.data._id);
   assert.equal(otherView.myVolumeFen, 2345);
   assert.equal(otherView.allocations, undefined);
+  assert.equal(otherView.recorderShares, undefined);
+  assert.deepEqual(first.body.data.recorderShares.map(row => row.amountFen), [10000, 2345]);
   assert.deepEqual(otherView.attributionLabels, ['健管专员团队']);
   assert.equal((await call('post', split)).code, 200);
   assert.equal((await call('post', { ...split, allocations: [] })).code, 409);
@@ -124,6 +126,10 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.deepEqual(bystander.attributionLabels, ['就医专员团队', '产品一 · 健管专员团队', '企业资源']);
   assert.equal(bystander.myVolumeFen, 0);
   assert.equal(bystander.businessAllocations, undefined);
+  assert.equal(bystander.recorderShares, undefined);
+  const recorderView = (await call('get')).body.data.find(row => row._id === businessResult.body.data._id);
+  assert.deepEqual(recorderView.recorderShares.map(row => row.amountFen), [8000, 3000, 1345]);
+  assert.equal(recorderView.recorderShares[2].recipient, '企业');
   const stored = rows.find(row => row._id === businessResult.body.data._id);
   assert.equal(stored.businessAllocations[0].fallbackTeam, '金霞组');
   assert.equal(stored.businessAllocations[1].productName, '产品一');

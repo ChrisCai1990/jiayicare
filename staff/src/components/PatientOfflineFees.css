@@ -50,3 +50,10 @@
 
 .offline-fees__attribution { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px; margin: 8px 0; color: #43594d; font-size: 13px; }
 .offline-fees__attribution span { padding: 2px 7px; border-radius: 5px; background: #edf5ef; }
+
+.offline-fees__split-table { overflow-x: auto; margin: 10px 0; }
+.offline-fees__split-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.offline-fees__split-table caption { text-align: left; font-weight: 600; margin-bottom: 5px; }
+.offline-fees__split-table :is(th,td) { padding: 6px 9px; text-align: left; border-bottom: 1px solid #e1e9e4; }
+.offline-fees__split-table th { background: #f3f7f4; }
+.offline-fees__split-table tr > :nth-child(n+3) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

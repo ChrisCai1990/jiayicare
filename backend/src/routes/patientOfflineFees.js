@@ -16,22 +16,25 @@ function validDate(value) {
 
 const teamNames = new Map(require('../../../shared/productAllocationRoles.cjs').map(team => [team.value, team.label + '团队']));
 
-function attributionLabels(fee) {
-  const business = fee.businessAllocations || [];
-  const labels = business.length ? business.map(row => {
-    if (row.businessType === 'enterprise') return '企业资源';
-    const team = teamNames.get(row.teamRole);
-    if (row.businessType === 'product') return [row.productName || '产品', team].filter(Boolean).join(' · ');
-    return team || '服务团队';
-  }) : (fee.allocations || []).map(row => teamNames.get(row.role) || '个人服务业绩');
-  return [...new Set(labels)];
+function attributionLabel(row) {
+  if (row.businessType === 'enterprise') return '企业资源';
+  const team = teamNames.get(row.teamRole || row.role);
+  if (row.businessType === 'product') return [row.productName || '产品', team].filter(Boolean).join(' · ');
+  return team || (row.businessType ? '服务团队' : '个人服务业绩');
 }
 
 function receiptForStaff(fee, staffId) {
   const { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt } = fee;
   const myVolumeFen = (fee.allocations || []).reduce((sum, share) =>
     String(share.staffId) === String(staffId) ? sum + share.amountFen : sum, 0);
-  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels: attributionLabels(fee) };
+  const shares = fee.businessAllocations?.length ? fee.businessAllocations : fee.allocations || [];
+  const attributionLabels = [...new Set(shares.map(attributionLabel))];
+  const isRecorder = fee.recordedBy && staffId && String(fee.recordedBy) === String(staffId);
+  const recorderShares = isRecorder ? shares.map(row => ({
+    label: attributionLabel(row), recipient: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
+    amountFen: row.amountFen, percent: row.shareBps != null ? row.shareBps / 100 : 100 * row.amountFen / amountFen,
+  })) : undefined;
+  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares }) };
 }
 
 module.exports = ({ getVisiblePlanPatientIds }) => {

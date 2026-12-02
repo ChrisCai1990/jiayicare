@@ -142,9 +142,13 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
       {rows?.map(row => <div key={row._id} className="offline-fees__record">
         <div className="offline-fees__row"><strong>{[row.item, row.specificationLabel].filter(Boolean).join(' · ')}</strong><span className="offline-fees__amount">实收 ¥{(row.amountFen / 100).toFixed(2)}</span></div>
         <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span></div>
-        <div className="offline-fees__attribution"><b>业务归属</b>
+        {row.recorderShares?.length > 0 ? <div className="offline-fees__split-table"><table>
+          <caption>整笔收费归属明细</caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th></tr></thead>
+          <tbody>{row.recorderShares.map((share, index) => <tr key={index}><td>{share.label}</td><td>{share.recipient}</td>
+            <td>{share.percent.toFixed(2)}%</td><td>¥{(share.amountFen / 100).toFixed(2)}</td></tr>)}</tbody>
+        </table></div> : <div className="offline-fees__attribution"><b>业务归属</b>
           {row.attributionLabels?.length ? row.attributionLabels.map(label => <span key={label}>{label}</span>) : '暂无归属记录'}
-        </div>
+        </div>}
         {row.myVolumeFen > 0 && <div className="offline-fees__personal">我的服务业绩 <strong>¥{(row.myVolumeFen / 100).toFixed(2)}</strong></div>}
         <details className="offline-fees__detail"><summary>收费明细</summary>
           <dl><dt>定价</dt><dd>{row.listPriceFen == null ? '未记录' : '¥' + (row.listPriceFen / 100).toFixed(2)}</dd>
