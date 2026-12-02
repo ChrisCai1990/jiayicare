@@ -74,6 +74,10 @@ async function partnerSelfOverview({ tenantId, personType, personId, month }) {
     for (const share of deliveredServiceShares(order))
       add('staff', share.staffId, 'service', share.basisCents, share.evidenceAt);
   }
+  const { chinaDay } = require('./serviceAccess');
+  for await (const share of require('./offlineServiceVolume').offlineServiceVolume({
+    tenantId, staffIds, from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
+  })) add('staff', share.staffId, 'service', share.amountFen, share.at);
   const self = totals.get(key(personType, personId));
   const members = relations.map(row => ({ personType: row.memberType,
     personId: String(row.memberId), name: names.get(key(row.memberType, row.memberId)) || '已停用人员',

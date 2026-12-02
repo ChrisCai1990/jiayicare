@@ -14,6 +14,10 @@ const schema = new mongoose.Schema({
   paidOn: { type: String, required: true },
   serviceFrom: String,
   serviceTo: String,
+  allocations: { type: [new mongoose.Schema({
+    staffId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
+    staffName: String, role: String, amountFen: { type: Number, required: true, min: 1 },
+  }, { _id: false })], default: undefined },
   reference: { type: String, maxlength: 160 },
 }, { timestamps: true });
 schema.plugin(require('../utils/tenantScope').tenantScopePlugin);

@@ -11931,7 +11931,7 @@ export default function PatientDetailPage() {
         }
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <PatientOfflineFees key={id} patientId={id} onTotal={setOfflineTotal} />
+            <PatientOfflineFees key={id} patientId={id} staffList={staffList} roleLabels={ROLE_LABEL_MAP} onTotal={setOfflineTotal} />
             <PatientInventoryConsumption patientId={id} onDataChange={(patientId, data) => setInventoryConsumption({ patientId, manual: data.manual || [] })} />
             {/* 账户概览 */}
             <div className="card">

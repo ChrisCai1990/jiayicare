@@ -45,13 +45,32 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
     const listPriceFen = Math.round(Number(listPrice) * 100);
     const amountFen = Math.round(Number(amount) * 100);
     if (amountFen < listPriceFen && !discountReason.trim()) return res.status(400).json({ message: '实收低于定价，请填写折扣原因' });
+    const shares = req.body.allocations ?? [];
+    if (!Array.isArray(shares) || shares.length > 100 || shares.some(row =>
+      !row || typeof row.staffId !== 'string' || !/^[0-9a-f]{24}$/.test(row.staffId) ||
+      !Number.isSafeInteger(row.amountFen) || row.amountFen <= 0) ||
+      new Set(shares.map(row => row.staffId)).size !== shares.length ||
+      (shares.length && shares.reduce((sum, row) => sum + row.amountFen, 0) !== amountFen)) {
+      return res.status(400).json({ message: '请选择不同的参与员工，分摊金额须为正数且合计等于实收' });
+    }
     const receiptNumber = reference.normalize('NFKC').trim().toUpperCase();
     const receiptKey = receiptNumber ? [String(req.feeScope.tenantId), receiptNumber]
       : [String(req.feeScope.tenantId), String(req.feeScope.patientId), 'submission', submissionId.toLowerCase()];
     const receiptId = createHash('sha256').update(JSON.stringify(receiptKey)).digest('hex');
     const fields = { item: item.trim(), amountFen, listPriceFen, discountReason: amountFen < listPriceFen ? discountReason.trim() : '', method, paidOn, reference: receiptNumber };
     try {
-      const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, recordedBy: req.staff._id, recorderName: req.staff.name });
+      let allocations;
+      if (shares.length) {
+        const staff = await require('../models/Admin').find({ tenantId: req.feeScope.tenantId,
+          _id: { $in: shares.map(row => row.staffId) }, staffStatus: { $in: ['active', null] },
+        }).select('name role').lean();
+        const byId = new Map(staff.map(person => [String(person._id), person]));
+        if (byId.size !== shares.length) return res.status(400).json({ message: '参与员工已停用或不属于当前机构，请重新选择' });
+        allocations = shares.map(({ staffId, amountFen }) => ({
+          staffId, amountFen, staffName: byId.get(staffId).name, role: byId.get(staffId).role,
+        }));
+      }
+      const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
       res.status(201).json({ success: true, data });
     } catch (error) {
       if (error.code !== 11000) return next(error);
@@ -62,7 +81,8 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
           if (key === 'discountReason') return (data.discountReason || '') === value;
           return data[key] === value;
         });
-        if (!matches) return res.status(409).json({ message: '该笔收费已登记，请核对收费明细' });
+        const savedShares = new Map((data?.allocations || []).map(row => [String(row.staffId), row.amountFen]));
+        if (!matches || savedShares.size !== shares.length || shares.some(row => savedShares.get(row.staffId) !== row.amountFen)) return res.status(409).json({ message: '该笔收费已登记，请核对收费明细' });
         res.json({ success: true, data });
       } catch (lookupError) { next(lookupError); }
     }

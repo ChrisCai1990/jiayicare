@@ -48,3 +48,20 @@ test('self view includes only the logged-in leader and current members', async t
   assert.equal(result.members[0].name, '成员');
   assert.equal(JSON.stringify(result).includes('partner-3'), false);
 });
+
+test('offline receipts count only selected staff shares within the requested paid-date range', async t => {
+  const Fee = require('../src/models/PatientOfflineFee');
+  const { offlineServiceVolume } = require('../src/utils/offlineServiceVolume');
+  t.mock.method(Fee, 'find', filter => {
+    assert.deepEqual(filter, { tenantId: 'tenant', 'allocations.staffId': { $in: ['one'] },
+      paidOn: { $gte: '2026-12-01', $lte: '2026-12-31' } });
+    return { select: () => ({ lean: () => ({ cursor: async function* () {
+      yield { _id: 'receipt', paidOn: '2026-12-01', allocations: [
+        { staffId: 'one', amountFen: 10000 }, { staffId: 'two', amountFen: 2000 },
+      ] };
+    } }) }) };
+  });
+  const results = [];
+  for await (const share of offlineServiceVolume({ tenantId: 'tenant', staffIds: ['one'], from: '2026-12-01', to: '2026-12-31' })) results.push(share);
+  assert.deepEqual(results, [{ feeId: 'receipt', staffId: 'one', amountFen: 10000, at: new Date('2026-11-30T16:00:00Z') }]);
+});

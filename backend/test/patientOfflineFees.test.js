@@ -63,6 +63,22 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal(attempts[0].body.data._id, attempts[1].body.data._id);
   assert.equal((await call('post', { ...entry, amount: '1' })).code, 409);
   assert.equal((await call('post', { ...entry, submissionId: require('node:crypto').randomUUID() })).code, 201);
+  const otherStaff = new mongoose.Types.ObjectId();
+  t.mock.method(require('../src/models/Admin'), 'find', filter => {
+    assert.equal(String(filter.tenantId), String(tenantId));
+    return { select: () => ({ lean: async () => [staffId, otherStaff].filter(id => filter._id.$in.includes(String(id)))
+      .map(id => ({ _id: id, name: '服务人员', role: 'healthManager' })) }) };
+  });
+  const split = { ...entry, submissionId: require('node:crypto').randomUUID(), allocations: [
+    { staffId: String(staffId), amountFen: 10000 }, { staffId: String(otherStaff), amountFen: 2345 },
+  ] };
+  assert.equal((await call('post', { ...split, allocations: split.allocations.slice(0, 1) })).code, 400);
+  assert.equal((await call('post', { ...split, allocations: [{ staffId: String(new mongoose.Types.ObjectId()), amountFen: 12345 }] })).code, 400);
+  const first = await call('post', split);
+  assert.equal(first.code, 201);
+  assert.equal(first.body.data.allocations[1].amountFen, 2345);
+  assert.equal((await call('post', split)).code, 200);
+  assert.equal((await call('post', { ...split, allocations: [] })).code, 409);
   const otherTenant = new mongoose.Types.ObjectId();
   assert.equal((await call('get', null, otherTenant)).code, 404);
   assert.equal((await call('post', body, otherTenant)).code, 404);

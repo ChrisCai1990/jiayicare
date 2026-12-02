@@ -1,0 +1,36 @@
+.offline-fees { container-type: inline-size; }
+.offline-fees .card-body { padding: 16px 20px 20px; }
+.offline-fees__form { background: #f7faf8; border: 1px solid #dce7e0; border-radius: 12px; padding: 20px; }
+.offline-fees__fields { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 16px 20px; }
+.offline-fees__fields label { grid-column: span 2; display: grid; gap: 6px; min-width: 0; color: #43594d; font-size: 13px; font-weight: 600; }
+.offline-fees__fields .payment-field { grid-column: span 3; }
+.offline-fees__fields .reason-field { grid-column: 1 / -1; }
+.offline-fees__fields .form-input { margin: 0; width: 100%; min-width: 0; box-sizing: border-box; height: 40px; background: white; font-size: 14px; font-weight: 400; }
+.offline-fees__actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid #dce7e0; }
+.offline-fees__empty { padding: 16px; margin: 0; text-align: center; background: #f8faf8; border-radius: 8px; font-size: 14px; color: #586c61; }
+.offline-fees__record { padding: 14px 0; border-bottom: 1px solid #e4ebe7; overflow-wrap: anywhere; }
+.offline-fees__record:last-child { border: 0; padding-bottom: 0; }
+.offline-fees__row { display: flex; gap: 8px 16px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+.offline-fees__amount { color: #176343; font-weight: 650; font-variant-numeric: tabular-nums; }
+.offline-fees__metadata { display: flex; flex-wrap: wrap; gap: 4px 14px; color: #586c61; font-size: 13px; margin-top: 5px; }
+@container (max-width: 560px) {
+  .offline-fees .card-body { padding: 12px; }
+  .offline-fees__form { padding: 14px; }
+  .offline-fees__fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  .offline-fees__fields label, .offline-fees__fields .payment-field { grid-column: span 1; }
+  .offline-fees__fields label:first-child, .offline-fees__fields .reason-field { grid-column: 1 / -1; }
+}
+@container (max-width: 320px) {
+  .offline-fees__fields { grid-template-columns: minmax(0,1fr); }
+}
+
+.offline-fees__allocation { margin: 20px 0 0; min-width: 0; padding: 12px 14px; border: 1px solid #dce7e0; border-radius: 8px; background: white; }
+.offline-fees__allocation legend { padding: 0 6px; font-size: 14px; font-weight: 600; color: #304c3c; }
+.offline-fees__allocation .offline-fees__row { align-items: center; font-size: 13px; color: #486954; }
+.offline-fees__share { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1fr) auto; align-items: end; gap: 10px; margin-bottom: 12px; }
+.offline-fees__share label { display: grid; gap: 5px; font-size: 13px; color: #43594d; }
+.offline-fees__share .form-input { width: 100%; min-width: 0; box-sizing: border-box; }
+@container (max-width: 480px) {
+  .offline-fees__share { grid-template-columns: 1fr auto; }
+  .offline-fees__share label:first-child { grid-column: 1 / -1; }
+}
