@@ -11,19 +11,21 @@ function focusedReportHits(reports, topic, rule, referenceYear) {
     const date = String(report.checkDate || report.date || '').slice(0, 10);
     const year = Number(report.reportYear || date.slice(0, 4));
     if (!Number.isInteger(year) || year < cutoffYear || year > referenceYear) return [];
-    const matched = (report.reportItems || []).filter(item => rule.test([
-      item.name, item.sourceSection, item.orderName, item.bodyPart, item.modality,
-      item.value, item.findings, item.diagnosis, item.conclusion,
-    ].filter(Boolean).join(' ')));
+    // Sections, orders and narrative conclusions can describe several examinations.
+    // Only the item's own name identifies which result this row contains.
+    const items = report.reportItems || [];
+    const matched = items.filter(item => rule.test(item.name || ''));
     const reportLabel = [report.title, report.screeningL2, report.screeningL3]
       .filter(Boolean).join(' ');
-    if (!matched.length && (!EXAM_TOPICS.has(topic) || !rule.test(reportLabel))) return [];
+    if (!matched.length && (items.length || !EXAM_TOPICS.has(topic) || !rule.test(reportLabel))) return [];
     const item = matched[0];
     const result = (item
-      ? [item.diagnosis, item.conclusion, item.findings, item.value].find(Boolean)
-      : '') || String(report.examConclusion || '').trim();
+      ? (EXAM_TOPICS.has(topic)
+        ? [item.diagnosis, item.conclusion, item.findings, item.value]
+        : [item.value, item.diagnosis, item.conclusion, item.findings]).find(value => value != null && value !== '')
+      : String(report.examConclusion || '').trim()) ?? '';
     return [{
-      date, year, name: item?.name || topic, result: result.slice(0, 120),
+      date, year, name: item?.name || topic, result: String(result).slice(0, 120),
       evidenceId: `RPT-${String(reportIndex + 1).padStart(3, '0')}`,
       reportId: String(report._id || ''), matchedItems: matched,
     }];

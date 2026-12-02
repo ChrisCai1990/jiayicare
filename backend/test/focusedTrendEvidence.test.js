@@ -7,6 +7,36 @@ const rules = {
   心电图: /心电图|ECG/i,
 };
 
+test('mixed annual report uses the named row for each card across years', () => {
+  const topicRules = { 心脏超声: /心脏彩超/, 同型半胱氨酸: /同型半胱氨酸/, 脂蛋白磷脂酶A2: /Lp-PLA2/i };
+  const reports = [2025, 2026].map(year => ({
+    checkDate: year + '-11-16',
+    reportItems: [
+      { name: '钾', orderName: '同型半胱氨酸、Lp-PLA2', value: '3.98' },
+      { name: '甲状腺超声检查', sourceSection: '心脏彩超及甲状腺超声', diagnosis: '甲状腺结节' },
+      { name: '心脏彩超', diagnosis: '轻度反流' },
+      { name: '同型半胱氨酸', value: '7.9', conclusion: '综合结论' },
+      { name: 'Lp-PLA2', value: '421' },
+    ],
+  }));
+  const topics = reconcileFocusedTopics([], reports, topicRules, Object.keys(topicRules), 2026);
+  assert.deepEqual(topics.map(item => item.latest), [
+    '2026-11-16 心脏彩超：轻度反流', '2026-11-16 同型半胱氨酸：7.9', '2026-11-16 Lp-PLA2：421',
+  ]);
+  for (const topic of topics) {
+    assert.equal(topic.keyChanges.length, 2);
+    assert.doesNotMatch(topic.keyChanges.join(' '), /钾|甲状腺|综合结论/);
+  }
+});
+
+test('unrelated rows and a combined report conclusion cannot supply a missing result', () => {
+  const report = { reportYear: 2026, title: '心脏彩超及甲状腺超声', examConclusion: '甲状腺结节',
+    reportItems: [{ name: '甲状腺超声', findings: '另见心脏彩超' }] };
+  assert.deepEqual(focusedReportHits([report], '心脏超声', /心脏彩超/, 2026), []);
+  report.reportItems.push({ name: '心脏彩超' });
+  assert.equal(focusedReportHits([report], '心脏超声', /心脏彩超/, 2026)[0].result, '');
+});
+
 test('report-level CTA label counts when structured item is absent', () => {
   const reports = [
     { _id: 'new', title: '冠脉CTA', checkDate: '2026/9/26', reportYear: 2026,

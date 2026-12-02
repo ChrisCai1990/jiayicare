@@ -75,11 +75,11 @@ function buildCancerEvidenceText(user, reports, referenceYear = new Date().getFu
 
 const FOCUSED_TREND_RULES = {
   心电图: /心电图|ECG|窦性心律|ST[-—]?T|ST段|T波/i,
-  心脏超声: /心脏超声|心脏彩超|超声心动图|射血分数|LVEF/i,
+  心脏超声: /心脏超声|心脏彩超|心脏彩色多普勒|超声心动图|射血分数|LVEF/i,
   冠脉CTA: /冠脉CTA|冠状动脉CTA|冠脉CT|冠状动脉CT/i,
   运动评估: /运动评估|运动负荷|运动心电|心肺运动|平板试验|踏车试验/i,
   心脏磁共振: /心脏磁共振|心脏MRI|心肌磁共振|CMR/i,
-  颈动脉超声: /颈动脉超声|颈动脉彩超|颈动脉斑块|颈动脉内中膜/i,
+  颈动脉超声: /颈动脉超声|颈动脉彩超|颈动脉彩色多普勒|颈动脉斑块|颈动脉内中膜/i,
   头颅MRI: /头颅MRI|颅脑MRI|头颅磁共振|颅脑磁共振/i,
   头颅MRA: /头颅MRA|颅脑MRA|脑血管MRA|磁共振血管成像/i,
   同型半胱氨酸: /同型半胱氨酸|\bHcy\b/i,
