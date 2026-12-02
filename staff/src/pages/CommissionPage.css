@@ -4,3 +4,11 @@
 .commission-personal strong { color: #196648; font-size: 26px; font-variant-numeric: tabular-nums; }
 .commission-personal p, .commission-personal small, .commission-personal-note { color: #4e6659; font-size: 13px; line-height: 1.55; }
 .commission-personal p { margin: 6px 0; }
+
+.commission-detail-head { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin-top:20px; }
+.commission-detail-head h2 { font-size:16px; }
+.commission-detail-scroll { overflow-x:auto; }
+.commission-detail { border-collapse:collapse; width:100%; font-size:14px; }
+.commission-detail :is(th,td) { text-align:left; padding:10px; border-bottom:1px solid #dae7e0; }
+.commission-detail th { white-space:nowrap; background:#f5f9f7; }
+.commission-detail td small { display:block; color:#52695e; }

@@ -65,3 +65,30 @@ test('offline receipts count only selected staff shares within the requested pai
   for await (const share of offlineServiceVolume({ tenantId: 'tenant', staffIds: ['one'], from: '2026-12-01', to: '2026-12-31' })) results.push(share);
   assert.deepEqual(results, [{ feeId: 'receipt', staffId: 'one', amountFen: 10000, at: new Date('2026-11-30T16:00:00Z') }]);
 });
+
+test('staff detail reconciles personal totals and scopes patient names', async t => {
+  const Fee = require('../src/models/PatientOfflineFee');
+  const User = require('../src/models/User');
+  const select = rows => ({ select: () => ({ lean: async () => rows }) });
+  const cursor = rows => ({ select: () => ({ lean: () => ({ cursor: () => rows }) }) });
+  for (const model of [PartnerTeam, PartnerTeamRelation]) t.mock.method(model, 'findOne', () => ({ lean: async () => null }));
+  for (const model of [MarketPartner, PartnerTeamEarning]) t.mock.method(model, 'find', () => select([]));
+  t.mock.method(Admin, 'find', () => select([{ _id: 'staff', name: '推广甲' }]));
+  t.mock.method(User, 'find', q => { assert.deepEqual(q._id.$in, ['visible']); return select([{ _id: 'visible', name: '客户乙' }]); });
+  const order = { _id: 'one', paidAt: new Date('2026-12-01T12:00:00Z'), paymentStatus: 'paid', paidAmount: 100, refundedAmount: 20,
+    serviceName: '咨询', referrerId: 'staff', user: 'hidden', beneficiaryName: '不可见客户' };
+  t.mock.method(Order, 'find', () => cursor([order, { ...order, _id: 'two', referrerId: 'other' }]));
+  t.mock.method(Fee, 'find', () => cursor([{ _id: 'three', paidOn: '2026-12-02', patientId: 'visible', item: '服务费', amountFen: 10000,
+    allocations: [{ staffId: 'staff', amountFen: 5000 }, { staffId: 'other', amountFen: 5000 }] }]));
+  const result = await partnerSelfOverview({ tenantId: 'tenant', personType: 'staff', personId: 'staff', month: '2026-12', visiblePatients: ['visible'] });
+  const [fee, sale] = result.personalDetails;
+  assert.equal(result.personalDetails.length, 2);
+  assert.equal(fee.customer, '客户乙');
+  assert.equal(fee.service, result.self.serviceCents);
+  assert.equal(fee.service, 5000);
+  assert.equal(sale.customer, '客户姓名受限');
+  assert.equal(sale.promoter, '推广甲');
+  assert.equal(sale.promotion, result.self.promotionCents);
+  assert.equal(sale.promotion, 8000);
+  assert.ok(!JSON.stringify(result.personalDetails).includes('不可见客户'));
+});

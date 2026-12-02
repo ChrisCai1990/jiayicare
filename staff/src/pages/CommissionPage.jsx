@@ -21,6 +21,7 @@ export default function CommissionPage() {
   const [productSharePath, setProductSharePath] = useState('')
   const [limit, setLimit] = useState(20)
   const [overview, setOverview] = useState(null)
+  const [detailFilter, setDetailFilter] = useState('all')
   const [overviewError, setOverviewError] = useState('')
   const [month, setMonth] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).format(new Date()))
 
@@ -61,6 +62,8 @@ export default function CommissionPage() {
     alert('产品小程序路径已生成并复制，可用于生成小程序卡片：\n' + res.data.path)
   }
 
+  const detailRows = (overview?.personalDetails || []).filter(row => detailFilter === 'all' || row[detailFilter] > 0)
+  const money = cents => '¥' + (cents / 100).toFixed(2)
   if (loading) return <div className="page-loading">加载中...</div>
 
   return (
@@ -86,6 +89,18 @@ export default function CommissionPage() {
               </section>
             </div>
             <p className="commission-personal-note">商城订单按付款月份统计，线下收费按到账月份统计。本人推广并提供服务时，同一笔订单可分别计入两项。</p>
+            <div className="commission-detail-head"><h2>逐笔业绩明细</h2>
+              <select aria-label="筛选业绩明细" value={detailFilter} onChange={e => setDetailFilter(e.target.value)}>
+                <option value="all">全部明细</option><option value="service">服务业绩</option><option value="promotion">推广成交</option>
+              </select><span>{detailRows.length} 笔</span></div>
+            {detailRows.length ? <div className="commission-detail-scroll"><table className="commission-detail"><thead><tr>
+              {['支付／到账时间','客户','服务／产品','净实收','推广人','服务归属人','我的服务业绩','我的推广成交额'].map(label => <th key={label}>{label}</th>)}
+            </tr></thead><tbody>{detailRows.map(row => <tr key={row.id}>
+              <td>{row.source === '线下收费' ? row.paidAt : new Date(row.paidAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</td>
+              <td>{row.customer}</td><td>{row.item || '项目未记录'}<small>{[row.source, row.method, row.reference].filter(Boolean).join(' · ')}</small></td>
+              <td>{money(row.netCents)}</td><td>{row.promoter}</td><td>{row.performers}</td>
+              <td>{row.service ? money(row.service) : '—'}</td><td>{row.promotion ? money(row.promotion) : '—'}</td>
+            </tr>)}</tbody></table></div> : <p>所选月份暂无符合条件的业绩明细。</p>}
             {overview.role === 'member' && <p>所属团队负责人：{overview.leader?.name || '—'}</p>}
             {overview.role === 'leader' && <details><summary>团队业务与负责人收益（{overview.team.memberCount} 位成员）</summary>
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 12 }}>

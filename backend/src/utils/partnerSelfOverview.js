@@ -16,7 +16,7 @@ const monthRange = month => {
   return { from, to: next };
 };
 
-async function partnerSelfOverview({ tenantId, personType, personId, month }) {
+async function partnerSelfOverview({ tenantId, personType, personId, month, visiblePatients }) {
   if (!['staff', 'partner'].includes(personType)) throw new Error('人员类型无效');
   const period = month || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai',
     year: 'numeric', month: '2-digit' }).format(new Date());
@@ -54,6 +54,8 @@ async function partnerSelfOverview({ tenantId, personType, personId, month }) {
     if (relation && (at < relation.effectiveFrom || (relation.effectiveUntil && at >= relation.effectiveUntil))) return;
     entry[activity === 'promotion' ? 'promotionCents' : 'serviceCents'] += amount;
   };
+  const details = [];
+  const includeDetails = personType === 'staff' && visiblePatients !== undefined;
   const sources = [
     ...(partnerIds.length ? [{ marketPartnerId: { $in: partnerIds } }] : []),
     ...(staffIds.length ? [{ referrerId: { $in: staffIds } },
@@ -62,7 +64,7 @@ async function partnerSelfOverview({ tenantId, personType, personId, month }) {
   ];
   const cursor = Order.find({ tenantId, paidAt: { $gte: from, $lt: to },
     paidAmount: { $gt: 0 }, paymentStatus: { $in: ['paid', 'refunded'] }, $or: sources })
-    .select('_id status tradeStatus paidAt paidAmount refundedAmount paymentStatus refundStatus marketPartnerId referrerId verifiedAt completedAt redemptions totalUnits servicePerformers fulfillerId businessAllocationsSnapshot serviceItemsSnapshot')
+    .select('user beneficiaryName serviceName specificationLabel orderNo _id status tradeStatus paidAt paidAmount refundedAmount paymentStatus refundStatus marketPartnerId referrerId verifiedAt completedAt redemptions totalUnits servicePerformers fulfillerId businessAllocationsSnapshot serviceItemsSnapshot')
     .lean().cursor();
   for await (const order of cursor) {
     if (cancellationReason(order)) continue;
@@ -71,22 +73,61 @@ async function partnerSelfOverview({ tenantId, personType, personId, month }) {
     if (!netCents) continue;
     if (order.marketPartnerId) add('partner', order.marketPartnerId, 'promotion', netCents, order.paidAt);
     else if (order.referrerId) add('staff', order.referrerId, 'promotion', netCents, order.paidAt);
-    for (const share of deliveredServiceShares(order))
+    const serviceShares = deliveredServiceShares(order);
+    for (const share of serviceShares)
       add('staff', share.staffId, 'service', share.basisCents, share.evidenceAt);
+    if (includeDetails) {
+      const promotion = !order.marketPartnerId && String(order.referrerId) === String(personId) ? netCents : 0;
+      const service = serviceShares.find(row => String(row.staffId) === String(personId))?.basisCents || 0;
+      if (promotion || service) details.push({
+        id: String(order._id), patientId: order.user, snapshot: order.beneficiaryName,
+        source: '商城订单', reference: order.orderNo, item: [order.serviceName, order.specificationLabel].filter(Boolean).join(' · '),
+        paidAt: order.paidAt, netCents, service, promotion,
+        promoterId: order.marketPartnerId || order.referrerId, partner: Boolean(order.marketPartnerId),
+        performerIds: serviceShares.map(row => row.staffId),
+      });
+    }
   }
   const { chinaDay } = require('./serviceAccess');
   let offlineServiceCents = 0;
   for await (const share of require('./offlineServiceVolume').offlineServiceVolume({
-    tenantId, staffIds: personType === 'staff' ? [personId] : [], from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
+    tenantId, details: includeDetails, staffIds: personType === 'staff' ? [personId] : [], from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
   })) {
+    if (includeDetails) details.push({ id: String(share.feeId), patientId: share.patientId, source: '线下收费',
+      item: share.item, method: share.method, paidAt: share.paidOn, netCents: share.netCents,
+      service: share.amountFen, promotion: 0, performerIds: [personId] });
     offlineServiceCents += share.amountFen;
     add('staff', share.staffId, 'service', share.amountFen, share.at);
+  }
+  let personalDetails;
+  if (includeDetails) {
+    const visible = visiblePatients && new Set(visiblePatients.map(String));
+    const allowed = id => id && (!visible || visible.has(String(id)));
+    async function nameMap(model, ids) {
+      const keys = [...new Set(ids.filter(Boolean).map(String))];
+      if (!keys.length) return new Map();
+      const rows = await model.find({ tenantId, _id: { $in: keys } }).select('_id name').lean();
+      return new Map(rows.map(row => [String(row._id), row.name]));
+    }
+    const [users, staffNames, partnerNames] = await Promise.all([
+      nameMap(require('../models/User'), details.map(row => row.patientId).filter(allowed)),
+      nameMap(Admin, details.flatMap(row => [...row.performerIds, !row.partner && row.promoterId])),
+      nameMap(MarketPartner, details.filter(row => row.partner).map(row => row.promoterId)),
+    ]);
+    personalDetails = details.map(({ patientId, snapshot, promoterId, partner, performerIds, ...row }) => ({
+      ...row, customer: allowed(patientId) ? snapshot || users.get(String(patientId)) || '姓名未记录' : '客户姓名受限',
+      promoter: promoterId ? (partner ? partnerNames : staffNames).get(String(promoterId)) || '姓名未记录' : '未记录',
+      performers: performerIds.map(id => staffNames.get(String(id)) || '姓名未记录').join('、') || '未记录',
+    })).sort((a, b) => {
+      const time = row => new Date(row.source === '线下收费' ? row.paidAt + 'T00:00:00+08:00' : row.paidAt).getTime();
+      return time(b) - time(a);
+    });
   }
   const self = totals.get(key(personType, personId));
   const members = relations.map(row => ({ personType: row.memberType,
     personId: String(row.memberId), name: names.get(key(row.memberType, row.memberId)) || '已停用人员',
     effectiveFrom: row.effectiveFrom, ...totals.get(key(row.memberType, row.memberId)) }));
-  return { month: period, role: team ? 'leader' : parentRelation ? 'member' : 'independent',
+  return { ...(includeDetails && { personalDetails }), month: period, role: team ? 'leader' : parentRelation ? 'member' : 'independent',
     leader: parentRelation ? { personType: parentRelation.leaderType,
       name: names.get(key(parentRelation.leaderType, parentRelation.leaderId)) || '已停用人员' } : null,
     self: { ...self, offlineServiceCents }, members, team: { memberCount: members.length,

@@ -8036,7 +8036,7 @@ router.get('/commission/my-overview', staffAuth, async (req, res) => {
   try {
     const data = await require('../utils/partnerSelfOverview').partnerSelfOverview({
       tenantId: req.staff.tenantId, personType: 'staff',
-      personId: req.staff._id, month: req.query.month,
+      personId: req.staff._id, month: req.query.month, visiblePatients: await getVisiblePlanPatientIds(req.staff),
     });
     res.json({ success: true, data });
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
