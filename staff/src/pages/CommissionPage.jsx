@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
 import { useStaff } from '../App'
+import './CommissionPage.css'
 import Pagination from '../components/Pagination'
 
 const STATUS_LABEL = { estimated:'预估/待满足条件', pending:'待审核', confirmed:'已确认', paid:'已结算', cancelled:'已取消' }
@@ -69,17 +70,25 @@ export default function CommissionPage() {
       </div>
 
       <div className="card" style={{ marginBottom: 24 }}>
-        <div className="card-header"><div className="card-title">我的业务量</div></div>
+        <div className="card-header"><div className="card-title">我的业务业绩</div></div>
         <div className="card-body">
           <label>查看月份 <input className="form-input" type="month" value={month}
             onChange={event => setMonth(event.target.value)} style={{ maxWidth: 190, marginLeft: 8 }} /></label>
           {overviewError && <p role="alert">{overviewError}</p>}
           {overview && <>
-            <p>{overview.role === 'leader' ? `我是团队负责人 · ${overview.team.memberCount} 位成员`
-              : overview.role === 'member' ? `所属团队负责人：${overview.leader?.name || '—'}` : '目前独立开展业务'}</p>
-            <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-              <div>本人推广业务量 <strong>¥{(overview.self.promotionCents / 100).toFixed(2)}</strong></div>
-              <div>本人服务业务量 <strong>¥{(overview.self.serviceCents / 100).toFixed(2)}</strong><div style={{ fontSize: 13 }}>其中线下收费分摊 ¥{((overview.self.offlineServiceCents || 0) / 100).toFixed(2)}</div></div>
+            <div className="commission-personal">
+              <section><h2>我的服务业绩</h2><strong>¥{(overview.self.serviceCents / 100).toFixed(2)}</strong>
+                <p>本人已完成服务的归属金额，加上线下收费中分给本人的金额。</p>
+                <small>其中线下收费分摊 ¥{((overview.self.offlineServiceCents || 0) / 100).toFixed(2)}</small>
+              </section>
+              <section><h2>我的推广成交额</h2><strong>¥{(overview.self.promotionCents / 100).toFixed(2)}</strong>
+                <p>由本人推广成交的订单，按扣除退款后的实收金额计入。</p>
+              </section>
+            </div>
+            <p className="commission-personal-note">商城订单按付款月份统计，线下收费按到账月份统计。本人推广并提供服务时，同一笔订单可分别计入两项。</p>
+            {overview.role === 'member' && <p>所属团队负责人：{overview.leader?.name || '—'}</p>}
+            {overview.role === 'leader' && <details><summary>团队业务与负责人收益（{overview.team.memberCount} 位成员）</summary>
+            <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 12 }}>
               <div>成员推广业务量 <strong>¥{(overview.team.promotionCents / 100).toFixed(2)}</strong></div>
               <div>成员服务业务量 <strong>¥{(overview.team.serviceCents / 100).toFixed(2)}</strong></div>
               <div>负责人收益应计／已发 <strong>¥{(overview.leaderEarnings.accruedCents / 100).toFixed(2)}／¥{(overview.leaderEarnings.paidCents / 100).toFixed(2)}</strong></div>
@@ -87,7 +96,7 @@ export default function CommissionPage() {
             {overview.members.length > 0 && <div style={{ marginTop: 16 }}><strong>团队成员</strong>
               {overview.members.map(item => <p key={`${item.personType}:${item.personId}`}>{item.name}（{item.personType === 'staff' ? '员工' : '市场'}） · 推广 ¥{(item.promotionCents / 100).toFixed(2)} · 服务 ¥{(item.serviceCents / 100).toFixed(2)}</p>)}
             </div>}
-            <p style={{ fontSize: 12, color: '#8AA89C' }}>业务量按净实收归属展示；推广与服务可能来自同一订单，不可相加为企业营收。负责人收益与个人佣金分别核算。</p>
+            </details>}
           </>}
         </div>
       </div>
