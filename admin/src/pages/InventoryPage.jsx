@@ -59,13 +59,13 @@ export default function InventoryPage() {
       document.getElementById('inventory-counted')?.focus({ preventScroll:true })
     })
   }
-  const startSettings = productId => {
+  const startSettings = (productId, focusId = 'inventory-sale-prices') => {
     const p = data.products.find(row => row._id === productId)
     if (!p) return
     setSettings({ productId, name:p.name || '', unit:p.inventoryTracking?.unit || '件', linkedProductIds:p.linkedProductIds || [], salePrices:p.salePrices || [], minStock:p.inventoryTracking?.minStock ?? 0, defaultCost:p.inventoryTracking?.defaultCost ?? 0, location:p.inventoryTracking?.location ?? '' })
     requestAnimationFrame(() => {
-      document.getElementById('inventory-settings-form')?.scrollIntoView({ behavior:'smooth', block:'center' })
-      document.getElementById('inventory-sale-prices')?.focus({ preventScroll:true })
+      document.getElementById(focusId)?.scrollIntoView({ behavior:'smooth', block:'center' })
+      document.getElementById(focusId)?.focus({ preventScroll:true })
     })
   }
   const saveSalePrices = async e => {
@@ -86,7 +86,10 @@ export default function InventoryPage() {
       <h2>库存概览</h2>
       <p>实物物资 {data.products.length} 项 · 已核实物资按参考成本估算库存 {money(actualValue)} · 待实盘核实 {unverifiedCount} 项 · 近 500 条记录中的商城订单 {money(mallSales)} / 医护录入消费 {money(manualSales)}</p>
       <div style={{ overflowX:'auto' }}><table className="table"><thead><tr><th>物资</th><th>类别</th><th>可用</th><th>预警</th><th>销售定价</th><th>关联服务</th><th>参考成本</th><th>存放地点</th><th>操作</th></tr></thead><tbody>
-        {data.products.map(p => <React.Fragment key={p._id}><tr><td>{p.name}</td><td>{p.inventoryTracking?.kind === 'reusable' ? '可重复使用设备' : '耗材/商品'}</td><td>{p.needsOpeningCount ? `待核实（旧账面 ${p.stock}）` : `${p.stock} ${p.inventoryTracking?.unit || ''}`}</td><td>{p.needsOpeningCount ? '待实盘核实' : Number(p.stock) <= Number(p.inventoryTracking?.minStock || 0) ? '低库存' : '-'}</td><td>{p.salePrices?.length ? p.salePrices.map(row => <div key={row.label}>{row.label} · {row.units}{p.inventoryTracking?.unit || '件'} / {money(row.price)}</div>) : <span style={{ color:'#b45309' }}>未设置</span>}</td><td>{(p.linkedProducts || []).map(x => x.name).join('、') || '未关联'}</td><td>{money(p.inventoryTracking?.defaultCost)}</td><td>{p.inventoryTracking?.location || '-'}</td><td><div style={{ display:'flex', gap:6, flexWrap:'wrap' }}><button className="btn btn-primary" type="button" onClick={() => setPriceEditor({ productId:p._id, salePrices:(p.salePrices || []).map(row => ({ label:row.label, units:row.units, price:row.price })) })}>编辑定价</button><button className="btn btn-secondary" type="button" onClick={() => startCount(p._id)}>校正库存</button></div></td></tr>
+        {data.products.map(p => <React.Fragment key={p._id}><tr><td>{p.name}</td><td>{p.inventoryTracking?.kind === 'reusable' ? '可重复使用设备' : '耗材/商品'}</td><td>{p.needsOpeningCount ? `待核实（旧账面 ${p.stock}）` : `${p.stock} ${p.inventoryTracking?.unit || ''}`}</td><td>{p.needsOpeningCount ? '待实盘核实' : Number(p.stock) <= Number(p.inventoryTracking?.minStock || 0) ? '低库存' : '-'}</td><td>{p.salePrices?.length ? p.salePrices.map(row => <div key={row.label}>{row.label} · {row.units}{p.inventoryTracking?.unit || '件'} / {money(row.price)}</div>) : <span style={{ color:'#b45309' }}>未设置</span>}</td><td>{(p.linkedProducts || []).map(x => x.name).join('、') || '未关联'}</td><td>
+          <div>{money(p.inventoryTracking?.defaultCost)}</div>
+          <button className="btn btn-secondary" type="button" onClick={() => startSettings(p._id, 'inventory-reference-cost')}>修改成本</button>
+        </td><td>{p.inventoryTracking?.location || '-'}</td><td><div style={{ display:'flex', gap:6, flexWrap:'wrap' }}><button className="btn btn-primary" type="button" onClick={() => setPriceEditor({ productId:p._id, salePrices:(p.salePrices || []).map(row => ({ label:row.label, units:row.units, price:row.price })) })}>编辑定价</button><button className="btn btn-secondary" type="button" onClick={() => startCount(p._id)}>校正库存</button></div></td></tr>
           {priceEditor.productId === p._id && <tr><td colSpan={9}><form onSubmit={saveSalePrices} style={{ maxWidth:650, padding:'12px 0' }}><strong>{p.name} · 销售定价</strong><SalePricesEditor value={priceEditor.salePrices} onChange={salePrices => setPriceEditor(current => ({ ...current, salePrices }))} unit={p.inventoryTracking?.unit || '件'} /><div style={{ display:'flex', gap:8 }}><button className="btn btn-primary" disabled={busy}>保存定价</button><button className="btn btn-secondary" type="button" onClick={() => setPriceEditor({ productId:'', salePrices:[] })}>取消</button></div></form></td></tr>}
         </React.Fragment>)}
       </tbody></table></div>
@@ -114,7 +117,7 @@ export default function InventoryPage() {
         <ProductLinksEditor products={catalog} value={settings.linkedProductIds} onChange={linkedProductIds => setSettings({ ...settings, linkedProductIds })} />
         <div id="inventory-sale-prices" tabIndex={-1}><SalePricesEditor value={settings.salePrices} onChange={salePrices => setSettings({ ...settings, salePrices })} unit={settings.unit} /></div>
         <label>最低库存<input className="form-input" type="number" min="0" value={settings.minStock} onChange={e => setSettings({ ...settings, minStock:e.target.value })} /></label>
-        <label>参考成本价<input className="form-input" type="number" min="0" step="0.01" value={settings.defaultCost} onChange={e => setSettings({ ...settings, defaultCost:e.target.value })} /></label>
+        <label>参考成本价（元/{settings.unit || '件'}）<input id="inventory-reference-cost" className="form-input" required type="number" min="0" step="0.01" value={settings.defaultCost} onChange={e => setSettings({ ...settings, defaultCost:e.target.value })} /></label>
         <input className="form-input" placeholder="存放地点" value={settings.location} onChange={e => setSettings({ ...settings, location:e.target.value })} />
         <button className="btn btn-primary" disabled={busy || !settings.productId}>保存设置</button>
       </form>
