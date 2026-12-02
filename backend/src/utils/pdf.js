@@ -254,7 +254,7 @@ async function renderSinglePage(pdfBuffer, pageNum, dpi = 96) {
 }
 
 // Derive every crop from the rendered bitmap, including rotated and non-A4 pages.
-async function renderPageSlices(pdfBuffer, pageNum, dpi, count, horizontal, splitRatio) {
+async function renderPageSlices(pdfBuffer, pageNum, dpi, count, horizontal, splitRatio, includeTop = false) {
   const Jimp = require('jimp-compact');
   const page = await renderSinglePage(pdfBuffer, pageNum, dpi);
   if (!page) throw new Error(`第${pageNum}页未生成图像`);
@@ -268,8 +268,14 @@ async function renderPageSlices(pdfBuffer, pageNum, dpi, count, horizontal, spli
   for (let i = 0; i < count; i++) {
     const start = Math.max(0, edges[i] - (i ? overlap : 0));
     const end = Math.min(length, edges[i + 1] + (count === 4 && i < count - 1 ? overlap : 0));
-    const crop = horizontal ? image.clone().crop(0, start, width, end - start)
+    let crop = horizontal ? image.clone().crop(0, start, width, end - start)
       : image.clone().crop(start, 0, end - start, height);
+    if (includeTop && i > 0) {
+      const headerHeight = edges[1];
+      const header = image.clone().crop(0, 0, width, headerHeight);
+      crop = new Jimp(width, headerHeight + 12 + crop.bitmap.height, 0xffffffff)
+        .blit(header, 0, 0).blit(crop, 0, headerHeight + 12);
+    }
     const buffer = await new Promise((resolve, reject) => crop.quality(90).getBuffer(Jimp.MIME_JPEG, (error, data) => error ? reject(error) : resolve(data)));
     slices.push(buffer.toString('base64'));
   }
@@ -280,8 +286,8 @@ function renderSinglePageRegions(pdfBuffer, pageNum, dpi = 160) {
   return renderPageSlices(pdfBuffer, pageNum, dpi, 2, true, 0.55);
 }
 
-function renderSinglePageBands(pdfBuffer, pageNum, dpi = 160) {
-  return renderPageSlices(pdfBuffer, pageNum, dpi, 4, true);
+function renderSinglePageBands(pdfBuffer, pageNum, dpi = 160, includeTop = false) {
+  return renderPageSlices(pdfBuffer, pageNum, dpi, 4, true, undefined, includeTop);
 }
 
 function renderSinglePageColumns(pdfBuffer, pageNum, dpi = 180) {
