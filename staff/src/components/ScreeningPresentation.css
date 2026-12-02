@@ -12,8 +12,13 @@
 .screening-slide-body { max-width: 52em; margin: auto; padding: .75em 4vw 2em; line-height: 1.45; overflow-wrap: anywhere; }
 .screening-slide-body h2 { font-size: 1.25em; margin: 0 0 .25em; }
 .screening-slide-years { font-size: 16px; margin-bottom: .75em; }
-.screening-slide-record { display: grid; grid-template-columns: minmax(7em, 22%) minmax(0, 1fr); gap: .65em; padding: .55em 0; border-top: 1px solid #cfddd5; }
+.screening-slide-record { display: block; padding: .55em 0; border-top: 1px solid #cfddd5; }
 .screening-slide-record small { display: block; color: #526b5f; }
 .screening-slide-record p { white-space: pre-wrap; margin: 0 0 .15em; }
 .screening-slide-record summary { cursor: pointer; font-size: .7em; color: #446c57; }
-@media (max-width: 640px) { .screening-slide-record { grid-template-columns: 1fr; gap: .15em; } }
+.screening-year-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(100%, 10em), 1fr); overflow-x: auto; gap: .6em; align-items: start; padding-bottom: .35em; }
+.screening-year-column { min-width: 0; padding-inline: .35em; }
+.screening-year-column h3 { margin: 0; padding: .25em 0; font-size: 1em; color: #285e49; border-bottom: 2px solid #8eb6a0; }
+.screening-slide-record > div:first-child { margin-bottom: .25em; font-size: .8em; }
+.screening-result-abnormal { color: #ad202b; margin-block: .3em; }
+@media (max-width: 640px) { .screening-year-columns { grid-auto-columns: minmax(min(75%, 9em), 1fr); } }

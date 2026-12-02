@@ -11,21 +11,26 @@ function PresentationRecord({ record }) {
   const items = record.reportItems || []
   const summaries = [...new Set([record.note, ...Object.values(record.examMainConclusions || {}), record.examConclusion].filter(Boolean))]
   const details = items.map(item => ({
-    name: item.name,
+    name: item.name, status: item.status,
     lines: [...new Set([item.conclusion, item.diagnosis, item.findings,
       [item.value, item.unit].filter(v => v != null && v !== '').join(' '),
       item.referenceRange && '参考范围：' + item.referenceRange].filter(Boolean))],
   }))
-  const hasDetails = record.examDescription || details.some(item => item.name || item.lines.length)
+  const abnormal = details.filter(item => item.status === 'abnormal')
+  const other = details.filter(item => item.status !== 'abnormal')
+  const hasDetails = record.examDescription || other.some(item => item.name || item.lines.length)
   const detailContent = <>
     {record.examDescription && <p>{record.examDescription}</p>}
-    {details.map((item, index) => <div key={index}><b>{item.name}</b>{item.lines.map(line => <p key={line}>{line}</p>)}</div>)}
+    {other.map((item, index) => <div key={index}><b>{item.name}</b>{item.lines.map(line => <p key={line}>{line}</p>)}</div>)}
   </>
   return <article className="screening-slide-record">
     <div><b>{record.checkDate || undated}</b>{record.hospital && <small>{record.hospital}</small>}</div>
     <div>{summaries.map(line => <p key={line}>{line}</p>)}
+      {abnormal.map((item, index) => <div key={index} className="screening-result-abnormal">
+        <strong>异常 · {item.name}</strong>{item.lines.map(line => <p key={line}>{line}</p>)}
+      </div>)}
       {hasDetails && (summaries.length ? <details><summary>查看检查明细</summary>{detailContent}</details> : detailContent)}
-      {!hasDetails && !summaries.length && <p>未记录检查结论</p>}
+      {!abnormal.length && !hasDetails && !summaries.length && <p>未记录检查结论</p>}
     </div>
   </article>
 }
@@ -45,7 +50,7 @@ export default function ScreeningPresentation({ categories, tree, sortRecords, a
   })
   const current = pages[Math.min(page, pages.length - 1)]
   const records = open && current ? sortRecords(current.records) : []
-  const years = [...new Set(records.map(yearOf))]
+  const years = [...new Set(records.map(yearOf))].sort()
 
   function go(next) {
     setPage(next)
@@ -110,7 +115,12 @@ export default function ScreeningPresentation({ categories, tree, sortRecords, a
             <label key={year}><input type="checkbox" checked={!hiddenYears.includes(year)}
               disabled={!hiddenYears.includes(year) && hiddenYears.length === years.length - 1}
               onChange={() => setHiddenYears(prev => prev.includes(year) ? prev.filter(y => y !== year) : [...prev, year])} /> {year}</label>)}</div>}
-          {records.filter(record => !hiddenYears.includes(yearOf(record))).map(record => <PresentationRecord key={record._id} record={record} />)}
+          <div className="screening-year-columns" aria-label="按年份左右对比" tabIndex={0}>
+            {years.filter(year => !hiddenYears.includes(year)).map(year => <section key={year} className="screening-year-column">
+              <h3>{year === undated ? year : year + '年'}</h3>
+              {records.filter(record => yearOf(record) === year).map(record => <PresentationRecord key={record._id} record={record} />)}
+            </section>)}
+          </div>
         </section>
       </>}
     </dialog>
