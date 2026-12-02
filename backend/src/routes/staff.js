@@ -147,6 +147,7 @@ router.use('/followups', require('./followUpServices'));
 router.use('/followups', require('./annualCheckupPreparation'));
 router.use('/report-followups', require('./reportFollowUps')({ getVisiblePlanPatientIds }));
 router.use('/marketing', require('./visitorLeads')({ getVisiblePlanPatientIds }));
+router.use('/patients', require('./patientOfflineFees')({ getVisiblePlanPatientIds }));
 router.use('/patients', require('./coreHealthArchive')({ getVisiblePlanPatientIds }));
 router.use('/patients', require('./diseaseActivity')({ getVisiblePlanPatientIds }));
 router.use('/patients', require('./diseaseStages')({ getVisiblePlanPatientIds }));

@@ -1,0 +1,20 @@
+const mongoose = require('mongoose');
+
+const schema = new mongoose.Schema({
+  _id: String, // One client-generated UUID per submission, retained on retry.
+  tenantId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Tenant' },
+  patientId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' },
+  recordedBy: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Admin' },
+  recorderName: String,
+  item: { type: String, required: true, maxlength: 80 },
+  amountFen: { type: Number, required: true, min: 1 },
+  method: { type: String, required: true, enum: ['转账', '扫码收款'] },
+  paidOn: { type: String, required: true },
+  serviceFrom: String,
+  serviceTo: String,
+  reference: { type: String, maxlength: 160 },
+}, { timestamps: true });
+schema.plugin(require('../utils/tenantScope').tenantScopePlugin);
+schema.index({ tenantId: 1, patientId: 1, paidOn: -1, createdAt: -1 });
+
+module.exports = mongoose.model('PatientOfflineFee', schema);

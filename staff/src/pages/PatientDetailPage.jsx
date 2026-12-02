@@ -61,6 +61,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { staffAPI, psychologyAPI, API_ORIGIN } from '../api'
 import { useToast, useStaff } from '../App'
 import { useAiWorkbench } from '../components/AiWorkbenchProvider'
+import PatientOfflineFees from '../components/PatientOfflineFees'
 import PatientInventoryConsumption from '../components/PatientInventoryConsumption'
 import FollowUpModal from '../components/FollowUpModal'
 import MonitoringFollowUpFields, { isStaffMonitoringFollowUp, initialMonitoringMeasurement, monitoringSubmission } from '../components/MonitoringFollowUpFields'
@@ -2286,6 +2287,7 @@ export default function PatientDetailPage() {
   const [reportPage, setReportPage] = useState(1)
   const [openReportActionId, setOpenReportActionId] = useState(null)
   const [patientOrders, setPatientOrders] = useState([])
+  const [offlineTotal, setOfflineTotal] = useState(null)
   const [inventoryConsumption, setInventoryConsumption] = useState({ patientId: '', manual: [] })
   const [scheduleBookingContext, setScheduleBookingContext] = useState(null)
   const [patientOrdersLoading, setPatientOrdersLoading] = useState(false)
@@ -11867,7 +11869,7 @@ export default function PatientDetailPage() {
           ? inventoryConsumption.manual.filter(entry => entry.type === 'manual_sale' && new Date(entry.createdAt).getFullYear() === thisYear)
             .reduce((sum, entry) => sum + Number(entry.units || 0) * Number(entry.unitPrice || 0), 0)
           : 0
-        const yearTotal = orderYearTotal + manualYearTotal
+        const yearTotal = orderYearTotal + manualYearTotal + (offlineTotal?.patientId === id ? offlineTotal.amount : 0)
         const includedServices = packageEntitlements.length ? packageEntitlements.flatMap(entitlement => {
           const pools = new Map((entitlement.rights?.sharedEntitlementPools || []).map(pool => [pool.key, pool]))
           return (entitlement.rights?.productEntitlements || []).map((right, index) => {
@@ -11927,6 +11929,7 @@ export default function PatientDetailPage() {
         }
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <PatientOfflineFees key={id} patientId={id} onTotal={setOfflineTotal} />
             <PatientInventoryConsumption patientId={id} onDataChange={(patientId, data) => setInventoryConsumption({ patientId, manual: data.manual || [] })} />
             {/* 账户概览 */}
             <div className="card">
