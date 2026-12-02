@@ -1,4 +1,4 @@
-const { offlineServiceVolume } = require('../utils/offlineServiceVolume');
+const { offlineServiceVolume, offlinePromotions } = require('../utils/offlineServiceVolume');
 const router = require('express').Router();
 const mongoose = require('mongoose');
 const adminAuth = require('../middleware/adminAuth');
@@ -261,6 +261,8 @@ router.get('/business-volume', async (req, res) => {
   }
   for await (const share of offlineServiceVolume({ tenantId, from, to, staffIds }))
     add(atRelation('staff', share.staffId, share.at), 'service', share.amountFen);
+  for await (const fee of offlinePromotions({ tenantId, from, to, staffIds }))
+    add(atRelation('staff', fee.recordedBy, new Date(fee.paidOn + 'T00:00:00+08:00')), 'promotion', fee.amountFen);
   const rows = [...totals.values()].sort((a, b) => b.amountCents - a.amountCents);
   res.json({ success: true, data: rows });
 });
@@ -299,6 +301,8 @@ router.get('/people-volume', async (req, res) => {
   }
   for await (const share of offlineServiceVolume({ tenantId: req.admin.tenantId, from, to }))
     add('staff', share.staffId, 'service', share.feeId, share.amountFen);
+  for await (const fee of offlinePromotions({ tenantId: req.admin.tenantId, from, to }))
+    add('staff', fee.recordedBy, 'promotion', fee._id, fee.amountFen);
   const rows = [...totals.values()].sort((a, b) => b.amountCents - a.amountCents);
   const [staff, partners] = await Promise.all([
     Admin.find({ tenantId: req.admin.tenantId, _id: { $in: rows.filter(row => row.personType === 'staff')

@@ -104,15 +104,29 @@ async function partnerSelfOverview({ tenantId, personType, personId, month, star
   }
   const { chinaDay } = require('./serviceAccess');
   let offlineServiceCents = 0;
+  const offlineDetails = new Map();
   for await (const share of require('./offlineServiceVolume').offlineServiceVolume({
     tenantId, details: includeDetails, staffIds: personType === 'staff' ? [personId] : [], from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
   })) {
-    if (includeDetails) details.push({ id: String(share.feeId), patientId: share.patientId, source: '线下收费',
+    if (includeDetails) offlineDetails.set(String(share.feeId), { promoterName: share.promoterName, id: String(share.feeId), patientId: share.patientId, source: '线下收费',
       item: share.item, method: share.method, paidAt: share.paidOn, netCents: share.netCents,
       service: share.amountFen, promotion: 0, performerIds: [personId] });
     offlineServiceCents += share.amountFen;
     add('staff', share.staffId, 'service', share.amountFen, share.at);
   }
+  for await (const fee of require('./offlineServiceVolume').offlinePromotions({
+    tenantId, staffIds, from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
+  })) {
+    const promoterId = fee.recordedBy;
+    add('staff', promoterId, 'promotion', fee.amountFen, new Date(fee.paidOn + 'T00:00:00+08:00'));
+    if (includeDetails && String(promoterId) === String(personId)) {
+      const id = String(fee._id);
+      const row = offlineDetails.get(id) || { id, patientId: fee.patientId, source: '线下收费', item: fee.item, method: fee.method,
+        paidAt: fee.paidOn, netCents: fee.amountFen, service: 0, performerIds: (fee.allocations || []).map(a => a.staffId) };
+      offlineDetails.set(id, { ...row, promotion: fee.amountFen, promoterName: fee.recorderName, promoterId });
+    }
+  }
+  for (const row of offlineDetails.values()) details.push(row);
   let personalDetails;
   if (includeDetails) {
     const visible = visiblePatients && new Set(visiblePatients.map(String));
@@ -130,7 +144,7 @@ async function partnerSelfOverview({ tenantId, personType, personId, month, star
     ]);
     personalDetails = details.map(({ patientId, snapshot, promoterId, partner, performerIds, ...row }) => ({
       ...row, customer: allowed(patientId) ? snapshot || users.get(String(patientId)) || '姓名未记录' : '客户姓名受限',
-      promoter: promoterId ? (partner ? partnerNames : staffNames).get(String(promoterId)) || '姓名未记录' : '未记录',
+      promoter: row.promoterName || (promoterId ? (partner ? partnerNames : staffNames).get(String(promoterId)) || '姓名未记录' : '未记录'),
       performers: performerIds.map(id => staffNames.get(String(id)) || '姓名未记录').join('、') || '未记录',
     })).sort((a, b) => {
       const time = row => new Date(row.source === '线下收费' ? row.paidAt + 'T00:00:00+08:00' : row.paidAt).getTime();

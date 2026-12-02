@@ -6,10 +6,10 @@ async function* offlineServiceVolume({ tenantId, from, to, staffIds, details = f
   const query = { tenantId, 'allocations.staffId': staffIds ? { $in: staffIds } : { $exists: true } };
   if (from || to) query.paidOn = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
   const selected = staffIds && new Set(staffIds.map(String));
-  for await (const fee of Fee.find(query).select(details ? 'paidOn allocations patientId item amountFen method' : 'paidOn allocations').lean().cursor()) {
+  for await (const fee of Fee.find(query).select(details ? 'paidOn allocations patientId item amountFen method recorderName' : 'paidOn allocations').lean().cursor()) {
     for (const share of fee.allocations) {
       if (!selected || selected.has(String(share.staffId))) yield {
-        ...(details && { patientId: fee.patientId, item: fee.item, netCents: fee.amountFen, paidOn: fee.paidOn, method: fee.method }),
+        ...(details && { promoterName: fee.recorderName, patientId: fee.patientId, item: fee.item, netCents: fee.amountFen, paidOn: fee.paidOn, method: fee.method }),
         feeId: fee._id, staffId: share.staffId, amountFen: share.amountFen,
         at: new Date(fee.paidOn + 'T00:00:00+08:00'),
       };
@@ -17,4 +17,11 @@ async function* offlineServiceVolume({ tenantId, from, to, staffIds, details = f
   }
 }
 
-module.exports = { offlineServiceVolume };
+async function* offlinePromotions({ tenantId, from, to, staffIds }) {
+  if (staffIds && !staffIds.length) return;
+  const query = { tenantId, recordedBy: staffIds ? { $in: staffIds } : { $ne: null } };
+  if (from || to) query.paidOn = { ...(from && { $gte: from }), ...(to && { $lte: to }) };
+  yield* Fee.find(query).select('paidOn amountFen patientId item method recordedBy recorderName allocations.staffId').lean().cursor();
+}
+
+module.exports = { offlineServiceVolume, offlinePromotions };

@@ -113,7 +113,7 @@ export default function CommissionPage() {
                 <small>其中线下收费分摊 ¥{((overview.self.offlineServiceCents || 0) / 100).toFixed(2)}</small>
               </section>
               <section><h2>我的推广成交额</h2><strong>¥{(overview.self.promotionCents / 100).toFixed(2)}</strong>
-                <p>本人推广订单的净实收金额，已扣除退款。</p>
+                <p>本人推广的商城订单净实收，加上本人登记的线下实收。</p>
               </section>
             </div>
             <p className="commission-personal-note">商城订单按付款日期统计，线下收费按到账日期统计。本人推广并提供服务时，同一笔订单可分别计入两项。</p>
