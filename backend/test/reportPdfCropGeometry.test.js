@@ -26,6 +26,10 @@ for (const rotation of [0, 90]) {
     const page = await decode(await renderSinglePage(pdf, 1, 96));
     assert.equal(Math.max(page.bitmap.width, page.bitmap.height), 1800);
     assert.equal(page.bitmap.width > page.bitmap.height, rotation === 90);
+    const labBands = await renderSinglePageBands(pdf, 1, 96, true);
+    const finalBand = await decode(labBands[3]);
+    assert.ok(finalBand.bitmap.height > page.bitmap.height / 2);
+    assert.ok(Jimp.intToRGBA(finalBand.getPixelColor(finalBand.bitmap.width - 8, finalBand.bitmap.height - 8)).r < 30);
     for (const [render, count] of [[renderSinglePageBands, 4], [renderSinglePageRegions, 2], [renderSinglePageColumns, 2]]) {
       const slices = await render(pdf, 1, 96);
       assert.equal(slices.length, count);

@@ -19431,6 +19431,8 @@ async function runReportParseControlled(reportId) {
       Object.assign(imagePageEvidence, savedProgress?.imagePageEvidence || {});
       const nextPage = Math.max(1, Number(savedProgress?.nextPage) || 1);
       const knownTotalPages = await getPdfPageCountFromBuffer(pdfBuf);
+      const singleLabPage = knownTotalPages === 1 && !isLargeScannedPdf && !isComprehensiveCheckup && !isPrescriptionReport
+        && (report.documentCategory === 'lab_report' || (!report.documentCategory && ['blood', 'bloodTest'].includes(report.type)));
       const printedPages = new Map();
       if (!isPrescriptionReport && require('../utils/shawPrintedReport').canReadPrintedReport(report)) {
         const api = require('../utils/reportOcrWords');
@@ -19505,6 +19507,7 @@ async function runReportParseControlled(reportId) {
                 batchResults[i] = { pageType: 'template_skip', skipPage: true, items: [], _templateSkip: true };
                 continue;
               }
+              let timeoutMs = FIRST_PASS_TIMEOUT_MS;
               for (let attempt = 0; attempt < FIRST_PASS_ATTEMPTS; attempt++) {
                 try {
                   const firstPassPrompt = report.type === 'body_comp'
@@ -19513,9 +19516,10 @@ async function runReportParseControlled(reportId) {
                       + (useShaoyifuTemplate ? shaoyifuTemplate.promptForPage(pageNum) : '')
                       + (useZheyiTemplate ? zheyiTemplate.promptForPage(pageNum) : '');
                   const firstPassModel = report.type === 'body_comp' ? 'qwen-vl-max' : VL_MODEL;
-                  const text = await parseImage(batchImages[i], firstPassPrompt, { sourcePage: pageNum, isUrl: false, model: firstPassModel, maxTokens: FIRST_PASS_MAX_TOKENS, timeoutMs: FIRST_PASS_TIMEOUT_MS });
+                  const text = await parseImage(batchImages[i], firstPassPrompt, { sourcePage: pageNum, isUrl: false, model: firstPassModel, maxTokens: FIRST_PASS_MAX_TOKENS, timeoutMs });
                   const p = safeParseJSON(text);
                   if (p) {
+                    delete p.missingLabBands;
                     batchResults[i] = p;
                     await MedicalReport.findByIdAndUpdate(reportId, { $set: { [`parseJob.firstPassPages.${pageNum}`]: p } });
                     break;
@@ -19524,15 +19528,19 @@ async function runReportParseControlled(reportId) {
                 } catch (e) {
                   rethrowAiControl(e);
                   if (['AI_PAGE_BUDGET_PAUSED', 'AI_PAGE_CIRCUIT_PAUSED'].includes(e.code)) break;
-                  if (isComprehensiveCheckup && ['AI_TIMEOUT', 'AI_OUTPUT_LENGTH'].includes(e.code)) {
+                  if (singleLabPage && attempt === 0 && e.code === 'AI_TIMEOUT') {
+                    timeoutMs = 120000;
+                    continue;
+                  }
+                  if ((isComprehensiveCheckup || singleLabPage) && ['AI_TIMEOUT', 'AI_OUTPUT_LENGTH'].includes(e.code)) {
                     try {
                       const fallbackPrompt = reportParsePrompt
                         + (useShaoyifuTemplate ? shaoyifuTemplate.promptForPage(pageNum) : '')
                         + (useZheyiTemplate ? zheyiTemplate.promptForPage(pageNum) : '');
                       const splitPage = await parseAnnualPageBands({
-                        renderBands: () => renderSinglePageBands(pdfBuf, pageNum, 160),
+                        renderBands: () => renderSinglePageBands(pdfBuf, pageNum, 160, singleLabPage),
                         parseImage, parseJSON: safeParseJSON, mergeItems: mergeCoverageAuditItems,
-                        prompt: fallbackPrompt, pageNum, model: VL_MODEL,
+                        prompt: fallbackPrompt, pageNum, model: VL_MODEL, allowPartialLab: singleLabPage,
                       });
                       batchResults[i] = splitPage;
                       await MedicalReport.findByIdAndUpdate(reportId, { $set: { [`parseJob.firstPassPages.${pageNum}`]: splitPage } });
@@ -19555,6 +19563,12 @@ async function runReportParseControlled(reportId) {
           for (let i = 0; i < batchResults.length; i++) {
             const p = batchResults[i];
             const pageNum = batchIndex * BATCH_SIZE + i + 1;
+            if (singleLabPage && p?.missingLabBands?.length) {
+              recordPageEvidence(imagePageEvidence, pageNum, {
+                status: 'needs_review', message: `第${pageNum}页从上到下共4段，第${p.missingLabBands.join('、')}段识别不完整，请对照原件核对。`,
+              });
+              failedPageNumbers.add(pageNum);
+            }
             if (!p) {
               failedPageNumbers.add(pageNum);
               if (isLargeScannedPdf && report.type !== 'body_comp') qualityRetryPages.add(pageNum);
@@ -20139,7 +20153,7 @@ async function runReportParseControlled(reportId) {
         imagePageEvidence,
         aiSummary:   reviewedSummary,
         aiStatus:    allFailed ? 'failed' : 'pending',
-        parseJob:    { startedAt, status: allFailed ? 'failed' : isLargeScannedPdf && failedPageList.length ? 'partial' : 'completed', completedAt: new Date(), message: `${failedPages || textCoverage?.uncoveredRows || imageEvidenceNeedsReview ? '识别待核对' : '识别完成'}：${totalPageCount}页，提取${classified.length}项${failedPages ? `；识别失败${failedPages}页${failedPageLabel}` : ''}${textCoverage?.uncoveredRows ? `；文字层至少${textCoverage.uncoveredRows}行待核对` : ''}`,
+        parseJob:    { startedAt, status: allFailed ? 'failed' : (isLargeScannedPdf || singleLabPage) && failedPageList.length ? 'partial' : 'completed', completedAt: new Date(), message: `${failedPages || textCoverage?.uncoveredRows || imageEvidenceNeedsReview ? '识别待核对' : '识别完成'}：${totalPageCount}页，提取${classified.length}项${failedPages ? `；识别失败${failedPages}页${failedPageLabel}` : ''}${textCoverage?.uncoveredRows ? `；文字层至少${textCoverage.uncoveredRows}行待核对` : ''}`,
           failedPages: failedPageList, ...(textCoverage ? { textCoverage } : {}) },
         institution, checkDate: resolvedCheckDate, reportYear: resolvedCheckDate ? Number(resolvedCheckDate.slice(0, 4)) : null,
       });
