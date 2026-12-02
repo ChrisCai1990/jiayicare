@@ -11,7 +11,7 @@ const PurchaseDelivery = require('../models/StaffPlannerPurchaseDelivery');
 const FollowUp = require('../models/FollowUp');
 const Order = require('../models/Order');
 const { assignedIds, canStaffAccess, canUseGroupModule, needsStaffReply, same } = require('./inAppServiceGroupPolicy');
-const { unreadCount } = require('./staffPushUnreadCount');
+const { unreadCount, pendingRegistrationScope } = require('./staffPushUnreadCount');
 const { CHANNELS, pushReady, assignee } = require('./staffPushCore');
 const { createStaffPushTransport } = require('./staffPushTransport');
 
@@ -149,6 +149,33 @@ async function sendPurchase(item, sender = transport(), countUnread = unreadCoun
     await finishPurchase('failed', 'provider_unconfirmed');
   }
 }
+async function sendRegistrations(config, sender = transport(), countUnread = unreadCount) {
+  const activeDevices = await Device.find({ tokenExpiresAt: { $gt: new Date() } }).select('_id staffId tenantId').lean();
+  if (!activeDevices.length) return;
+  const planners = await Admin.find({ _id: { $in: activeDevices.map(d => d.staffId) },
+    role: 'healthPlanner', staffStatus: 'active', mustChangePassword: { $ne: true } }).select('_id tenantId role').lean();
+  const byId = new Map(planners.map(staff => [String(staff._id), staff]));
+  for (const device of activeDevices) {
+    const staff = byId.get(String(device.staffId));
+    if (!staff || !same(staff.tenantId, device.tenantId)) continue;
+    const scope = pendingRegistrationScope(staff);
+    const key = String(staff._id) + ':' + device._id;
+    const filter = { ...scope, createdAt: { $gte: config.startAt }, registrationPushDevices: { $ne: key } };
+    const next = await User.findOne(filter).sort({ createdAt: 1 }).select('_id').lean();
+    if (!next) continue;
+    const count = await countUnread(staff);
+    const target = await Device.findOne({ _id: device._id, tenantId: staff.tenantId, staffId: staff._id,
+      tokenExpiresAt: { $gt: new Date() } }).select('+token').lean();
+    if (!target) continue;
+    const claimed = await User.updateOne({ ...filter, _id: next._id }, { $addToSet: { registrationPushDevices: key } });
+    if (!claimed.modifiedCount) continue;
+    try {
+      await sender.send(target.token, count, '有新客户注册，请打开工作台查看。');
+    } catch {
+      console.error('[staff-push] registration delivery unconfirmed');
+    }
+  }
+}
 async function tick() {
   const config = pushReady();
   if (!config || running) return;
@@ -221,6 +248,7 @@ async function tick() {
         if (item) await sendPurchase(item);
       }
     }
+    await sendRegistrations(config);
   } finally { running = false; }
 }
 function start() {
@@ -230,4 +258,4 @@ function start() {
   const timer = setInterval(run, 10000);
   timer.unref();
 }
-module.exports = { enqueue, enqueueGroup, send, sendGroup, sendOrder, sendPurchase, tick, start };
+module.exports = { enqueue, enqueueGroup, send, sendGroup, sendOrder, sendPurchase, sendRegistrations, tick, start };

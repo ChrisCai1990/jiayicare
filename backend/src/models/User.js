@@ -37,6 +37,7 @@ const userSchema = new mongoose.Schema({
   smoking:  { type: String, default: '' },
   drinking: { type: String, default: '' },
   exercise: { type: String, default: '' },
+  registrationPushDevices: { type: [String], default: undefined, select: false },
   registrationTaskStatus: { type: String, enum: ['pending', 'completed'], select: false },
   onboardingCompleted: { type: Boolean, default: false },
   onboardingCompletedAt: { type: Date, default: null }, // 完成首次登录建档的时间，用于分批推送问卷计时
