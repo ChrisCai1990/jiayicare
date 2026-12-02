@@ -149,7 +149,7 @@ test('Mongo integration: concurrent reservations, timeout accounting, circuits a
       let sent = 0;
       const send = async () => { sent++; const error = new Error('sensitive provider echo'); error.code = 'AI_TIMEOUT'; throw error; };
       await assert.rejects(run(options, send)); await assert.rejects(run(options, send));
-      await assert.rejects(createBudgetRunner(store, () => date)(options, send), error => error.code === 'AI_CIRCUIT_PAUSED');
+      await assert.rejects(createBudgetRunner(store, () => date)(options, send), error => error.code === 'AI_PAGE_CIRCUIT_PAUSED');
       assert.equal(sent, 2);
       const day = await collection('ai_budget_counters').findOne({ _id: 'day:2026-09-12' });
       assert.equal(day.tokens, estimateTokens(options.messages, options.maxTokens).total * 2);
@@ -255,6 +255,14 @@ test('Mongo integration: concurrent reservations, timeout accounting, circuits a
           assert.equal((await request(`/tenant-reports/${reportId}/resume`, {}, tenantAdminId)).status, 409);
           const changed = await collection('medicalreports').findOne({ _id: reportId });
           assert.equal(changed.parseJob.status, 'processing');
+          const blocked = new mongoose.Types.ObjectId();
+          const circuit = 'qwen:fixture:report:' + blocked + ':page:1';
+          await collection('medicalreports').insertOne({ _id: blocked, tenantId, aiStatus: 'failed', parseJob: { status: 'failed' } });
+          await collection('ai_circuits').insertOne({ _id: circuit, paused: true, failures: 5 });
+          assert.deepEqual((await (await request('/tenant-paused-reports', null, tenantAdminId)).json()).data.map(row => row.id), [String(blocked)]);
+          assert.equal((await request(`/tenant-reports/${blocked}/resume`, {}, tenantAdminId)).status, 200);
+          assert.equal((await collection('ai_circuits').findOne({ _id: circuit })).paused, false);
+          assert.equal((await request(`/tenant-reports/${blocked}/resume`, {}, tenantAdminId)).status, 409);
         } finally { staffRouter.scheduleReportParse = originalSchedule; }
       } finally {
         if (previousSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = previousSecret;
