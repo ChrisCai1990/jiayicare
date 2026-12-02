@@ -14,6 +14,7 @@ sections[].clinicalText 只能是该栏目文字原文，保持原字、数字�
 对于甲状腺超声双栏（包括页首续页），另分别把左栏所见和右栏结论逐字写入 printedFindings、printedDiagnosis，缺栏留空；clinicalText 同时按左栏全文、换行、右栏全文的顺序保留。
 双栏检查的实测值、正常值及右栏结论均按原句转录；C13呼气试验的测定值和正常值属于同一检查，保留比较符、正负号和小数。宫颈细胞学中英文结论同属一栏。
 页首续页的“报告部分/报告部份”是页眉。即使未重印项目标题，也要将下一检查标题之前的左右两栏分别按所见、结论顺序转录到同一段 clinicalText，title 留空。
+血常规并排检验表各自按本栏表头逐行转录，分别核对计数和百分比行，将紧贴项目缩写的结果数字单独填入value。
 检验表格按真实印刷行写入 sections[].rows，每行分别填写原文项目名、结果、单位、参考范围；任何字段不清楚则留空，不得借用相邻行。叙述性所见和诊断写入 clinicalText；没有表格行时 rows=[]。栏目顺序按页面阅读顺序，不依赖医院或固定模板。
 严格返回 JSON：{"hasMedicalImages":true,"readability":"clear","sections":[{"title":"原件栏目标题","clinicalText":"该栏目叙述原文或空字符串","printedFindings":"","printedDiagnosis":"","rows":[{"name":"","value":"","unit":"","referenceRange":""}]}]}。没有印刷检查文字和表格行时 sections=[]。`;
 
@@ -352,6 +353,16 @@ function createReportImageParser(parseImage, { onEvidence = () => {}, report = {
     const raw = await parseImage(source, prompt, modelOptions);
     const parsed = parseJSON(raw);
     if (!parsed || !Array.isArray(parsed.items)) return raw;
+    // Some CBC layouts print the RDW result flush against its abbreviation.
+    for (const item of parsed.items) {
+      if (!['lab', 'data'].includes(item?.itemType)) continue;
+      const joined = String(item.name || '').match(/^(.*[(（]\s*RDW\s*[-－]\s*(?:SD|CV)\s*[)）]|RDW[-－](?:SD|CV))\s*(\d+(?:\.\d+)?)\s*$/i);
+      if (!joined) continue;
+      const value = String(item.value ?? '').trim();
+      if (value && (!/^\d+(?:\.\d+)?$/.test(value) || Number(value) !== Number(joined[2]))) continue;
+      item.name = joined[1].trim();
+      item.value = joined[2];
+    }
     // Only this guard may attach verification metadata; model/source-provided flags are untrusted.
     delete parsed.imageEvidence;
     const needsCheck = report.type === 'annual' || report.documentCategory === 'physical_exam'

@@ -715,3 +715,13 @@ test('first-pass thyroid item never retains an unrelated cardiac heading from an
     { title: '心脏彩超', clinicalText: item.diagnosis },
   ] }).items, []);
 });
+
+test('separate an attached RDW result without overwriting a conflicting reading', async () => {
+  const name = '红细胞分布宽度SD(RDW-SD)';
+  const items = ['', '40.3', '42'].map(value => ({ name: name + '40.30', value, itemType: 'lab' }));
+  const parse = createReportImageParser(async () => JSON.stringify({ items }));
+  const result = JSON.parse(await parse('source', 'prompt'));
+  assert.deepEqual(result.items.map(row => [row.name, row.value]), [
+    [name, '40.30'], [name, '40.30'], [name + '40.30', '42'],
+  ]);
+});

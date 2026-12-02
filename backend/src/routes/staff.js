@@ -20172,7 +20172,12 @@ async function runReportParseControlled(reportId) {
               (it.itemType === 'imaging' && (!str(it.findings) || /^[\-—－–]+$/.test(str(it.findings))))
               || (it.itemType !== 'imaging' && (!str(it.value) || /^[\-—－–]+$/.test(str(it.value))))
             ).map(it => str(it.name)).filter(Boolean);
-            const auditPrompt = `${PAGE_COVERAGE_AUDIT_PROMPT}\n\n首轮已提取项目：${firstNames.length ? firstNames.join('、') : '无（请重点核对是否整张漏识别）'}\n结果需复核的已有项目：${incompleteNames.length ? incompleteNames.join('、') : '无'}。对文字检查，即使首轮已有一段所见，也逐段复读原图下方全部编号结果，用原项目名输出完整原文findings；明确的诊断/结论才放相应字段。数值检验结果放value。`;
+            const hasEosinophilCount = firstNames.some(name => /EO#|嗜酸性粒细胞(?:数|计数|绝对值)/i.test(name));
+            const hasEosinophilRate = firstNames.some(name => /EO[%％]|嗜酸性粒细胞(?:比率|比值|百分比|百分率)/i.test(name));
+            const cbcHint = hasEosinophilCount && !hasEosinophilRate
+              ? '请独立核对分类计数下方的比率各行，尤其查看原件是否印有嗜酸性粒细胞比率（EO%）。只在本栏可读到该行及结果时输出；不能从计数推算。'
+              : '';
+            const auditPrompt = `${PAGE_COVERAGE_AUDIT_PROMPT}${cbcHint}\n\n首轮已提取项目：${firstNames.length ? firstNames.join('、') : '无（请重点核对是否整张漏识别）'}\n结果需复核的已有项目：${incompleteNames.length ? incompleteNames.join('、') : '无'}。对文字检查，即使首轮已有一段所见，也逐段复读原图下方全部编号结果，用原项目名输出完整原文findings；明确的诊断/结论才放相应字段。数值检验结果放value。`;
             const auditText = await parseImage(activeBuffer.toString('base64'), auditPrompt, { sourcePage: imageIndex + 1, isUrl: false, model: 'qwen-vl-max', maxTokens: 4096 });
             const auditPage = safeParseJSON(auditText);
             if (auditPage && Array.isArray(auditPage.items)) {
