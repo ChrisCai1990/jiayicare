@@ -18,7 +18,7 @@ function receiptForStaff(fee, staffId) {
   const { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt } = fee;
   const myVolumeFen = (fee.allocations || []).reduce((sum, share) =>
     String(share.staffId) === String(staffId) ? sum + share.amountFen : sum, 0);
-  return { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen };
+  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen };
 }
 
 module.exports = ({ getVisiblePlanPatientIds }) => {
@@ -71,6 +71,9 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       try { businessRows = business.normalizeRows(req.body.businessAllocations, amountFen); }
       catch (error) { return res.status(400).json({ message: error.message }); }
     }
+    const specificationLabel = req.body.specificationLabel ?? '';
+    if (typeof specificationLabel !== 'string' || (itemProductId && (shares.length || businessRows?.length)))
+      return res.status(400).json({ message: '商城商品由系统自动归属，请刷新后登记' });
     const receiptNumber = reference.normalize('NFKC').trim().toUpperCase();
     const receiptKey = receiptNumber ? [String(req.feeScope.tenantId), receiptNumber]
       : [String(req.feeScope.tenantId), String(req.feeScope.patientId), 'submission', submissionId.toLowerCase()];
@@ -84,6 +87,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       });
       const savedShares = new Map((data?.allocations || []).map(row => [String(row.staffId), row.amountFen]));
       if (!matches) return false;
+      if (itemProductId) return (data.specificationLabel || '') === specificationLabel;
       if (businessRows) {
         const previous = (data.businessAllocations || []).map(row => ({ businessType: row.businessType, teamRole: row.teamRole, amountFen: row.amountFen, childProductId: String(row.childProductId || ''), shareBps: row.shareBps }));
         return (data.businessAllocations || !savedShares.size) && JSON.stringify(previous) === JSON.stringify(businessRows);
@@ -97,8 +101,11 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         if (previous) return sameReceipt(previous) ? res.json({ success: true, data: receiptForStaff(previous, req.staff._id) }) : res.status(409).json({ message: '该笔收费已登记，请核对收费明细' });
       }
       if (itemProductId) {
-        const product = await require('../models/Product').findOne({ _id: itemProductId, tenantId: req.feeScope.tenantId, status: 'on' }).select('name').lean();
+        const product = await require('../models/Product').findOne({ _id: itemProductId, tenantId: req.feeScope.tenantId, status: 'on' }).select('name businessAllocations servicePrices serviceItems').lean();
         if (!product || product.name.trim() !== fields.item) return res.status(400).json({ message: '商城产品已变更，请重新打开登记并选择' });
+        if ((product.servicePrices?.length || specificationLabel) && !product.servicePrices?.some(row => row.label === specificationLabel))
+          return res.status(400).json({ message: '请选择有效的收费规格' });
+        businessRows = business.catalogRows(product, specificationLabel, amountFen);
       }
       if (businessRows?.length) {
         ({ businessAllocations, allocations } = await business.resolveRows(businessRows, req.feePatient));
@@ -114,7 +121,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
           staffId, amountFen, staffName: byId.get(staffId).name, role: byId.get(staffId).role,
         }));
       }
-      const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, itemProductId, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
+      const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, itemProductId, specificationLabel, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
       res.status(201).json({ success: true, data: receiptForStaff(data, req.staff._id) });
     } catch (error) {
       if (error.statusCode === 400) return res.status(400).json({ message: error.message });
@@ -125,6 +132,19 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         res.json({ success: true, data: receiptForStaff(data, req.staff._id) });
       } catch (lookupError) { next(lookupError); }
     }
+  });
+  router.get(path + '/catalog', staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize, async (req, res, next) => {
+    try {
+      const products = await require('../models/Product').find({ tenantId: req.feeScope.tenantId, status: 'on' })
+        .sort({ sortOrder: 1 }).select('name category subtitle originalPrice businessAllocations servicePrices serviceItems').lean();
+      const { catalogRules } = require('../utils/offlineFeeBusinessAllocations');
+      res.set('Cache-Control', 'no-store').json({ success: true, data: { products: products.map(p => ({
+        id: String(p._id), name: p.name, category: p.category, subtitle: p.subtitle, price: p.originalPrice,
+        configured: !!catalogRules(p, '').length, servicePrices: (p.servicePrices || []).map(row => ({
+          label: row.label, price: row.price, configured: !!catalogRules(p, row.label).length,
+        })),
+      })) } });
+    } catch (error) { next(error); }
   });
   return router;
 };

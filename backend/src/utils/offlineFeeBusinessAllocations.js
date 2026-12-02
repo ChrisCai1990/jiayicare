@@ -32,6 +32,22 @@ function normalizeRows(rows, total) {
   return result;
 }
 
+function catalogRules(product, label) {
+  const rows = require('./productBusinessAllocations').snapshot(product, label);
+  if (rows.length) return rows;
+  return product.serviceItems?.some(row => row.revenueSharePercent > 0) ? product.serviceItems : [];
+}
+
+function catalogRows(product, label, amountFen) {
+  const rules = catalogRules(product, label);
+  if (!rules.length) return [];
+  const shares = require('./businessRevenueAllocation').allocations({ businessAllocationsSnapshot: rules }, amountFen);
+  if (!shares) throw invalid('商城商品的业务归属配置不完整，请核对后再登记');
+  return normalizeRows(shares.filter(row => row.amountCents !== 0).map(row => ({
+    businessType: row.businessType, teamRole: row.teamRole, childProductId: String(row.childProductId || ''), amountFen: row.amountCents,
+  })), amountFen);
+}
+
 async function resolveRows(rows, patient) {
   const tenantId = patient.tenantId;
   const ids = [...new Set(rows.map(row => row.childProductId).filter(Boolean))];
@@ -69,4 +85,4 @@ async function resolveRows(rows, patient) {
   return { businessAllocations, allocations: [...byPerson.values()] };
 }
 
-module.exports = { normalizeRows, resolveRows };
+module.exports = { normalizeRows, resolveRows, catalogRules, catalogRows };

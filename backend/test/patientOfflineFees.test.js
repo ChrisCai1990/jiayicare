@@ -92,11 +92,13 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   t.mock.method(require('../src/models/Product'), 'findOne', query => {
     assert.equal(String(query.tenantId), String(tenantId));
     assert.equal(query.status, 'on');
-    return { select: () => ({ lean: async () => catalogName ? { name: catalogName } : null }) };
+    return { select: () => ({ lean: async () => catalogName ? { name: catalogName, businessAllocations: [{ key: 'nutrition', name: '营养', teamRole: 'nutritionist', revenueSharePercent: 100 }] } : null }) };
   });
   const catalogFee = { ...entry, item: catalogName, itemProductId: String(productId), submissionId: require('node:crypto').randomUUID() };
   assert.equal((await call('post', catalogFee)).code, 201);
   assert.equal(String(rows.at(-1).itemProductId), String(productId));
+  assert.equal(String(rows.at(-1).allocations[0].staffId), String(otherStaff));
+  assert.equal(rows.at(-1).allocations[0].amountFen, 12345);
   catalogName = '';
   assert.equal((await call('post', catalogFee)).code, 200);
   assert.equal((await call('post', { ...catalogFee, submissionId: require('node:crypto').randomUUID() })).code, 400);
@@ -148,4 +150,13 @@ test('percent allocation tracks receipts and distributes cent differences determ
   const mixed = [{ businessType: 'enterprise', amountFen: 101 }, { businessType: 'service', teamRole: 'nutritionist', shareBps: 5000, amountFen: 102 }];
   assert.equal(normalizeRows(mixed, 203)[0].amountFen, 101);
   assert.throws(() => normalizeRows(mixed, 205));
+});
+
+test('selected catalog price apportions the actual receipt using mall weights', () => {
+  const { catalogRows } = require('../src/utils/offlineFeeBusinessAllocations');
+  const rules = [{ key: 'service', name: '服务', teamRole: 'nutritionist', revenueSharePercent: 75 },
+    { key: 'resource', name: '资源', businessType: 'enterprise', revenueSharePercent: 25 }];
+  const product = { businessAllocations: [], servicePrices: [{ label: '年度', businessAllocations: rules }] };
+  assert.deepEqual(catalogRows(product, '年度', 8000).map(row => row.amountFen), [6000, 2000]);
+  assert.deepEqual(catalogRows(product, '', 8000), []);
 });

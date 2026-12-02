@@ -7,6 +7,7 @@ const schema = new mongoose.Schema({
   recordedBy: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Admin' },
   recorderName: String,
   item: { type: String, required: true },
+  specificationLabel: String,
   itemProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
   amountFen: { type: Number, required: true, min: 1 },
   listPriceFen: { type: Number, min: 1 },
