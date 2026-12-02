@@ -23,6 +23,11 @@ function attributionLabel(row) {
   return team || (row.businessType ? '服务团队' : '个人服务业绩');
 }
 
+async function activePromoter(id, tenantId) {
+  if (!mongoose.isObjectIdOrHexString(id)) return null;
+  return require('../models/Admin').findOne({ _id: id, tenantId, staffStatus: { $in: [null, 'active'] } }).select('name').lean();
+}
+
 function receiptForStaff(fee, staffId) {
   const { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt } = fee;
   const myVolumeFen = (fee.allocations || []).reduce((sum, share) =>
@@ -35,7 +40,7 @@ function receiptForStaff(fee, staffId) {
     label: attributionLabel(row), recipient: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
     amountFen: row.amountFen, percent: row.shareBps != null ? row.shareBps / 100 : 100 * row.amountFen / amountFen,
   })) : undefined;
-  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, handoffRevision: fee.handoffRevision || 0, handoffs: (fee.handoffs || []).map(({ at, actorName, label, fromName, toName, amountFen, reason }) => ({ at, actorName, label, fromName, toName, amountFen, reason })) }) };
+  return { _id, item, promoterName: fee.promoterName || fee.recorderName, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, promoterId: fee.promoterId || fee.recordedBy, handoffRevision: fee.handoffRevision || 0, handoffs: (fee.handoffs || []).map(({ at, actorName, label, fromName, toName, amountFen, reason }) => ({ at, actorName, label, fromName, toName, amountFen, reason })) }) };
 }
 
 module.exports = ({ getVisiblePlanPatientIds }) => {
@@ -96,7 +101,9 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       : [String(req.feeScope.tenantId), String(req.feeScope.patientId), 'submission', submissionId.toLowerCase()];
     const receiptId = createHash('sha256').update(JSON.stringify(receiptKey)).digest('hex');
     const fields = { item: item.trim(), amountFen, listPriceFen, discountReason: amountFen < listPriceFen ? discountReason.trim() : '', method, paidOn, reference: receiptNumber };
+    const promoterId = req.body.promoterId || req.staff._id;
     const sameReceipt = data => {
+      if (data && String(data.initialPromoterId || data.recordedBy) !== String(promoterId)) return false;
       const matches = data && String(data.itemProductId || '') === String(itemProductId || '') && Object.entries(fields).every(([key, value]) => {
         if (key === 'listPriceFen') return (data.listPriceFen ?? data.amountFen) === value;
         if (key === 'discountReason') return (data.discountReason || '') === value;
@@ -139,7 +146,9 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
           staffId, amountFen, staffName: byId.get(staffId).name, role: byId.get(staffId).role,
         }));
       }
-      const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, itemProductId, specificationLabel, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
+      const promoter = String(promoterId) === String(req.staff._id) ? req.staff : await activePromoter(promoterId, req.feeScope.tenantId);
+      if (!promoter) return res.status(400).json({ message: '请选择本机构在岗的推广人' });
+      const data = await Fee.create({ initialPromoterId: promoter._id, promoterId: promoter._id, promoterName: promoter.name, _id: receiptId, ...req.feeScope, ...fields, itemProductId, specificationLabel, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
       res.status(201).json({ success: true, data: receiptForStaff(data, req.staff._id) });
     } catch (error) {
       if (error.statusCode === 400) return res.status(400).json({ message: error.message });
@@ -163,6 +172,29 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         })),
       })) } });
     } catch (error) { next(error); }
+  });
+  const promotionAccess = [staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize];
+  router.get(path + '/promoters', ...promotionAccess, async (req, res, next) => {
+    try {
+      const data = await require('../models/Admin').find({ tenantId: req.feeScope.tenantId, staffStatus: { $in: [null, 'active'] } }).select('name').sort({ name: 1 }).lean();
+      res.set('Cache-Control', 'no-store').json({ success: true, data });
+    } catch (err) { next(err); }
+  });
+  router.post(path + '/:feeId/promoter', ...promotionAccess, async (req, res, next) => {
+    try {
+      const { promoterId, previousId, reason } = req.body;
+      if (!mongoose.isObjectIdOrHexString(previousId) || previousId === promoterId || typeof reason !== 'string' || !reason.trim() || reason.length > 300)
+        return res.status(400).json({ message: '请核对实际推广人并填写更正原因' });
+      const person = await activePromoter(promoterId, req.feeScope.tenantId);
+      if (!person) return res.status(400).json({ message: '请选择本机构在岗的推广人' });
+      const data = await Fee.findOneAndUpdate({ ...req.feeScope, _id: req.params.feeId, recordedBy: req.staff._id,
+        $or: [{ promoterId: previousId }, ...(String(req.staff._id) === previousId ? [{ promoterId: null }] : [])] },
+        { $set: { promoterId: person._id, promoterName: person.name }, $push: { promotionHistory: {
+          fromId: previousId, toId: person._id, actorId: req.staff._id, at: new Date(), reason: reason.trim(),
+        } } }, { new: true }).lean();
+      if (!data) return res.status(409).json({ message: '仅原经办人可更正，请刷新后核对当前归属' });
+      res.json({ success: true, data: receiptForStaff(data, req.staff._id) });
+    } catch (err) { next(err); }
   });
   const handoffPath = path + '/:feeId/shares/:index/handoff';
   const handoffAccess = [staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize, async (req, res, next) => {

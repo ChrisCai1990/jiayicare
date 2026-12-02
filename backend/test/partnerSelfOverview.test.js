@@ -78,7 +78,7 @@ test('staff detail reconciles personal totals and scopes patient names', async t
   const order = { _id: 'one', paidAt: new Date('2026-12-01T12:00:00Z'), paymentStatus: 'paid', paidAmount: 100, refundedAmount: 20,
     serviceName: '咨询', referrerId: 'staff', user: 'hidden', beneficiaryName: '不可见客户' };
   t.mock.method(Order, 'find', () => cursor([order, { ...order, _id: 'two', referrerId: 'other' }]));
-  t.mock.method(Fee, 'find', () => cursor([{ _id: 'three', paidOn: '2026-12-02', patientId: 'visible', item: '服务费', amountFen: 10000, recordedBy: 'staff', recorderName: '推广甲',
+  t.mock.method(Fee, 'find', () => cursor([{ _id: 'three', paidOn: '2026-12-02', patientId: 'visible', item: '服务费', amountFen: 10000, recordedBy: 'planner', recorderName: '代录人', promoterId: 'staff', promoterName: '推广甲',
     allocations: [{ staffId: 'staff', amountFen: 5000 }, { staffId: 'other', amountFen: 5000 }] }]));
   const result = await partnerSelfOverview({ tenantId: 'tenant', personType: 'staff', personId: 'staff', month: '2026-12', visiblePatients: ['visible'] });
   const [fee, sale] = result.personalDetails;

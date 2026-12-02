@@ -87,6 +87,17 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.deepEqual(otherView.attributionLabels, ['健管专员团队']);
   assert.equal((await call('post', split)).code, 200);
   assert.equal((await call('post', { ...split, allocations: [] })).code, 409);
+  t.mock.method(require('../src/models/Admin'), 'findOne', q => {
+    assert.equal(String(q.tenantId), String(tenantId));
+    return { select: () => ({ lean: async () => String(q._id) === String(otherStaff) ? { _id: otherStaff, name: '实际推广人' } : null }) };
+  });
+  const delegated = { ...entry, submissionId: require('node:crypto').randomUUID(), promoterId: String(otherStaff) };
+  const delegatedResult = await call('post', delegated);
+  assert.equal(delegatedResult.code, 201);
+  assert.equal(delegatedResult.body.data.promoterName, '实际推广人');
+  assert.equal(delegatedResult.body.data.recorderName, '经办人');
+  assert.equal((await call('post', delegated)).code, 200);
+  assert.equal((await call('post', { ...delegated, promoterId: '' })).code, 409);
   const productId = new mongoose.Types.ObjectId();
   t.mock.method(require('../src/models/Product'), 'find', query => {
     assert.equal(String(query.tenantId), String(tenantId));

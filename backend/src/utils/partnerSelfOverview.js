@@ -117,13 +117,13 @@ async function partnerSelfOverview({ tenantId, personType, personId, month, star
   for await (const fee of require('./offlineServiceVolume').offlinePromotions({
     tenantId, staffIds, from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
   })) {
-    const promoterId = fee.recordedBy;
+    const promoterId = fee.promoterId || fee.recordedBy;
     add('staff', promoterId, 'promotion', fee.amountFen, new Date(fee.paidOn + 'T00:00:00+08:00'));
     if (includeDetails && String(promoterId) === String(personId)) {
       const id = String(fee._id);
       const row = offlineDetails.get(id) || { id, patientId: fee.patientId, source: '线下收费', item: fee.item, method: fee.method,
         paidAt: fee.paidOn, netCents: fee.amountFen, service: 0, performerIds: (fee.allocations || []).map(a => a.staffId) };
-      offlineDetails.set(id, { ...row, promotion: fee.amountFen, promoterName: fee.recorderName, promoterId });
+      offlineDetails.set(id, { ...row, promotion: fee.amountFen, promoterName: fee.promoterName || fee.recorderName, promoterId });
     }
   }
   for (const row of offlineDetails.values()) details.push(row);

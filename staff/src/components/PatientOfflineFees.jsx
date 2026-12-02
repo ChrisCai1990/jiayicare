@@ -2,6 +2,45 @@ import React, { useEffect, useState } from 'react'
 import './PatientOfflineFees.css'
 import { staffAPI } from '../api'
 
+function PromoterField({ patientId, previousId }) {
+  const [people, setPeople] = useState(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let current = true
+    setError('')
+    staffAPI.getFeePromoters(patientId).then(result => { if (current) setPeople(result.data) })
+      .catch(err => { if (current) setError(err.message) })
+    return () => { current = false }
+  }, [patientId, attempt])
+  return <label>实际推广人<select className="form-input" name="promoterId" required={!!previousId} defaultValue="">
+    <option value="">{previousId ? '选择实际推广人' : '本人（录入人）'}</option>
+    {(people || []).filter(person => person._id !== previousId).map(person => <option key={person._id} value={person._id}>{person.name}</option>)}
+  </select>{error && <span role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>重试</button></span>}</label>
+}
+
+function CorrectPromoter({ patientId, fee, onSaved, onCancel }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(e) {
+    e.preventDefault()
+    if (busy) return
+    const fields = Object.fromEntries(new FormData(e.currentTarget))
+    setBusy(true)
+    try {
+      const result = await staffAPI.correctFeePromoter(patientId, fee._id, { ...fields, previousId: fee.promoterId })
+      onSaved(result.data)
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+  return <form className="offline-fees__form" onSubmit={submit}><fieldset disabled={busy} className="offline-fees__fields">
+    <PromoterField patientId={patientId} previousId={fee.promoterId} />
+    <label>更正原因<input className="form-input" name="reason" required maxLength={300} /></label>
+  </fieldset>{error && <p role="alert">{error}</p>}<div className="offline-fees__actions">
+    <button className="btn btn-primary btn-sm" disabled={busy}>保存推广归属</button>
+    <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onCancel}>取消</button>
+  </div></form>
+}
+
 function FeeHandoff({ patientId, fee, index, onCancel, onSaved }) {
   const [people, setPeople] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -45,6 +84,7 @@ function FeeHandoff({ patientId, fee, index, onCancel, onSaved }) {
 }
 
 export default function PatientOfflineFees({ patientId, onTotal }) {
+  const [promotionEdit, setPromotionEdit] = useState(null)
   const [editing, setEditing] = useState(null)
   const [rows, setRows] = useState(null)
   const [submissionId, setSubmissionId] = useState('')
@@ -167,6 +207,7 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
           </div>
           <label>定价（元）<input className="form-input" name="listPrice" type="number" required min="0.01" max="999999999.99" step="0.01" value={listPrice} onChange={e => setListPrice(e.target.value)} /></label>
           <label>实收金额（元）<input className="form-input" name="amount" value={amount} onChange={e => setActual(e.target.value === listPrice ? null : e.target.value)} type="number" required min="0.01" max="999999999.99" step="0.01" /></label>
+          <PromoterField patientId={patientId} />
           <label className="payment-field">收款方式<select className="form-input" name="method" required defaultValue=""><option value="">请选择</option><option>转账</option><option>扫码收款</option></select></label>
           <label className="payment-field">到账日期<input className="form-input" type="date" name="paidOn" required defaultValue={today} /></label>
           {amount && Number(amount) < Number(listPrice) && <label className="reason-field">折扣原因<input className="form-input" name="discountReason" required maxLength={500} /></label>}
@@ -185,7 +226,13 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
       {rows?.map(row => <div key={row._id} className="offline-fees__record">
         <div className="offline-fees__row"><strong>{[row.item, row.specificationLabel].filter(Boolean).join(' · ')}</strong><span className="offline-fees__amount">实收 ¥{(row.amountFen / 100).toFixed(2)}</span></div>
         <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span></div>
-        <div className="offline-fees__attribution"><b>推广金额归属</b><span>{row.recorderName || '姓名未记录'}</span><strong>¥{(row.amountFen / 100).toFixed(2)}</strong></div>
+        <div className="offline-fees__attribution"><b>推广金额归属</b><span>{row.promoterName || row.recorderName || '姓名未记录'}</span><strong>¥{(row.amountFen / 100).toFixed(2)}</strong>
+          {row.promoterId && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPromotionEdit(row._id)}>更正推广人</button>}
+        </div>
+        {promotionEdit === row._id && <CorrectPromoter patientId={patientId} fee={row} onCancel={() => setPromotionEdit(null)} onSaved={updated => {
+          setRows(previous => previous.map(record => record._id === updated._id ? updated : record))
+          setPromotionEdit(null)
+        }} />}
         {row.recorderShares?.length > 0 ? <div className="offline-fees__split-table"><table>
           <caption>整笔收费归属明细</caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th><th>操作</th></tr></thead>
           <tbody>{row.recorderShares.map((share, index) => <tr key={index}><td>{share.label}</td><td>{share.recipient}</td>
