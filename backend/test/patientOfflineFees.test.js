@@ -57,6 +57,12 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal(saved.body.data.listPriceFen, 15000);
   assert.equal(saved.body.data.amountFen, 12345);
   assert.equal(saved.body.data.discountReason, '续费优惠');
+  const entry = { ...body, reference: '', submissionId: require('node:crypto').randomUUID() };
+  const attempts = await Promise.all([call('post', entry), call('post', entry)]);
+  assert.deepEqual(attempts.map(reply => reply.code).sort(), [200, 201]);
+  assert.equal(attempts[0].body.data._id, attempts[1].body.data._id);
+  assert.equal((await call('post', { ...entry, amount: '1' })).code, 409);
+  assert.equal((await call('post', { ...entry, submissionId: require('node:crypto').randomUUID() })).code, 201);
   const otherTenant = new mongoose.Types.ObjectId();
   assert.equal((await call('get', null, otherTenant)).code, 404);
   assert.equal((await call('post', body, otherTenant)).code, 404);
