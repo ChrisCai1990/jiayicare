@@ -10,13 +10,14 @@ const StaffRole = require('../models/StaffRole');
 // 自定义角色是叠加的可选限制层，不影响未启用这套功能的员工。superadmin 始终放行。
 //
 // 用法：router.get('/plans', staffAuth, checkPermission('plans', 'view'), handler)
-function checkPermission(moduleKey, action) {
+function checkPermission(moduleKey, action, { failClosed = false } = {}) {
   return async (req, res, next) => {
     try {
       if (req.staff.role === 'superadmin' || req.staff.role === 'platformSuper') return next();
       if (!req.staff.customRoleId) return next();
 
       const role = await StaffRole.findById(req.staff.customRoleId).select('permissions').lean();
+      if (!role && failClosed) return res.status(403).json({ success: false, message: '角色权限无法确认' });
       if (!role) return next(); // 角色被删了，不因数据不一致挡住正常使用
 
       const setting = role.permissions?.[moduleKey]?.[action];
@@ -29,6 +30,7 @@ function checkPermission(moduleKey, action) {
     } catch (err) {
       // 权限查询本身出错不应该导致整个功能不可用，记录但放行
       console.error('[checkPermission] 权限校验异常：', err.message);
+      if (failClosed) return res.status(503).json({ success: false, message: '暂时无法核实权限，请稍后重试' });
       next();
     }
   };
