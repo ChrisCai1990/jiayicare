@@ -65,3 +65,33 @@ test('quarterly service does not receive annual renewal reminder', async () => {
   });
   assert.equal(writes, 0);
 });
+
+test('nutrition expiry follows the current advisor dates, supports separate dates and retries both recipients once', async () => {
+  const user = { _id: 'patient', tenantId: 'tenant', assignedNutritionist: 'nutritionist', serviceExpiry: '2026-12-04' };
+  const messages = new Map(), tasks = new Map();
+  const upsert = rows => async (filter, operation) => {
+    const key = String(filter._id);
+    if (rows.has(key)) return { upsertedCount: 0 };
+    rows.set(key, operation.$setOnInsert);
+    return { upsertedCount: 1 };
+  };
+  const models = {
+    User: { find: () => ({ select() { return this; }, lean: async () => [user] }) },
+    Message: { updateOne: upsert(messages) }, FollowUp: { updateOne: upsert(tasks) },
+    Admin: { findOne: filter => ({ select() { return this; }, lean: async () => filter._id === 'nutritionist' && filter.tenantId === 'tenant' ? { _id: filter._id } : null }) },
+    resolve: async () => ({ active: false }),
+  };
+  const scan = day => scanServiceExpiryPush(new Date(day + 'T03:00:00Z'), models);
+  assert.equal(await scan('2026-12-04'), 0);
+  user.serviceExpiry = '2026-12-07';
+  assert.equal(await scan('2026-12-05'), 0);
+  assert.equal(await scan('2026-12-08'), 1);
+  assert.equal(await scan('2026-12-09'), 0);
+  assert.equal(messages.size, 1); assert.equal(tasks.size, 1);
+  assert.equal([...tasks.values()][0].assignedTo, 'nutritionist');
+  user.nutritionService = { enabled: false, end: '2026-12-10' };
+  assert.equal(await scan('2026-12-11'), 0);
+  user.nutritionService.enabled = true;
+  assert.equal(await scan('2026-12-11'), 1);
+  assert.equal(tasks.size, 2);
+});
