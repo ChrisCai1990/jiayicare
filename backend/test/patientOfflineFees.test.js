@@ -66,7 +66,7 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal((await call('post', { ...entry, submissionId: require('node:crypto').randomUUID() })).code, 201);
   t.mock.method(require('../src/models/Admin'), 'find', filter => {
     assert.equal(String(filter.tenantId), String(tenantId));
-    return { select: () => ({ lean: async () => [staffId, otherStaff].filter(id => filter._id.$in.includes(String(id)))
+    return { select: () => ({ lean: async () => [staffId, otherStaff].filter(id => filter._id.$in.map(String).includes(String(id)))
       .map(id => ({ _id: id, name: '服务人员', role: 'healthManager' })) }) };
   });
   const split = { ...entry, submissionId: require('node:crypto').randomUUID(), allocations: [
@@ -79,6 +79,35 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal(first.body.data.allocations[1].amountFen, 2345);
   assert.equal((await call('post', split)).code, 200);
   assert.equal((await call('post', { ...split, allocations: [] })).code, 409);
+  const productId = new mongoose.Types.ObjectId();
+  t.mock.method(require('../src/models/Product'), 'find', query => {
+    assert.equal(String(query.tenantId), String(tenantId));
+    return { select: () => ({ lean: async () => [{ _id: productId, name: '产品一' }] }) };
+  });
+  let teamLookups = 0;
+  t.mock.method(require('../src/models/Team'), 'find', query => {
+    teamLookups++;
+    assert.equal(query.name, '金霞组');
+    assert.equal(String(query.tenantId), String(tenantId));
+    return { select: () => ({ limit: () => ({ lean: async () => [{ mentorId: staffId }] }) }) };
+  });
+  const businessEntry = { ...entry, submissionId: require('node:crypto').randomUUID(), businessAllocations: [
+    { businessType: 'service', teamRole: 'medicalAssistant', amountFen: 8000 },
+    { businessType: 'product', teamRole: 'healthManager', childProductId: String(productId), amountFen: 3000 },
+    { businessType: 'enterprise', amountFen: 1345 },
+  ] };
+  const businessResult = await call('post', businessEntry);
+  assert.equal(businessResult.code, 201);
+  assert.equal(businessResult.body.data.businessAllocations[0].fallbackTeam, '金霞组');
+  assert.equal(businessResult.body.data.businessAllocations[1].productName, '产品一');
+  assert.equal(businessResult.body.data.businessAllocations[2].staffId, undefined);
+  assert.deepEqual(businessResult.body.data.allocations.map(row => row.amountFen), [11000]);
+  assert.equal((await call('post', businessEntry)).code, 200);
+  assert.equal(teamLookups, 1);
+  const { resolveRows } = require('../src/utils/offlineFeeBusinessAllocations');
+  const direct = await resolveRows([businessEntry.businessAllocations[0]], { tenantId, assignedMedicalAssistant: otherStaff });
+  assert.equal(String(direct.allocations[0].staffId), String(otherStaff));
+  assert.equal(teamLookups, 1);
   const otherTenant = new mongoose.Types.ObjectId();
   assert.equal((await call('get', null, otherTenant)).code, 404);
   assert.equal((await call('post', body, otherTenant)).code, 404);

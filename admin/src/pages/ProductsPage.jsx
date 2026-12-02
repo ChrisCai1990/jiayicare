@@ -1,3 +1,4 @@
+import PERFORMER_ROLE_OPTIONS from '../../../shared/productAllocationRoles.cjs'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { adminAPI, API_ORIGIN } from '../api'
@@ -131,16 +132,7 @@ function PerformanceRuleForm({ rule, onChange }) {
 }
 
 // ── 多服务岗位绩效（一个产品由多岗位协同服务，每岗位占实付价%）──────────
-const PERFORMER_ROLE_OPTIONS = [
-  { value: 'familyDoctor', label: '健康顾问' },
-  { value: 'nutritionist', label: '营养师' },
-  { value: 'healthManager', label: '健管专员' },
-  { value: 'medicalAssistant', label: '就医专员' },
-  { value: 'psychologist', label: '心理咨询师' },
-  { value: 'rehabSpecialist', label: '运动复健师' },
-  { value: 'specialist', label: '专科医师' },
-  { value: 'tcmDoctor', label: '中医师' },
-]
+
 const ROLE_LABEL_MAP = Object.fromEntries(PERFORMER_ROLE_OPTIONS.map(o => [o.value, o.label]))
 const allocationItemName = (item, products) => item.businessType === 'product'
   ? (products.find(product => String(product._id) === String(item.childProductId))?.name || item.name || '')

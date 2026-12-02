@@ -14,6 +14,10 @@ const schema = new mongoose.Schema({
   paidOn: { type: String, required: true },
   serviceFrom: String,
   serviceTo: String,
+  businessAllocations: { type: [new mongoose.Schema({
+    businessType: String, teamRole: String, amountFen: Number, childProductId: mongoose.Schema.Types.ObjectId,
+    productName: String, staffId: mongoose.Schema.Types.ObjectId, staffName: String, fallbackTeam: String,
+  }, { _id: false })], default: undefined },
   allocations: { type: [new mongoose.Schema({
     staffId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
     staffName: String, role: String, amountFen: { type: Number, required: true, min: 1 },
