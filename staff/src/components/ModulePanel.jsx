@@ -1,3 +1,5 @@
+import assistanceTemplates from '../../../shared/annualAssistanceTemplate.cjs'
+import { AssistanceCatalog, AssistanceTemplateField } from './AssistanceTemplateField'
 import HealthDataPlanFields from './HealthDataPlanFields'
 import AnnualLifestyleLink from './AnnualLifestyleLink'
 import annualNutrition from '../../../shared/annualNutrition.cjs'
@@ -223,6 +225,7 @@ function MedicalExpertPicker({ field, value, onChange }) {
 // ── 单条记录编辑区（多条模块用）─────────────────────────────────────
 export function RecordEditor({ def, record, onChange, onDelete, index, total, executionReviewChanges = [], issues = [], visitCandidates = [], onShareVisit, onSelectVisitLeader, onFollowVisit }) {
   const [open, setOpen] = useState(index === 0 && total === 1)
+  const catalog = useContext(AssistanceCatalog)
   const soleVisitLeaderKey = visitCandidates.length === 1 ? visitCandidates[0].key : ''
   const medicalVisit = visitCandidates.find(candidate => candidate.moduleKey === 'medical_treatment' && candidate.row.visitGroupId === record.visitGroupId && record.visitGroupId)
   useEffect(() => {
@@ -274,8 +277,12 @@ export function RecordEditor({ def, record, onChange, onDelete, index, total, ex
             <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #D7E4DD' }}><b>服务安排</b><div style={{ fontSize: 12, marginTop: 4 }}>先确定本项管理内容，再按客户需求选择服务；原健管随访持续保留。</div>
               {(def.serviceFields || []).filter(f => f.key !== 'serviceType' || record.serviceMode === 'single').map(field => <FieldRow key={field.key} label={field.label}><FieldInput field={field} value={record[field.key]} onChange={val => {
                 if (field.key === 'serviceMode' && val === 'shared' && onShareVisit) { onShareVisit(); return }
-                onChange({ ...record, [field.key]: val, ...(field.key === 'serviceMode' ? { serviceType: '', managedServiceType: '', ...((record.serviceMode === 'shared' || val === 'reminder') ? { visitGroupId: '' } : {}) } : {}) })
+                const next = { ...record, assistanceTemplateId: '', [field.key]: val, ...(field.key === 'serviceMode' ? { serviceType: '', managedServiceType: '', ...((record.serviceMode === 'shared' || val === 'reminder') ? { visitGroupId: '' } : {}) } : {}) }
+                const choices = assistanceTemplates.candidates(next, catalog?.rows || [], def.moduleKey)
+                if (choices.length === 1) next.assistanceTemplateId = choices[0]._id
+                onChange(next)
               }} /></FieldRow>)}
+              <AssistanceTemplateField row={record} moduleKey={def.moduleKey} onChange={assistanceTemplateId => onChange({ ...record, assistanceTemplateId })} />
               {def.visitGrouping && record.serviceMode === 'shared' && <FieldRow label="随同的就医协助"><div style={{ fontSize: 13, paddingTop: 5 }}>
                 {visitCandidates.length === 0 ? <span style={{ color: '#9A5B13' }}>未找到同日同院的主服务，请先核对日期、医院，并设置一项门诊一站式或单项服务。</span> : <>
                   {visitCandidates.length === 1 && record.visitGroupId === visitCandidates[0].row.visitGroupId && record.visitGroupId
@@ -290,7 +297,7 @@ export function RecordEditor({ def, record, onChange, onDelete, index, total, ex
                 <small style={{ color: '#64796E' }}>实际检查科室、检查医生仍可单独填写；主就医安排变更时，所选字段会在保存时同步。</small>
               </div></FieldRow>}
               {def.visitGrouping && ['single', 'managed'].includes(record.serviceMode) && record.visitGroupId && <div style={{ fontSize: 12, color: '#64796E', marginTop: 6 }}>本项为同次就诊的主服务，其他事项会随同办理。</div>}
-              {record.serviceMode === 'managed' && <FieldRow label="一站式服务类型"><FieldInput field={{ type: 'select', options: [{ value: '', label: '请选择' }, { value: 'outpatient', label: '门诊一站式' }, { value: 'checkup', label: '体检一站式' }] }} value={record.managedServiceType} onChange={val => onChange({ ...record, managedServiceType: val })} /></FieldRow>}
+              {record.serviceMode === 'managed' && <FieldRow label="一站式服务类型"><FieldInput field={{ type: 'select', options: [{ value: '', label: '请选择' }, { value: 'outpatient', label: '门诊一站式' }, { value: 'checkup', label: '体检一站式' }] }} value={record.managedServiceType} onChange={val => onChange({ ...record, assistanceTemplateId: '', managedServiceType: val })} /></FieldRow>}
             </div>
           </>}
         </div>
@@ -420,7 +427,8 @@ export function ModulePanel({ moduleKey, def, data, onChange, showPlanSummary = 
           {def.annualServiceArrangement && !directNutrition && <>
               <FieldRow label="随访人员">{def.managerName}</FieldRow>
               <h4>服务安排</h4>
-              {(def.serviceFields || []).filter(f => f.key !== 'serviceType' || data.serviceMode === 'single').map(field => <FieldRow key={field.key} label={field.label}><FieldInput field={field} value={data[field.key]} onChange={val => { set(field.key, val); if (field.key === 'serviceMode') { set('serviceType', def.annualCheckupScheduling && val === 'single' ? 'proxy_booking' : ''); set('managedServiceType', def.annualCheckupScheduling && val === 'managed' ? 'checkup' : '') } }} /></FieldRow>)}
+              {(def.serviceFields || []).filter(f => f.key !== 'serviceType' || data.serviceMode === 'single').map(field => <FieldRow key={field.key} label={field.label}><FieldInput field={field} value={data[field.key]} onChange={val => { set('assistanceTemplateId', ''); set(field.key, val); if (field.key === 'serviceMode') { set('serviceType', def.annualCheckupScheduling && val === 'single' ? 'proxy_booking' : ''); set('managedServiceType', def.annualCheckupScheduling && val === 'managed' ? 'checkup' : '') } }} /></FieldRow>)}
+              <AssistanceTemplateField row={data} moduleKey={moduleKey} onChange={id => set('assistanceTemplateId', id)} />
               {data.serviceMode === 'managed' && !def.annualCheckupScheduling && <FieldRow label="一站式服务类型"><FieldInput field={{ type: 'select', options: [{ value: '', label: '请选择' }, { value: 'outpatient', label: '门诊一站式' }, { value: 'checkup', label: '体检一站式' }] }} value={data.managedServiceType} onChange={val => set('managedServiceType', val)} /></FieldRow>}
             </>}
             </>

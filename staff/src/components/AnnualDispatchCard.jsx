@@ -1,3 +1,4 @@
+import { AssistanceTemplateSummary } from './AssistanceTemplateField'
 import React, { useEffect, useState } from 'react'
 import { staffAPI, careFlowAPI } from '../api'
 import { BookingSummary } from './AnnualBookingCard'
@@ -39,6 +40,7 @@ export default function AnnualDispatchCard({ task, staff, onLinked }) {
       <h3 style={{ margin: '0 0 8px' }}>办理事项</h3>
       <b>{item.items || item.name || item.purpose || '顾问指定事项'}</b>
       <div>服务：{mode === 'managed' ? '全托管服务' : tools.labels[request.deliveryType || request.formData?.serviceRequest?.serviceType] || '就医协助'}</div>
+      <AssistanceTemplateSummary row={{ ...item, serviceMode: mode, serviceType: request.formData?.serviceRequest?.serviceType || request.deliveryType }} moduleKey={request.formData?.serviceRequest?.moduleKey} patientId={request.patientId?._id || request.patientId} />
       {item.visitItems?.length > 1 && <div style={{ marginTop: 10 }}><b>本次就诊需处理的事项</b>{byVisitDepartment(item.visitItems, entry => ['abnormal_followup', 'checkup_completion'].includes(entry.moduleKey) ? entry.orderDepartment : entry.department).map(group => <section key={group.name}><h4>{group.name} · {group.items.length} 项</h4><ol style={{ paddingLeft: 22, margin: '6px 0' }}>{group.items.map((entry, index) => <li key={`${entry.moduleKey}:${entry.recordIndex}:${index}`}><b>{entry.title}</b>{entry.orderDepartment && <div>开单科室：{entry.orderDepartment}</div>}{entry.examDepartment && <div>{entry.moduleKey === 'medical_treatment' ? '就诊科室' : '检查科室'}：{entry.examDepartment}</div>}{entry.requestedService && <div>办理事项：{tools.labels[entry.requestedService] || ({outpatient:'门诊一站式',checkup:'体检一站式'})[entry.requestedService] || entry.requestedService}</div>}{entry.reason && <div>就医原因：{entry.reason}</div>}{entry.basisSummary && <div>依据：{entry.basisSummary}</div>}{entry.goal && <div>目标：{entry.goal}</div>}{entry.completionStandard && <div>完成标准：{entry.completionStandard}</div>}{entry.precautions && <div>注意事项：{entry.precautions}</div>}</li>)}</ol></section>)}</div>}
       {(item.precautions || item.notes) && <div>注意事项：{item.precautions || item.notes}</div>}
     </div>

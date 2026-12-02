@@ -7,6 +7,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { staffAPI, rehabAPI } from '../api'
 import { useToast, useStaff } from '../App'
+import { AssistanceCatalog } from '../components/AssistanceTemplateField'
 import { StaffListContext, MedicalResourcesContext, ModulePanel, RecordEditor, NutritionComparisonMetricPicker } from '../components/ModulePanel'
 import AnnualServicePeriodPanel from '../components/AnnualServicePeriodPanel'
 import AnnualPlanSupplement from '../components/AnnualPlanSupplement'
@@ -567,6 +568,16 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
   useEffect(() => setGenerationError(''), [id, year, planType])
   const [staffList, setStaffList]   = useState([])
   const [medicalResources, setMedicalResources] = useState({ institutions: [], departments: [], experts: [] })
+  const [assistanceCatalog, setAssistanceCatalog] = useState(null)
+  const catalogPatientId = patient?._id
+  useEffect(() => {
+    if (!catalogPatientId) return
+    let current = true
+    staffAPI.getPlanTemplates('medical_assist', catalogPatientId)
+      .then(res => { if (current) setAssistanceCatalog({ patientId: catalogPatientId, rows: res.data || [] }) })
+      .catch(() => { if (current) setAssistanceCatalog({ patientId: catalogPatientId, error: '模板加载失败，请刷新重试' }) })
+    return () => { current = false }
+  }, [catalogPatientId])
   const [adminTemplates, setAdminTemplates] = useState([])
   const [templatesLoading, setTemplatesLoading] = useState(false)
   const [selectedTemplateId, setSelectedTemplateId] = useState('')
@@ -1426,6 +1437,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
   if (loading) return <div style={{ textAlign: 'center', padding: 80, color: '#aaa' }}>加载中...</div>
 
   return (
+    <AssistanceCatalog.Provider value={assistanceCatalog?.patientId === catalogPatientId ? assistanceCatalog : null}>
     <StaffListContext.Provider value={staffList}>
     <MedicalResourcesContext.Provider value={medicalResources}>
     <div className={annualPilot ? 'annual-plan-page--pilot' : undefined} style={{ maxWidth: annualPilot ? 1000 : 860, margin: '0 auto', padding: '24px 20px 80px' }}>
@@ -1931,5 +1943,6 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
     </div>
     </MedicalResourcesContext.Provider>
     </StaffListContext.Provider>
+    </AssistanceCatalog.Provider>
   )
 }

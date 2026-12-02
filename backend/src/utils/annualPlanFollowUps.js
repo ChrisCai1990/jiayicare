@@ -118,8 +118,10 @@ async function buildAnnualPlanFollowUps(plan) {
       sourceType: 'scheduled',
       deliveryMode: delivery.serviceMode || 'reminder',
       deliveryType: delivery.serviceType || '',
-      ...(delivery.bookingRequired === true || delivery.visitItems?.length > 1 ? { formData: { bookingRequest: {
+      ...(delivery.bookingRequired === true || delivery.visitItems?.length > 1 || (['single', 'managed'].includes(delivery.serviceMode) && (delivery.assistanceTemplateId || delivery.managedServiceType)) ? { formData: { bookingRequest: {
         required: delivery.bookingRequired === true,
+        ...(delivery.assistanceTemplateId ? { assistanceTemplateId: delivery.assistanceTemplateId } : {}),
+        ...(delivery.managedServiceType ? { managedServiceType: delivery.managedServiceType } : {}),
         ...(delivery.visitItems?.length > 1 ? { visitItems: delivery.visitItems } : {}),
         hospital: delivery.hospital || '', department: delivery.department || '',
         items: delivery.items || '', experts: delivery.expertSnapshots || [],

@@ -1,3 +1,4 @@
+import { AssistanceTemplateSummary } from './AssistanceTemplateField'
 import DateField from '../../../shared/DateField.jsx'
 import React,{useEffect,useState,useRef} from 'react'
 import {formatChineseDateTime} from '../utils/date'
@@ -65,6 +66,7 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
   return <section className="care-flow-card" ref={topRef} style={{display:'grid',gap:16,fontSize:14,lineHeight:1.6}}>
     <header><h3 style={{margin:0}}>{advisorReturn?'核对本次就医交接':s.title}</h3><p style={{margin:'6px 0 0',color:'#65776F'}}>当前：{stage==='closed'&&!s.finalized?'顾问已通过，待同步随访任务':config.labels[stage]}{current&&` · ${current.name}`}</p></header>
 
+    {s.assistanceTemplate && <AssistanceTemplateSummary row={s.assistanceTemplate} moduleKey={s.assistanceTemplate.moduleKey} patientId={data.patientId?._id || data.patientId} />}
     {s.customerUpload?.declaration&&<section style={{background:'#EDF6F1',padding:16,borderRadius:12,marginBottom:0}}><b>客户资料反馈 · {s.data.upload?.noDocuments?'已核实无资料':'待核实'}</b><div>客户提交：{formatChineseDateTime(s.customerUpload.declaration.submittedAt)||'时间未记录'}</div><p>{s.customerUpload.declaration.label}</p><p style={{whiteSpace:'pre-wrap'}}>{s.customerUpload.declaration.note}</p></section>}
     {error&&<div ref={errorRef} role="alert" style={{color:'#B91C1C',background:'#FFF1F2',padding:16,borderRadius:12}}>提交未完成：{error}。已填写的内容仍保留，请核对后重试。</div>}
     {s.returns?.length>0&&<div role="status" style={{background:'#FFF7E6',padding:12}}>退回修订：{s.returns.at(-1).reason}<br/>修订后直接返回：{config.labels[s.returns.at(-1).from]} · {s.returns.at(-1).name}</div>}
