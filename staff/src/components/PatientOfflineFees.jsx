@@ -132,14 +132,15 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
       {rows?.length === 0 && !submissionId && <p className="offline-fees__empty">暂无已登记的线下收费。</p>}
       {rows?.map(row => <div key={row._id} className="offline-fees__record">
         <div className="offline-fees__row"><strong>{row.item}</strong><span className="offline-fees__amount">实收 ¥{(row.amountFen / 100).toFixed(2)}</span></div>
-        <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span><span>经办人 {row.recorderName || '未记录'}</span>
-          <span>定价 {row.listPriceFen == null ? '未记录' : '¥' + (row.listPriceFen / 100).toFixed(2)}</span></div>
-        {!!row.businessAllocations?.length && <div className="offline-fees__metadata"><b>业务归属</b>{row.businessAllocations.map((part, index) => <span key={index}>
-          {part.businessType === 'enterprise' ? '企业资源' : [part.productName, roleLabels[part.teamRole] + '团队', part.fallbackTeam && '金霞组负责人', part.staffName].filter(Boolean).join(' · ')}　{(part.shareBps != null ? part.shareBps / 100 : 100 * part.amountFen / row.amountFen).toFixed(2)}% · ¥{(part.amountFen / 100).toFixed(2)}
-        </span>)}</div>}
-        {!row.businessAllocations?.length && !!row.allocations?.length && <div className="offline-fees__metadata"><b>业绩分摊</b>{row.allocations.map(share => <span key={share.staffId}>{roleLabels[share.role] || share.role} · {share.staffName}　¥{(share.amountFen / 100).toFixed(2)}</span>)}</div>}
-        {row.discountReason && <div>折扣原因：{row.discountReason}</div>}
-        {row.reference && <div>交易流水号：{row.reference}</div>}
+        <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span></div>
+        {row.myVolumeFen > 0 && <div className="offline-fees__personal">我的服务业务量 <strong>¥{(row.myVolumeFen / 100).toFixed(2)}</strong></div>}
+        <details className="offline-fees__detail"><summary>收费明细</summary>
+          <dl><dt>定价</dt><dd>{row.listPriceFen == null ? '未记录' : '¥' + (row.listPriceFen / 100).toFixed(2)}</dd>
+            <dt>经办人</dt><dd>{row.recorderName || '未记录'}</dd>
+            {row.discountReason && <><dt>折扣原因</dt><dd>{row.discountReason}</dd></>}
+            {row.reference && <><dt>交易流水号</dt><dd>{row.reference}</dd></>}
+          </dl>
+        </details>
       </div>)}
     </div>
   </section>

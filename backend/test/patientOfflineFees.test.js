@@ -25,8 +25,8 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   });
   t.mock.method(Fee, 'find', query => ({ sort: () => ({ lean: async () => rows.filter(row => matches(row, query)) }) }));
   t.mock.method(Fee, 'findOne', query => ({ lean: async () => rows.find(row => matches(row, query)) }));
-  async function call(method, body, actorTenant = tenantId) {
-    const req = { params: { id: String(patientId) }, staff: { _id: staffId, tenantId: actorTenant, name: '经办人' }, body };
+  async function call(method, body, actorTenant = tenantId, actor = staffId) {
+    const req = { params: { id: String(patientId) }, staff: { _id: actor, tenantId: actorTenant, name: '经办人' }, body };
     const res = { code: 200, set() { return this; }, status(n) { this.code = n; return this; }, json(data) { this.body = data; } };
     const handlers = routes.find(route => route.methods[method]).stack;
     let authorized = false;
@@ -76,7 +76,11 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal((await call('post', { ...split, allocations: [{ staffId: String(new mongoose.Types.ObjectId()), amountFen: 12345 }] })).code, 400);
   const first = await call('post', split);
   assert.equal(first.code, 201);
-  assert.equal(first.body.data.allocations[1].amountFen, 2345);
+  assert.equal(first.body.data.myVolumeFen, 10000);
+  assert.equal(first.body.data.allocations, undefined);
+  const otherView = (await call('get', null, tenantId, otherStaff)).body.data.find(row => row._id === first.body.data._id);
+  assert.equal(otherView.myVolumeFen, 2345);
+  assert.equal(otherView.allocations, undefined);
   assert.equal((await call('post', split)).code, 200);
   assert.equal((await call('post', { ...split, allocations: [] })).code, 409);
   const productId = new mongoose.Types.ObjectId();
@@ -98,10 +102,13 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   ] };
   const businessResult = await call('post', businessEntry);
   assert.equal(businessResult.code, 201);
-  assert.equal(businessResult.body.data.businessAllocations[0].fallbackTeam, '金霞组');
-  assert.equal(businessResult.body.data.businessAllocations[1].productName, '产品一');
-  assert.equal(businessResult.body.data.businessAllocations[2].staffId, undefined);
-  assert.deepEqual(businessResult.body.data.allocations.map(row => row.amountFen), [11000]);
+  assert.equal(businessResult.body.data.businessAllocations, undefined);
+  assert.equal(businessResult.body.data.myVolumeFen, 11000);
+  const stored = rows.find(row => row._id === businessResult.body.data._id);
+  assert.equal(stored.businessAllocations[0].fallbackTeam, '金霞组');
+  assert.equal(stored.businessAllocations[1].productName, '产品一');
+  assert.equal(stored.businessAllocations[2].staffId, undefined);
+  assert.deepEqual(stored.allocations.map(row => row.amountFen), [11000]);
   assert.equal((await call('post', businessEntry)).code, 200);
   assert.equal(teamLookups, 1);
   const { resolveRows } = require('../src/utils/offlineFeeBusinessAllocations');

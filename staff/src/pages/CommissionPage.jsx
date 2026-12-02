@@ -24,8 +24,12 @@ export default function CommissionPage() {
   const [month, setMonth] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).format(new Date()))
 
   useEffect(() => {
-    staffAPI.getMyPartnerOverview(month).then(result => { setOverview(result.data); setOverviewError('') })
-      .catch(error => setOverviewError(error.message || '团队业务加载失败'))
+    let current = true
+    setOverview(null)
+    setOverviewError('')
+    staffAPI.getMyPartnerOverview(month).then(result => { if (current) setOverview(result.data) })
+      .catch(error => { if (current) setOverviewError(error.message || '业务量加载失败') })
+    return () => { current = false }
   }, [month])
 
   useEffect(() => {
@@ -65,7 +69,7 @@ export default function CommissionPage() {
       </div>
 
       <div className="card" style={{ marginBottom: 24 }}>
-        <div className="card-header"><div className="card-title">我的团队与业务</div></div>
+        <div className="card-header"><div className="card-title">我的业务量</div></div>
         <div className="card-body">
           <label>查看月份 <input className="form-input" type="month" value={month}
             onChange={event => setMonth(event.target.value)} style={{ maxWidth: 190, marginLeft: 8 }} /></label>
@@ -75,7 +79,7 @@ export default function CommissionPage() {
               : overview.role === 'member' ? `所属团队负责人：${overview.leader?.name || '—'}` : '目前独立开展业务'}</p>
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
               <div>本人推广业务量 <strong>¥{(overview.self.promotionCents / 100).toFixed(2)}</strong></div>
-              <div>本人服务业务量 <strong>¥{(overview.self.serviceCents / 100).toFixed(2)}</strong></div>
+              <div>本人服务业务量 <strong>¥{(overview.self.serviceCents / 100).toFixed(2)}</strong><div style={{ fontSize: 13 }}>其中线下收费分摊 ¥{((overview.self.offlineServiceCents || 0) / 100).toFixed(2)}</div></div>
               <div>成员推广业务量 <strong>¥{(overview.team.promotionCents / 100).toFixed(2)}</strong></div>
               <div>成员服务业务量 <strong>¥{(overview.team.serviceCents / 100).toFixed(2)}</strong></div>
               <div>负责人收益应计／已发 <strong>¥{(overview.leaderEarnings.accruedCents / 100).toFixed(2)}／¥{(overview.leaderEarnings.paidCents / 100).toFixed(2)}</strong></div>

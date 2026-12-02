@@ -14,6 +14,13 @@ function validDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
 
+function receiptForStaff(fee, staffId) {
+  const { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt } = fee;
+  const myVolumeFen = (fee.allocations || []).reduce((sum, share) =>
+    String(share.staffId) === String(staffId) ? sum + share.amountFen : sum, 0);
+  return { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen };
+}
+
 module.exports = ({ getVisiblePlanPatientIds }) => {
   const router = express.Router();
   const path = '/:id/offline-fees';
@@ -33,7 +40,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
   router.get(path, staffAuth, checkPermission('patients', 'view', { failClosed: true }), authorize, async (req, res, next) => {
     try {
       const data = await Fee.find(req.feeScope).sort({ paidOn: -1, createdAt: -1 }).lean();
-      res.set('Cache-Control', 'no-store').json({ success: true, data });
+      res.set('Cache-Control', 'no-store').json({ success: true, data: data.map(fee => receiptForStaff(fee, req.staff._id)) });
     } catch (error) { next(error); }
   });
   router.post(path, staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize, async (req, res, next) => {
@@ -87,7 +94,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       let businessAllocations, allocations;
       if (businessRows?.length) {
         const previous = await Fee.findOne({ _id: receiptId, ...req.feeScope }).lean();
-        if (previous) return sameReceipt(previous) ? res.json({ success: true, data: previous }) : res.status(409).json({ message: '该笔收费已登记，请核对收费明细' });
+        if (previous) return sameReceipt(previous) ? res.json({ success: true, data: receiptForStaff(previous, req.staff._id) }) : res.status(409).json({ message: '该笔收费已登记，请核对收费明细' });
         ({ businessAllocations, allocations } = await business.resolveRows(businessRows, req.feePatient));
       }
       if (shares.length) {
@@ -102,14 +109,14 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         }));
       }
       const data = await Fee.create({ _id: receiptId, ...req.feeScope, ...fields, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
-      res.status(201).json({ success: true, data });
+      res.status(201).json({ success: true, data: receiptForStaff(data, req.staff._id) });
     } catch (error) {
       if (error.statusCode === 400) return res.status(400).json({ message: error.message });
       if (error.code !== 11000) return next(error);
       try {
         const data = await Fee.findOne({ _id: receiptId, ...req.feeScope }).lean();
         if (!sameReceipt(data)) return res.status(409).json({ message: '该笔收费已登记，请核对收费明细' });
-        res.json({ success: true, data });
+        res.json({ success: true, data: receiptForStaff(data, req.staff._id) });
       } catch (lookupError) { next(lookupError); }
     }
   });

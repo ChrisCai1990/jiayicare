@@ -33,3 +33,10 @@
 .offline-fees__part select { max-width: min(230px, 100%); }
 .offline-fees__part input { width: 80px; }
 .offline-fees__part small { color: #64776c; }
+
+.offline-fees__personal { margin: 8px 0; color: #225340; font-size: 14px; }
+.offline-fees__personal strong { margin-left: 8px; font-variant-numeric: tabular-nums; }
+.offline-fees__detail { margin-top: 8px; font-size: 13px; color: #43594d; }
+.offline-fees__detail summary { cursor: pointer; width: fit-content; }
+.offline-fees__detail dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 8px 0 0; }
+.offline-fees__detail dd { margin: 0; }

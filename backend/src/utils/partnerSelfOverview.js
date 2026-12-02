@@ -75,9 +75,13 @@ async function partnerSelfOverview({ tenantId, personType, personId, month }) {
       add('staff', share.staffId, 'service', share.basisCents, share.evidenceAt);
   }
   const { chinaDay } = require('./serviceAccess');
+  let offlineServiceCents = 0;
   for await (const share of require('./offlineServiceVolume').offlineServiceVolume({
-    tenantId, staffIds, from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
-  })) add('staff', share.staffId, 'service', share.amountFen, share.at);
+    tenantId, staffIds: personType === 'staff' ? [personId] : [], from: chinaDay(from), to: chinaDay(new Date(to.getTime() - 1)),
+  })) {
+    offlineServiceCents += share.amountFen;
+    add('staff', share.staffId, 'service', share.amountFen, share.at);
+  }
   const self = totals.get(key(personType, personId));
   const members = relations.map(row => ({ personType: row.memberType,
     personId: String(row.memberId), name: names.get(key(row.memberType, row.memberId)) || '已停用人员',
@@ -85,7 +89,7 @@ async function partnerSelfOverview({ tenantId, personType, personId, month }) {
   return { month: period, role: team ? 'leader' : parentRelation ? 'member' : 'independent',
     leader: parentRelation ? { personType: parentRelation.leaderType,
       name: names.get(key(parentRelation.leaderType, parentRelation.leaderId)) || '已停用人员' } : null,
-    self, members, team: { memberCount: members.length,
+    self: { ...self, offlineServiceCents }, members, team: { memberCount: members.length,
       promotionCents: members.reduce((sum, row) => sum + row.promotionCents, 0),
       serviceCents: members.reduce((sum, row) => sum + row.serviceCents, 0) },
     leaderEarnings: { accruedCents: earnings.reduce((sum, row) => sum + row.accruedCents, 0),
