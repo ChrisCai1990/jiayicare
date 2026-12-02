@@ -7,13 +7,14 @@ const build = require('../src/routes/patientOfflineFees');
 
 test('assigned patient can record, retry and retrieve an offline fee', async t => {
   const patientId = new mongoose.Types.ObjectId();
+  const otherStaff = new mongoose.Types.ObjectId();
   const staffId = new mongoose.Types.ObjectId();
   const tenantId = new mongoose.Types.ObjectId();
   let scope = [patientId];
   const routes = build({ getVisiblePlanPatientIds: async () => scope }).stack.map(layer => layer.route);
   const rows = [];
   const matches = (row, query) => Object.entries(query).every(([key, value]) => String(row[key]) === String(value));
-  t.mock.method(User, 'findOne', query => ({ select: () => ({ lean: async () => matches({ _id: patientId, tenantId }, { _id: query._id, tenantId: query.tenantId }) ? { _id: patientId, tenantId } : null }) }));
+  t.mock.method(User, 'findOne', query => ({ select: () => ({ lean: async () => matches({ _id: patientId, tenantId }, { _id: query._id, tenantId: query.tenantId }) ? { _id: patientId, tenantId, assignedHealthManager: staffId, assignedNutritionist: otherStaff } : null }) }));
   t.mock.method(Fee, 'create', async fields => {
 
     const row = new Fee(fields);
@@ -63,7 +64,6 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal(attempts[0].body.data._id, attempts[1].body.data._id);
   assert.equal((await call('post', { ...entry, amount: '1' })).code, 409);
   assert.equal((await call('post', { ...entry, submissionId: require('node:crypto').randomUUID() })).code, 201);
-  const otherStaff = new mongoose.Types.ObjectId();
   t.mock.method(require('../src/models/Admin'), 'find', filter => {
     assert.equal(String(filter.tenantId), String(tenantId));
     return { select: () => ({ lean: async () => [staffId, otherStaff].filter(id => filter._id.$in.includes(String(id)))

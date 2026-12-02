@@ -1,21 +1,25 @@
 import React, { useEffect, useState } from 'react'
+import assignmentFields from '../../../shared/offlineFeeRoles.cjs'
 import './PatientOfflineFees.css'
 import { staffAPI } from '../api'
 
-export default function PatientOfflineFees({ patientId, onTotal, staffList, roleLabels }) {
+export default function PatientOfflineFees({ patientId, onTotal, patient, roleLabels }) {
   const [rows, setRows] = useState(null)
   const [submissionId, setSubmissionId] = useState('')
   const [listPrice, setListPrice] = useState('')
   const [actual, setActual] = useState(null)
   const amount = actual ?? listPrice
-  const [shares, setShares] = useState([])
-  const remainingFen = Math.round(Number(amount || 0) * 100) - shares.reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0)
-  function updateShare(key, patch) {
-    setShares(previous => previous.map(row => row.key === key ? { ...row, ...patch } : row))
+  const [amounts, setAmounts] = useState({})
+  const members = new Map()
+  for (const [role, field] of Object.entries(assignmentFields)) {
+    const person = patient[field]
+    if (!person?._id) continue
+    const existing = members.get(person._id)
+    if (existing) existing.roles.push(roleLabels[role])
+    else members.set(person._id, { staffId: person._id, name: person.name, roles: [roleLabels[role]] })
   }
-  function addShare() {
-    setShares(previous => [...previous, { key: crypto.randomUUID(), staffId: '', amount: remainingFen > 0 ? (remainingFen / 100).toFixed(2) : '' }])
-  }
+  const shares = [...members.values()].filter(member => Number(amounts[member.staffId]) > 0)
+  const remainingFen = Math.round(Number(amount || 0) * 100) - shares.reduce((sum, member) => sum + Math.round(Number(amounts[member.staffId]) * 100), 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -36,7 +40,7 @@ export default function PatientOfflineFees({ patientId, onTotal, staffList, role
     if (busy) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
     if (shares.length && remainingFen !== 0) { setError('分摊合计须等于本笔实收金额'); return }
-    fields.allocations = shares.map(row => ({ staffId: row.staffId, amountFen: Math.round(Number(row.amount) * 100) }))
+    fields.allocations = shares.map(row => ({ staffId: row.staffId, amountFen: Math.round(Number(amounts[row.staffId]) * 100) }))
     setBusy(true)
     setError('')
     try {
@@ -49,7 +53,7 @@ export default function PatientOfflineFees({ patientId, onTotal, staffList, role
   const today = new Date().toLocaleDateString('sv-SE')
   return <section className="card offline-fees">
     <div className="card-header"><div className="card-title">线下收费记录</div>
-      {rows && !submissionId && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setListPrice(''); setActual(null); setShares([]); setSubmissionId(crypto.randomUUID()) }}>登记线下收费</button>}
+      {rows && !submissionId && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setListPrice(''); setActual(null); setAmounts({}); setSubmissionId(crypto.randomUUID()) }}>登记线下收费</button>}
     </div>
     <div className="card-body">
       {error && <p role="alert">{error} {!rows && <button onClick={() => { setError(''); setReload(value => value + 1) }}>重试</button>}</p>}
@@ -62,22 +66,15 @@ export default function PatientOfflineFees({ patientId, onTotal, staffList, role
           <label className="payment-field">到账日期<input className="form-input" type="date" name="paidOn" required defaultValue={today} /></label>
           {amount && Number(amount) < Number(listPrice) && <label className="reason-field">折扣原因<input className="form-input" name="discountReason" required maxLength={500} /></label>}
         </fieldset>
-        <fieldset className="offline-fees__allocation" disabled={busy}>
-          <legend>个人业绩分摊</legend>
-          {shares.map(row => <div key={row.key} className="offline-fees__share">
-            <label>参与员工<select className="form-input" required value={row.staffId} onChange={e => updateShare(row.key, { staffId: e.target.value })}>
-              <option value="">选择岗位与员工</option>
-              {staffList.map(person => <option key={person._id} value={person._id} disabled={shares.some(other => other.key !== row.key && other.staffId === person._id)}>
-                {person.roleLabel || roleLabels[person.role] || person.role} · {person.name}
-              </option>)}
-            </select></label>
-            <label>分摊金额（元）<input className="form-input" type="number" min="0.01" step="0.01" required value={row.amount} onChange={e => updateShare(row.key, { amount: e.target.value })} /></label>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShares(previous => previous.filter(other => other.key !== row.key))}>移除</button>
-          </div>)}
-          <div className="offline-fees__row"><button type="button" className="btn btn-secondary btn-sm" onClick={addShare}>＋ 添加参与人</button>
-            {!!shares.length && <span aria-live="polite">{remainingFen === 0 ? '已全部分摊' : (remainingFen > 0 ? '待分摊 ¥' : '超出 ¥') + (Math.abs(remainingFen) / 100).toFixed(2)}</span>}
-          </div>
-        </fieldset>
+        <details className="offline-fees__allocation">
+          <summary>岗位业绩分摊<span>{shares.length ? (remainingFen === 0 ? '已全部分摊' : (remainingFen > 0 ? '待分摊 ¥' : '超出 ¥') + (Math.abs(remainingFen) / 100).toFixed(2)) : '选填'}</span></summary>
+          {members.size ? <fieldset disabled={busy} className="offline-fees__roles">
+            {[...members.values()].map(member => <label key={member.staffId}>
+              <span>{member.roles.join(' / ')}<small>{member.name}</small></span>
+              <span className="offline-fees__money">¥<input type="number" step="0.01" min="0" placeholder="0.00" aria-label={member.roles.join(' / ') + '分摊金额'} value={amounts[member.staffId] || ''} onChange={e => setAmounts({ ...amounts, [member.staffId]: e.target.value })} /></span>
+            </label>)}
+          </fieldset> : <p>该客户尚未分配服务人员。</p>}
+        </details>
         <div className="offline-fees__actions">
         <button className="btn btn-primary btn-sm" disabled={busy}>{busy ? '保存中…' : '保存收费记录'}</button>
         <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => { setSubmissionId(''); setError('') }}>取消</button>

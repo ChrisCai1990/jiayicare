@@ -6,6 +6,8 @@ const checkPermission = require('../middleware/checkPermission');
 const User = require('../models/User');
 const Fee = require('../models/PatientOfflineFee');
 
+const assignmentFields = Object.values(require('../../../shared/offlineFeeRoles.cjs'));
+
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(value);
@@ -20,8 +22,9 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ message: '客户编号无效' });
       const scope = await getVisiblePlanPatientIds(req.staff);
       if (scope && !scope.some(id => String(id) === req.params.id)) return res.status(403).json({ message: '无此客户权限' });
-      const patient = await User.findOne({ _id: req.params.id, tenantId: req.staff.tenantId, isDeleted: { $ne: true } }).select('tenantId').lean();
+      const patient = await User.findOne({ _id: req.params.id, tenantId: req.staff.tenantId, isDeleted: { $ne: true } }).select(['tenantId', ...assignmentFields].join(' ')).lean();
       if (!patient) return res.status(404).json({ message: '客户不存在' });
+      req.feeTeam = new Set(assignmentFields.map(field => patient[field]).filter(Boolean).map(String));
       req.feeScope = { patientId: patient._id, tenantId: patient.tenantId };
       next();
     } catch (error) { next(error); }
@@ -61,6 +64,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
     try {
       let allocations;
       if (shares.length) {
+        if (shares.some(row => !req.feeTeam.has(row.staffId))) return res.status(400).json({ message: '客户服务团队已变化，请刷新后核对分摊岗位' });
         const staff = await require('../models/Admin').find({ tenantId: req.feeScope.tenantId,
           _id: { $in: shares.map(row => row.staffId) }, staffStatus: { $in: ['active', null] },
         }).select('name role').lean();
