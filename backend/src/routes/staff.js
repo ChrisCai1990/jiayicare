@@ -19448,6 +19448,9 @@ async function runReportParseControlled(reportId) {
       const singleLabPage = knownTotalPages === 1 && !isLargeScannedPdf && !isComprehensiveCheckup && !isPrescriptionReport
         && (report.documentCategory === 'lab_report' || (!report.documentCategory && ['blood', 'bloodTest'].includes(report.type)));
       const printedPages = new Map();
+      for (const [key, value] of Object.entries(report.parseJob?.firstPassPages || {})) {
+        if (value?.numberedLab) printedPages.set(Number(key), value.numberedLab);
+      }
       if (!isPrescriptionReport && require('../utils/shawPrintedReport').canReadPrintedReport(report)) {
         const api = require('../utils/reportOcrWords');
         const { readPrintedPage } = require('../utils/shawPrintedReport');
@@ -19512,7 +19515,7 @@ async function runReportParseControlled(reportId) {
                 continue;
               }
               const cachedPage = report.parseJob?.firstPassPages?.[pageNum];
-              if (cachedPage) { batchResults[i] = cachedPage; continue; }
+              if (cachedPage?.items?.length) { batchResults[i] = cachedPage; continue; }
               if (useShaoyifuTemplate && ['skip', 'duplicate'].includes(shaoyifuTemplate.pageMode(pageNum))) {
                 batchResults[i] = { pageType: 'template_skip', skipPage: true, items: [], _templateSkip: true };
                 continue;
@@ -19521,6 +19524,27 @@ async function runReportParseControlled(reportId) {
                 batchResults[i] = { pageType: 'template_skip', skipPage: true, items: [], _templateSkip: true };
                 continue;
               }
+              if (singleLabPage || isComprehensiveCheckup || report.documentCategory === 'lab_report') {
+                let table;
+                try {
+                  table = await require('../utils/numberedLabPage').readNumberedLabPage(batchImages[i],
+                    () => renderSinglePage(pdfBuf, pageNum, 220), pageNum);
+                } catch (error) {
+                  console.log(`[parse-ai] 第${pageNum}页编号表格不可用，继续原解析：${error.code || error.name}`);
+                }
+                if (table?.items.length) {
+                  printedPages.set(pageNum, table);
+                  batchResults[i] = { _templateSkip: true, items: [] };
+                  await MedicalReport.updateOne(pdfWriteFilter, { $set: {
+                    [`parseJob.firstPassPages.${pageNum}`]: { numberedLab: table },
+                  } });
+                  continue;
+                }
+                if (table?.missing.length) {
+                  recordPageEvidence(imagePageEvidence, pageNum, { status: 'needs_review', message: table.message });
+                }
+              }
+              if (cachedPage) { batchResults[i] = cachedPage; continue; }
               let timeoutMs = FIRST_PASS_TIMEOUT_MS;
               for (let attempt = 0; attempt < FIRST_PASS_ATTEMPTS; attempt++) {
                 try {
@@ -20117,6 +20141,11 @@ async function runReportParseControlled(reportId) {
       }
       if (printedPages.size) {
         for (const [page, printed] of printedPages) {
+          if (printed.rowCount) {
+            imagePageEvidence[page] = { status: 'needs_review', message: printed.message };
+            if (printed.missing.length) failedPageNumbers.add(page);
+            if (!institution && printed.institution && !isSuspiciousInstitution(printed.institution)) institution = printed.institution;
+          }
           if (printed.skip) imagePageEvidence[page] = { status: 'summary_only', message: '原件标记为体检小结，已跳过。' };
         }
         const printedRows = [...printedPages.values()].flatMap(page => page.items);
@@ -20167,9 +20196,9 @@ async function runReportParseControlled(reportId) {
         imagePageEvidence,
         aiSummary:   reviewedSummary,
         aiStatus:    allFailed ? 'failed' : 'pending',
-        parseJob:    { startedAt, status: allFailed ? 'failed' : (isLargeScannedPdf || singleLabPage) && failedPageList.length ? 'partial' : 'completed', completedAt: new Date(), message: `${failedPages || textCoverage?.uncoveredRows || imageEvidenceNeedsReview ? '识别待核对' : '识别完成'}：${totalPageCount}页，提取${classified.length}项${failedPages ? `；识别失败${failedPages}页${failedPageLabel}` : ''}${textCoverage?.uncoveredRows ? `；文字层至少${textCoverage.uncoveredRows}行待核对` : ''}`,
+        parseJob:    { startedAt, status: allFailed ? 'failed' : failedPageList.length && (isLargeScannedPdf || singleLabPage || [...printedPages.values()].some(p => p.missing?.length)) ? 'partial' : 'completed', completedAt: new Date(), message: `${failedPages || textCoverage?.uncoveredRows || imageEvidenceNeedsReview ? '识别待核对' : '识别完成'}：${totalPageCount}页，提取${classified.length}项${failedPages ? `；识别失败${failedPages}页${failedPageLabel}` : ''}${textCoverage?.uncoveredRows ? `；文字层至少${textCoverage.uncoveredRows}行待核对` : ''}`,
           failedPages: failedPageList, ...(textCoverage ? { textCoverage } : {}) },
-        institution, checkDate: resolvedCheckDate, reportYear: resolvedCheckDate ? Number(resolvedCheckDate.slice(0, 4)) : null,
+        ...(institution ? { institution } : {}), checkDate: resolvedCheckDate, reportYear: resolvedCheckDate ? Number(resolvedCheckDate.slice(0, 4)) : null,
       });
       if (!savedPdf) return await stopObsoletePdfJob();
       const totalMs = Date.now() - t0;
@@ -20528,6 +20557,19 @@ async function runReportPageParseControlled(reportId, pageNum) {
       console.log(`[parse-page] P${pageNum} 原件文字层不可用：${error.code || error.name}`);
     }
   }
+  if (!localScan && isPdf && (['lab_report','physical_exam'].includes(report.documentCategory) || ['annual','blood','bloodTest'].includes(report.type))) {
+    try {
+      const preview = await renderSinglePage(pdfBuf, pageNum, 96);
+      const table = await require('../utils/numberedLabPage').readNumberedLabPage(preview,
+        () => renderSinglePage(pdfBuf, pageNum, 220), pageNum);
+      if (table) {
+        if (table.items.length) localScan = { ...table, source: 'numbered_lab' };
+        imagePageEvidence[pageNum] = { status: 'needs_review', message: table.message };
+      }
+    } catch (error) {
+      console.log(`[parse-page] P${pageNum} 编号表格不可用，继续原补提：${error.code || error.name}`);
+    }
+  }
   if (!localScan && isPdf && report.type === 'annual') {
     try {
       const { readPdfPageLayout, readPdfPageTextBoxes } = require('../utils/reportOcrWords');
@@ -20610,7 +20652,8 @@ async function runReportPageParseControlled(reportId, pageNum) {
   // and prone to output truncation on dense lab pages.
   const runCoverageAudit = images.length < 4 && !(report.type === 'annual' && images.length > 1);
   const { hasBroadLocalLabScan } = require('../utils/reportPageSupplement');
-  let useLocalScanOnly = localScan?.source === 'printed_page' || localScan?.source === 'pdf_text_exam' || hasBroadLocalLabScan(localScan);
+  let useLocalScanOnly = localScan?.source === 'numbered_lab' ? !localScan.missing.length
+    : localScan?.source === 'printed_page' || localScan?.source === 'pdf_text_exam' || hasBroadLocalLabScan(localScan);
   if (!useLocalScanOnly) {
     try {
       await require('../utils/aiBudget').assertSupplementCallCapacity(
