@@ -5495,7 +5495,6 @@ export default function PatientDetailPage() {
       {/* ── Info Tab ── */}
       {tab === 'info' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-          <NutritionServiceSettings key={id} user={user} onSaved={load} />
           {/* 基本资料 */}
           <div className="card">
             <div className="card-header">
@@ -5866,6 +5865,7 @@ export default function PatientDetailPage() {
                   <InfoRow label="服务包" value={getServicePackageLabel(user.servicePackage)} />
                   <InfoRow label="首次加入（年度健康顾问服务开始）" value={user.serviceStartDate || '未记录'} />
                   <InfoRow label="年度健康顾问服务到期" value={user.serviceExpiry || '-'} />
+                  <NutritionServiceSettings key={id} user={user} onSaved={load} />
                   <InfoRow label="健康评分" value={(() => {
                     const s = user.healthScore
                     const g = user.healthScoreDetail?.grade
