@@ -7,7 +7,7 @@ const data = { task, parent:{plannedContent:'顾问完整依据',annualBooking:{
 function render(viewTask = task, viewData = data) {
   let n=0;
   const fakeReact = {...React, useEffect:()=>{}, useState: initial => [n++===0?viewData:(typeof initial==='function'?initial():initial),()=>{}]};
-  const ctx={ module:{exports:{}}, require:name => name==='react'?fakeReact:name.endsWith('annualConsultationBrief.cjs')?require('../../shared/annualConsultationBrief.cjs'):name.endsWith('annualDispatch.cjs')?require('../../shared/annualDispatch.cjs'):name.endsWith('annualBookingPlan.cjs')?require('../../shared/annualBookingPlan.cjs'):name==='./AnnualBookingCard'?{BookingSummary:()=>React.createElement('div',null,'预约交接摘要')}:name==='./OnsiteBookingCard'?()=>null:{staffAPI:{}} };
+  const ctx={ module:{exports:{}}, require:name => name==='react'?fakeReact:name.endsWith('annualConsultationBrief.cjs')?require('../../shared/annualConsultationBrief.cjs'):name.endsWith('annualDispatch.cjs')?require('../../shared/annualDispatch.cjs'):name.endsWith('annualBookingPlan.cjs')?require('../../shared/annualBookingPlan.cjs'):name==='./AssistanceTemplateField'?{AssistanceTemplateSummary:()=>null}:name==='./AnnualBookingCard'?{BookingSummary:()=>React.createElement('div',null,'预约交接摘要')}:name==='./OnsiteBookingCard'?()=>null:{staffAPI:{}} };
   vm.runInNewContext(require('esbuild').transformSync(fs.readFileSync(path.join(__dirname,'../../staff/src/components/AnnualDispatchCard.jsx'),'utf8'),{loader:'jsx',format:'cjs'}).code,ctx);
   return renderToStaticMarkup(React.createElement(ctx.module.exports.default,{task:viewTask,staff:{role:viewTask.workflowKey === 'assistance_execute' ? 'medicalAssistant' : 'healthPlanner'}}));
 }
