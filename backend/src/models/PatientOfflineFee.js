@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 const schema = new mongoose.Schema({
-  _id: String, // One client-generated UUID per submission, retained on retry.
+  _id: String, // Stable receipt key within the receiving tenant, including concurrent submissions.
   tenantId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Tenant' },
   patientId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User' },
   recordedBy: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'Admin' },
