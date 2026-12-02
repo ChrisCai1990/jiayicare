@@ -20,4 +20,9 @@ function targets(state) {
   return path.slice(0, path.indexOf(state.stage)).filter(s => s !== 'draft' && !(state.returns || []).some(r => r.from === s));
 }
 const pathFor=state=>state.mode==='reminder'?['advisor','upload','audit','followup','draft','review']:stages;
-module.exports = { stages, labels, roles, categories, problemLabels, isTask, targets,pathFor };
+function canRecordVisit(state, staff) {
+  const manager = state.people?.healthManager;
+  return ['planner', 'execute'].includes(state.stage) && state.mode !== 'reminder'
+    && (staff?.role === 'superadmin' || (staff?.role === 'healthManager' && manager?.id && String(manager.id) === String(staff._id)));
+}
+module.exports = { canRecordVisit, stages, labels, roles, categories, problemLabels, isTask, targets,pathFor };

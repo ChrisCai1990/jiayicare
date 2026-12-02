@@ -253,6 +253,15 @@ function runtime(injected = {}) {
     const flow = await view(flowId, actor);
     if (body.action === 'sync') { await sync(flow); return view(flowId,actor); }
     if (body.revision !== flow.revision) fail('内容已更新，请刷新后核对');
+    if (body.action === 'record_visit') {
+      if (!config.canRecordVisit(flow.state, actor)) fail('仅本次健管专员可在派单或执行期间补记就医情况', 403);
+      const record = { action: 'record_visit', stage: flow.state.stage, by: id(actor._id), name: actor.name, role: actor.role,
+        at: new Date(), note: text(body.note, 3000) };
+      const saved = await Flow.updateOne({ _id: flow._id, tenantId: flow.tenantId, revision: flow.revision },
+        { $set: { 'state.visitHandoff': record }, $inc: { revision: 1 }, $push: { events: record } });
+      if (!saved.modifiedCount) fail('流程已更新，请刷新核对');
+      return view(flowId, actor);
+    }
     const payload = { ...body };
     // Check ownership before reading/validating clinical mutations.
     const role = config.roles[flow.state.stage];

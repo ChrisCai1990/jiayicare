@@ -250,3 +250,24 @@ test('同次检查退顾问补科室后，原健管可以逐项预约并交规�
   assert.deepEqual(next.state.data.booking.entries.map(row=>row.department), ['内科','检查科乙']);
   assert.equal(fixture.tasks.get('parent').plannedContent, '原年度顾问内容');
 });
+test('补记保留原派单和预约，限制负责人、环节和并发版本', async () => {
+  const {runtime}=require('../src/utils/careFlowRuntime');
+  const manager={_id:'manager',name:'专员',role:'healthManager'};
+  const flow={_id:'flow',tenantId:null,revision:1,events:[],state:{stage:'planner',sequence:0,people:{healthManager:{id:'manager',role:'healthManager'},healthPlanner:{id:'planner',role:'healthPlanner'}},data:{booking:{status:'arranged'}}}};
+  const Flow={findOne:()=>({lean:async()=>structuredClone(flow)}),updateOne:async(filter,change)=>{
+    assert.equal(filter.revision,flow.revision);
+    flow.state.visitHandoff=change.$set['state.visitHandoff'];
+    flow.events.push(change.$push.events);flow.revision++;return {modifiedCount:1};
+  }};
+  const api=runtime({Flow,Task:{},Admin:{},User:{},Report:{},enabled:()=>true});
+  const payload={action:'record_visit',revision:1,note:'已向实际办理人核对'};
+  const result=await api.action('flow',manager,payload);
+  assert.equal(result.state.stage,'planner');assert.equal(result.state.sequence,0);
+  assert.equal(result.state.data.booking.status,'arranged');
+  assert.equal(result.state.visitHandoff.note,payload.note);assert.equal(result.events[0].by,'manager');
+  await assert.rejects(api.action('flow',manager,payload),/已更新/);
+  await assert.rejects(api.action('flow',{...manager,_id:'other'},{...payload,revision:2}),/无本次服务权限/);
+  flow.state.stage='audit';
+  await assert.rejects(api.action('flow',manager,{...payload,revision:2}),/派单或执行期间/);
+  assert.equal(flow.events.length,1);
+});

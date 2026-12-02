@@ -32,8 +32,8 @@ test('误增项目可删除，原项目和已提交项目不可删除，其他�
   walk(tree);assert.equal(buttons.length,2);buttons[0].props.onClick();
   assert.deepEqual(result,[rows[0],rows[1],rows[3]]);assert.equal(rows.length,4);
 });
-function render(stage,own=true){
-  const role=config.roles[stage],staff={_id:own?role:'other',role};
+function render(stage,own=true,viewer){
+  const role=config.roles[stage],staff=viewer || {_id:own?role:'other',role};
   const people=Object.fromEntries([...new Set(Object.values(config.roles))].map(role=>[role,{id:role,role,name:role}]));
   const data={_id:'flow',revision:1,patientId:'patient',reports:[],assistants:[],events:[],state:{stage,title:'测试事项',people,returns:[],data:{advisor:{text:'医院：医院甲\n科室：内科\n原因：既往结果需核对\n项目：复诊'},draft:{content:'顾问待审核的草稿',date:''},upload:{reportIds:[]}}}};
   let n=0;const fakeReact={...React,useEffect:()=>{},useState:init=>[n++===0?data:typeof init==='function'?init():init,()=>{}]};
@@ -63,4 +63,12 @@ test('默认摘要显示真实预约日期时间、现场待办与分项科室',
   assert.ok(!html.includes('<details'));
   state.data.execute={onsite:[{id:'b',status:'booked',date:'2026-10-02',time:'10:00'}]};
   const done=renderToStaticMarkup(React.createElement(handoff(),{state}));assert.ok(done.includes('2026-10-02'));assert.ok(!done.includes('现场预约（未完成）'));
+});
+
+test('派单阶段允许本次健管补记实际代诊，规划师保留派单权限',()=>{
+  const html=render('planner',false,{_id:'healthManager',role:'healthManager'});
+  assert.match(html,/提交记录，交规划师核对/);
+  assert.doesNotMatch(html,/确认派单，交就医专员|等待当前负责人处理/);
+  assert.doesNotMatch(render('planner',false,{_id:'another',role:'healthManager'}),/提交记录，交规划师核对/);
+  assert.match(render('planner'),/确认派单，交就医专员/);
 });
