@@ -28,6 +28,19 @@ async function activePromoter(id, tenantId) {
   return require('../models/Admin').findOne({ _id: id, tenantId, staffStatus: { $in: [null, 'active'] } }).select('name').lean();
 }
 
+function personalTotals(fee, rows) {
+  const totals = new Map();
+  const roles = new Map((fee.allocations || []).map(r => [String(r.staffId), r.role]));
+  for (const share of rows) {
+    if (!share.staffId || !share.amountFen) continue;
+    const id = String(share.staffId);
+    const entry = totals.get(id) || { staffId: share.staffId, staffName: share.staffName, role: roles.get(id) || share.teamRole, amountFen: 0 };
+    entry.amountFen += share.amountFen;
+    totals.set(id, entry);
+  }
+  return [...totals.values()];
+}
+
 function receiptForStaff(fee, staffId) {
   const { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt } = fee;
   const myVolumeFen = (fee.allocations || []).reduce((sum, share) =>
@@ -40,7 +53,7 @@ function receiptForStaff(fee, staffId) {
     label: attributionLabel(row), recipient: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
     amountFen: row.amountFen, percent: row.shareBps != null ? row.shareBps / 100 : 100 * row.amountFen / amountFen,
   })) : undefined;
-  return { _id, item, promoterName: fee.promoterName || fee.recorderName, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, promoterId: fee.promoterId || fee.recordedBy, handoffRevision: fee.handoffRevision || 0, handoffs: (fee.handoffs || []).map(({ at, actorName, label, fromName, toName, amountFen, reason }) => ({ at, actorName, label, fromName, toName, amountFen, reason })) }) };
+  return { _id, item, promoterName: fee.promoterName || fee.recorderName, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, promoterId: fee.promoterId || fee.recordedBy, handoffRevision: fee.handoffRevision || 0, handoffs: (fee.handoffs || []).map(({ at, actorName, label, fromName, toName, amountFen, previousFen, reason }) => ({ at, actorName, label, fromName, toName, amountFen, previousFen, reason })) }) };
 }
 
 module.exports = ({ getVisiblePlanPatientIds }) => {
@@ -239,20 +252,41 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         delete replacement.shareBps;
         rows.splice(index, 1, { ...row, amountFen: row.amountFen - amountFen, shareBps: undefined }, replacement);
       }
-      const totals = new Map();
-      const roles = new Map((fee.allocations || []).map(r => [String(r.staffId), r.role]));
-      for (const share of rows) {
-        if (!share.staffId) continue;
-        const id = String(share.staffId);
-        const entry = totals.get(id) || { staffId: share.staffId, staffName: share.staffName, role: roles.get(id) || share.teamRole, amountFen: 0 };
-        entry.amountFen += share.amountFen;
-        totals.set(id, entry);
-      }
       const saved = await Fee.findOneAndUpdate({ ...req.feeScope, _id: fee._id, recordedBy: req.staff._id,
         handoffRevision: revision || { $in: [null, 0] } }, {
-        $set: { businessAllocations: rows, allocations: [...totals.values()], handoffRevision: revision + 1, originalAttribution },
+        $set: { businessAllocations: rows, allocations: personalTotals(fee, rows), handoffRevision: revision + 1, originalAttribution },
         $push: { handoffs: { at: new Date(), actorId: req.staff._id, actorName: req.staff.name, label: attributionLabel(row),
           fromName: row.staffName || '未记录个人', fromId: row.staffId, toName: person.name, toId, amountFen, reason: reason.trim() } },
+      }, { new: true, runValidators: true }).lean();
+      if (!saved) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
+      res.json({ success: true, data: receiptForStaff(saved, req.staff._id) });
+    } catch (err) { next(err); }
+  });
+  router.post(path + '/:feeId/amounts', ...promotionAccess, async (req, res, next) => {
+    try {
+      const scope = { ...req.feeScope, _id: req.params.feeId, recordedBy: req.staff._id };
+      const fee = await Fee.findOne(scope).lean();
+      if (!fee) return res.status(403).json({ message: '仅经办人可调整分摊金额' });
+      const { amounts, revision, reason } = req.body || {};
+      if (revision !== (fee.handoffRevision || 0)) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
+      const rows = fee.businessAllocations?.length ? fee.businessAllocations : (fee.allocations || []).map(row => ({
+        ...row, businessType: 'service', teamRole: row.role,
+      }));
+      if (!Array.isArray(amounts) || amounts.length !== rows.length || amounts.some(n => !Number.isSafeInteger(n) || n < 0 || n > fee.amountFen)
+          || amounts.reduce((sum, n) => sum + n, 0) !== fee.amountFen || typeof reason !== 'string' || !reason.trim() || reason.length > 300)
+        return res.status(400).json({ message: '请填写调整原因，各项金额合计须等于实收' });
+      const at = new Date();
+      const changes = rows.flatMap((row, i) => row.amountFen === amounts[i] ? [] : [{
+        at, actorId: req.staff._id, actorName: req.staff.name, label: attributionLabel(row),
+        toName: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
+        previousFen: row.amountFen, amountFen: amounts[i], reason: reason.trim(),
+      }]);
+      if (!changes.length) return res.status(400).json({ message: '请先修改分摊金额' });
+      const revised = rows.map((row, i) => ({ ...row, amountFen: amounts[i], shareBps: undefined }));
+      const saved = await Fee.findOneAndUpdate({ ...scope, handoffRevision: revision || { $in: [null, 0] } }, {
+        $set: { businessAllocations: revised, allocations: personalTotals(fee, revised), handoffRevision: revision + 1,
+          originalAttribution: fee.originalAttribution || { businessAllocations: fee.businessAllocations, allocations: fee.allocations } },
+        $push: { handoffs: { $each: changes } },
       }, { new: true, runValidators: true }).lean();
       if (!saved) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
       res.json({ success: true, data: receiptForStaff(saved, req.staff._id) });

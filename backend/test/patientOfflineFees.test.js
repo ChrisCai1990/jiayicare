@@ -201,7 +201,7 @@ test('recorder can hand off part then all of a personal share with conflict prot
   });
   t.mock.method(Fee, 'findOneAndUpdate', (query, update) => ({ lean: async () => {
     assert.deepEqual(query.handoffRevision, fee.handoffRevision || { $in: [null, 0] });
-    fee = { ...fee, ...update.$set, handoffs: [...(fee.handoffs || []), update.$push.handoffs] };
+    fee = { ...fee, ...update.$set, handoffs: [...(fee.handoffs || []), ...(update.$push.handoffs.$each || [update.$push.handoffs])] };
     return fee;
   } }));
   const route = build({ getVisiblePlanPatientIds: async () => [patientId] }).stack.find(layer => layer.route.methods.post && layer.route.path.endsWith('/handoff')).route;
@@ -225,4 +225,22 @@ test('recorder can hand off part then all of a personal share with conflict prot
   assert.equal(fee.businessAllocations.at(-1).amountFen, 240000);
   assert.equal(fee.originalAttribution.businessAllocations[0].amountFen, 440000);
   assert.equal(fee.handoffs.length, 2);
+  const amountsRoute = build({ getVisiblePlanPatientIds: async () => [patientId] }).stack.find(layer => layer.route.path.endsWith('/amounts')).route;
+  async function adjust(amounts, revision, actor = recorder) {
+    const req = { staff: { _id: actor, tenantId, name: '经办人' }, params: { id: String(patientId), feeId: 'receipt' }, body: { amounts, revision, reason: '更正分摊' } };
+    const res = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+    for (const entry of amountsRoute.stack.slice(2)) {
+      let advance = false;
+      await entry.handle(req, res, err => { if (err) throw err; advance = true; });
+      if (!advance) break;
+    }
+    return res;
+  }
+  assert.equal((await adjust([0, 100000, 580000], 2, old)).code, 403);
+  assert.equal((await adjust([0, 100000, 580000], 1)).code, 409);
+  assert.equal((await adjust([0, 100000, 590000], 2)).code, 400);
+  assert.equal((await adjust([0, 100000, 580000], 2)).code, 200);
+  assert.deepEqual(fee.businessAllocations.map(r => r.amountFen), [0, 100000, 580000]);
+  assert.deepEqual(fee.allocations.map(a => [String(a.staffId), a.amountFen]), [[String(nextId), 100000]]);
+
 });

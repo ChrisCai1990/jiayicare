@@ -41,6 +41,36 @@ function CorrectPromoter({ patientId, fee, onSaved, onCancel }) {
   </div></form>
 }
 
+function FeeAmounts({ patientId, fee, onSaved, onCancel }) {
+  const [values, setValues] = useState(() => fee.recorderShares.map(row => (row.amountFen / 100).toFixed(2)))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const amounts = values.map(value => Math.round(Number(value) * 100))
+  const difference = fee.amountFen - amounts.reduce((sum, n) => sum + n, 0)
+  const changed = amounts.some((n, i) => n !== fee.recorderShares[i].amountFen)
+  async function save(event) {
+    event.preventDefault()
+    if (busy || difference || !changed) return
+    const reason = new FormData(event.currentTarget).get('reason')
+    setBusy(true)
+    try {
+      const result = await staffAPI.adjustFeeAmounts(patientId, fee._id, { amounts, reason, revision: fee.handoffRevision })
+      onSaved(result.data)
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+  return <form onSubmit={save} className="offline-fees__form"><h3>调整分摊金额</h3>
+    <fieldset disabled={busy} className="offline-fees__fields">{fee.recorderShares.map((share, i) =>
+      <label key={i}>{share.label} · {share.recipient}（元）<input className="form-input" type="number" step="0.01" min="0" max={fee.amountFen / 100} required
+        value={values[i]} onChange={e => setValues(values.map((value, j) => j === i ? e.target.value : value))} /></label>)}
+      <label className="reason-field">调整原因<input className="form-input" name="reason" required maxLength={300} /></label>
+    </fieldset>
+    <p aria-live="polite">实收 ¥{(fee.amountFen / 100).toFixed(2)} · {difference === 0 ? '已全部分摊' : (difference > 0 ? '待分摊 ¥' : '超出 ¥') + (Math.abs(difference) / 100).toFixed(2)}</p>
+    {error && <p role="alert">{error}</p>}
+    <div className="offline-fees__actions"><button className="btn btn-primary btn-sm" disabled={busy || difference !== 0 || !changed}>保存金额调整</button>
+      <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={onCancel}>取消</button></div>
+  </form>
+}
+
 function FeeHandoff({ patientId, fee, index, onCancel, onSaved }) {
   const [people, setPeople] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -234,18 +264,22 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
           setPromotionEdit(null)
         }} />}
         {row.recorderShares?.length > 0 ? <div className="offline-fees__split-table"><table>
-          <caption>整笔收费归属明细</caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th><th>操作</th></tr></thead>
+          <caption>整笔收费归属明细　<button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing({ id: row._id, amounts: true })}>调整分摊金额</button></caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th><th>操作</th></tr></thead>
           <tbody>{row.recorderShares.map((share, index) => <tr key={index}><td>{share.label}</td><td>{share.recipient}</td>
-            <td>{share.percent.toFixed(2)}%</td><td>¥{(share.amountFen / 100).toFixed(2)}</td><td>{share.adjustable && <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing({ id: row._id, index })}>调整归属</button>}</td></tr>)}</tbody>
+            <td>{share.percent.toFixed(2)}%</td><td>¥{(share.amountFen / 100).toFixed(2)}</td><td>{share.adjustable && <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing({ id: row._id, index })}>调整人员</button>}</td></tr>)}</tbody>
         </table></div> : <div className="offline-fees__attribution"><b>业务归属</b>
           {row.attributionLabels?.length ? row.attributionLabels.map(label => <span key={label}>{label}</span>) : '暂无归属记录'}
         </div>}
-        {editing?.id === row._id && <FeeHandoff key={row._id + ':' + editing.index} patientId={patientId} fee={row} index={editing.index} onCancel={() => setEditing(null)} onSaved={updated => {
+        {editing?.id === row._id && editing.amounts && <FeeAmounts patientId={patientId} fee={row} onCancel={() => setEditing(null)} onSaved={updated => {
+          setRows(previous => previous.map(old => old._id === updated._id ? updated : old))
+          setEditing(null)
+        }} />}
+        {editing?.id === row._id && !editing.amounts && <FeeHandoff key={row._id + ':' + editing.index} patientId={patientId} fee={row} index={editing.index} onCancel={() => setEditing(null)} onSaved={updated => {
           setRows(previous => previous.map(old => old._id === updated._id ? updated : old))
           setEditing(null)
         }} />}
         {!!row.handoffs?.length && <details className="offline-fees__detail"><summary>归属调整记录（{row.handoffs.length}）</summary>
-          {row.handoffs.map((log, index) => <p key={index}>{new Date(log.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })} · {log.label} · {log.fromName} → {log.toName} · ¥{(log.amountFen / 100).toFixed(2)}<br />{log.reason} · 经办人 {log.actorName}</p>)}
+          {row.handoffs.map((log, index) => <p key={index}>{new Date(log.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })} · {log.label} · {log.previousFen != null ? log.toName + ' · ¥' + (log.previousFen / 100).toFixed(2) + ' → ' : log.fromName + ' → ' + log.toName + ' · '}¥{(log.amountFen / 100).toFixed(2)}<br />{log.reason} · 经办人 {log.actorName}</p>)}
         </details>}
         {row.myVolumeFen > 0 && <div className="offline-fees__personal">我的服务业绩 <strong>¥{(row.myVolumeFen / 100).toFixed(2)}</strong></div>}
         <details className="offline-fees__detail"><summary>收费明细</summary>

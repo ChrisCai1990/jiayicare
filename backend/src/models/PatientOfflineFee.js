@@ -33,7 +33,7 @@ const schema = new mongoose.Schema({
   handoffs: { type: [new mongoose.Schema({
     at: Date, actorId: mongoose.Schema.Types.ObjectId, actorName: String, label: String,
     fromName: String, toName: String, toId: mongoose.Schema.Types.ObjectId, fromId: mongoose.Schema.Types.ObjectId,
-    amountFen: Number, reason: String,
+    amountFen: Number, previousFen: Number, reason: String,
   }, { _id: false })], default: undefined },
   reference: { type: String, maxlength: 160 },
 }, { timestamps: true });

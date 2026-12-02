@@ -640,6 +640,7 @@ export const staffAPI = {
   // 订单管理
   getOfflineFeeCatalog: id => req(`/staff/patients/${id}/offline-fees/catalog`, { cache: 'no-store' }),
   getFeeHandoffCandidates: (id, fee, index) => req(`/staff/patients/${id}/offline-fees/${fee}/shares/${index}/handoff`, { cache: 'no-store' }),
+  adjustFeeAmounts: (id, fee, data) => req(`/staff/patients/${id}/offline-fees/${fee}/amounts`, { method: 'POST', body: JSON.stringify(data) }),
   handoffOfflineFee: (id, fee, index, data) => req(`/staff/patients/${id}/offline-fees/${fee}/shares/${index}/handoff`, { method: 'POST', body: JSON.stringify(data) }),
   getFeePromoters: id => req(`/staff/patients/${id}/offline-fees/promoters`, { cache: 'no-store' }),
   correctFeePromoter: (id, feeId, data) => req(`/staff/patients/${id}/offline-fees/${feeId}/promoter`, { method: 'POST', body: JSON.stringify(data) }),
