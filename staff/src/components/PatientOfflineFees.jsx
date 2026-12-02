@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import SearchableStaffSelect from './SearchableStaffSelect'
+import SearchableStaffSelect, { personLabel } from './SearchableStaffSelect'
 import './PatientOfflineFees.css'
 import { staffAPI } from '../api'
 
@@ -18,7 +18,7 @@ function PromoterField({ patientId, previousId }) {
   const candidates = previousId ? people || [] : [{ _id: 'self', name: '本人（录入人）' }, ...(people || [])]
   return <div className="offline-fees__search">
     <SearchableStaffSelect label="实际推广人" people={candidates} value={selected} onChange={setSelected}
-      excludeId={previousId} getLabel={person => person.name} placeholder="输入推广人姓名搜索"
+      getLabel={person => personLabel(person) + (person._id === previousId ? '（当前）' : '')} placeholder="输入推广人姓名搜索"
       emptyMessage={people === null && !error ? '正在加载人员…' : '未找到匹配的推广人'} required />
     <input type="hidden" name="promoterId" value={selected} />
     {error && <span role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>重试</button></span>}
@@ -32,7 +32,7 @@ function CorrectPromoter({ patientId, fee, onSaved, onCancel }) {
     e.preventDefault()
     if (busy) return
     const fields = Object.fromEntries(new FormData(e.currentTarget))
-    if (!fields.promoterId) { setError('请从搜索结果中选择推广人'); return }
+    if (!fields.promoterId || fields.promoterId === fee.promoterId) { setError('请选择与当前归属不同的推广人'); return }
     setBusy(true)
     try {
       const result = await staffAPI.correctFeePromoter(patientId, fee._id, { ...fields, previousId: fee.promoterId })
@@ -285,7 +285,7 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
       {rows?.map(row => <div key={row._id} className="offline-fees__record">
         <div className="offline-fees__row"><strong>{[row.item, row.specificationLabel].filter(Boolean).join(' · ')}</strong><span className="offline-fees__amount">实收 ¥{(row.amountFen / 100).toFixed(2)}</span></div>
         <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span></div>
-        <div className="offline-fees__attribution"><b>推广金额归属</b><span>{row.promoterName || row.recorderName || '姓名未记录'}</span><strong>¥{(row.amountFen / 100).toFixed(2)}</strong>
+        <div className="offline-fees__attribution"><b>推广金额归属</b><span>{personLabel({ name: row.promoterName || row.recorderName || '姓名未记录', role: row.promoterRole })}</span><strong>¥{(row.amountFen / 100).toFixed(2)}</strong>
           {row.promoterId && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editing === row._id}
             onClick={() => setEditing(row._id)}>调整收费归属</button>}
         </div>
@@ -300,6 +300,9 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
         </table></div> : <div className="offline-fees__attribution"><b>业务归属</b>
           {row.attributionLabels?.length ? row.attributionLabels.map(label => <span key={label}>{label}</span>) : '暂无归属记录'}
         </div>}
+        {!!row.promotionHistory?.length && <details className="offline-fees__detail"><summary>推广更正记录（{row.promotionHistory.length}）</summary>
+          {[...row.promotionHistory].reverse().map((log, index) => <p key={index}>{new Date(log.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })} · {personLabel({ name: log.fromName || '姓名未记录', role: log.fromRole })} → {personLabel({ name: log.toName || '姓名未记录', role: log.toRole })}<br />{log.reason} · 操作人 {log.actorName || '姓名未记录'}</p>)}
+        </details>}
         {!!row.handoffs?.length && <details className="offline-fees__detail"><summary>归属调整记录（{row.handoffs.length}）</summary>
           {row.handoffs.map((log, index) => <p key={index}>{new Date(log.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })} · {log.label} · {log.previousFen != null ? log.toName + ' · ¥' + (log.previousFen / 100).toFixed(2) + ' → ' : log.fromName + ' → ' + log.toName + ' · '}¥{(log.amountFen / 100).toFixed(2)}<br />{log.reason} · 经办人 {log.actorName}</p>)}
         </details>}

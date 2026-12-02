@@ -25,7 +25,7 @@ function attributionLabel(row) {
 
 async function activePromoter(id, tenantId) {
   if (!mongoose.isObjectIdOrHexString(id)) return null;
-  return require('../models/Admin').findOne({ _id: id, tenantId, staffStatus: { $in: [null, 'active'] } }).select('name').lean();
+  return require('../models/Admin').findOne({ _id: id, tenantId, staffStatus: { $in: [null, 'active'] } }).select('name role').lean();
 }
 
 function personalTotals(fee, rows) {
@@ -41,6 +41,29 @@ function personalTotals(fee, rows) {
   return [...totals.values()];
 }
 
+async function hydratePromotionHistory(fees, staffId, tenantId) {
+  const ids = new Set();
+  const owned = fees.filter(fee => String(fee.recordedBy) === String(staffId));
+  for (const fee of owned) {
+    for (const log of fee.promotionHistory || []) {
+      for (const id of [log.fromId, log.toId, log.actorId]) if (id) ids.add(String(id));
+    }
+  }
+  if (!ids.size) return;
+  const people = await require('../models/Admin').find({ tenantId, _id: { $in: [...ids] } }).select('name role').lean();
+  const byId = new Map(people.map(person => [String(person._id), person]));
+  for (const fee of owned) {
+    for (const log of fee.promotionHistory || []) {
+      for (const prefix of ['from', 'to', 'actor']) {
+        const person = byId.get(String(log[prefix + 'Id']));
+        if (!log[prefix + 'Name']) log[prefix + 'Name'] = person?.name;
+        if (!log[prefix + 'Role']) log[prefix + 'Role'] = person?.role;
+      }
+    }
+    fee.promoterRole ||= byId.get(String(fee.promoterId))?.role;
+  }
+}
+
 function receiptForStaff(fee, staffId) {
   const { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt } = fee;
   const myVolumeFen = (fee.allocations || []).reduce((sum, share) =>
@@ -53,7 +76,8 @@ function receiptForStaff(fee, staffId) {
     label: attributionLabel(row), recipient: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
     amountFen: row.amountFen, percent: row.shareBps != null ? row.shareBps / 100 : 100 * row.amountFen / amountFen,
   })) : undefined;
-  return { _id, item, promoterName: fee.promoterName || fee.recorderName, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, promoterId: fee.promoterId || fee.recordedBy, handoffRevision: fee.handoffRevision || 0, handoffs: (fee.handoffs || []).map(({ at, actorName, label, fromName, toName, amountFen, previousFen, reason }) => ({ at, actorName, label, fromName, toName, amountFen, previousFen, reason })) }) };
+  return { _id, item, promoterRole: fee.promoterRole, promoterName: fee.promoterName || fee.recorderName, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, promotionHistory: (fee.promotionHistory || []).map(({ at, reason, fromName, fromRole, toName, toRole, actorName }) =>
+    ({ at, reason, fromName, fromRole, toName, toRole, actorName })), promoterId: fee.promoterId || fee.recordedBy, handoffRevision: fee.handoffRevision || 0, handoffs: (fee.handoffs || []).map(({ at, actorName, label, fromName, toName, amountFen, previousFen, reason }) => ({ at, actorName, label, fromName, toName, amountFen, previousFen, reason })) }) };
 }
 
 module.exports = ({ getVisiblePlanPatientIds }) => {
@@ -75,6 +99,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
   router.get(path, staffAuth, checkPermission('patients', 'view', { failClosed: true }), authorize, async (req, res, next) => {
     try {
       const data = await Fee.find(req.feeScope).sort({ paidOn: -1, createdAt: -1 }).lean();
+      await hydratePromotionHistory(data, req.staff._id, req.feeScope.tenantId);
       res.set('Cache-Control', 'no-store').json({ success: true, data: data.map(fee => receiptForStaff(fee, req.staff._id)) });
     } catch (error) { next(error); }
   });
@@ -161,7 +186,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       }
       const promoter = String(promoterId) === String(req.staff._id) ? req.staff : await activePromoter(promoterId, req.feeScope.tenantId);
       if (!promoter) return res.status(400).json({ message: '请选择本机构在岗的推广人' });
-      const data = await Fee.create({ initialPromoterId: promoter._id, promoterId: promoter._id, promoterName: promoter.name, _id: receiptId, ...req.feeScope, ...fields, itemProductId, specificationLabel, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
+      const data = await Fee.create({ initialPromoterId: promoter._id, promoterId: promoter._id, promoterName: promoter.name, promoterRole: promoter.role, _id: receiptId, ...req.feeScope, ...fields, itemProductId, specificationLabel, businessAllocations, allocations, recordedBy: req.staff._id, recorderName: req.staff.name });
       res.status(201).json({ success: true, data: receiptForStaff(data, req.staff._id) });
     } catch (error) {
       if (error.statusCode === 400) return res.status(400).json({ message: error.message });
@@ -189,7 +214,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
   const promotionAccess = [staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize];
   router.get(path + '/promoters', ...promotionAccess, async (req, res, next) => {
     try {
-      const data = await require('../models/Admin').find({ tenantId: req.feeScope.tenantId, staffStatus: { $in: [null, 'active'] } }).select('name').sort({ name: 1 }).lean();
+      const data = await require('../models/Admin').find({ tenantId: req.feeScope.tenantId, staffStatus: { $in: [null, 'active'] } }).select('name role').sort({ name: 1, role: 1 }).lean();
       res.set('Cache-Control', 'no-store').json({ success: true, data });
     } catch (err) { next(err); }
   });
@@ -200,12 +225,14 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         return res.status(400).json({ message: '请核对实际推广人并填写更正原因' });
       const person = await activePromoter(promoterId, req.feeScope.tenantId);
       if (!person) return res.status(400).json({ message: '请选择本机构在岗的推广人' });
+      const prior = await require('../models/Admin').findOne({ tenantId: req.feeScope.tenantId, _id: previousId }).select('name role').lean();
       const data = await Fee.findOneAndUpdate({ ...req.feeScope, _id: req.params.feeId, recordedBy: req.staff._id,
         $or: [{ promoterId: previousId }, ...(String(req.staff._id) === previousId ? [{ promoterId: null }] : [])] },
-        { $set: { promoterId: person._id, promoterName: person.name }, $push: { promotionHistory: {
-          fromId: previousId, toId: person._id, actorId: req.staff._id, at: new Date(), reason: reason.trim(),
+        { $set: { promoterId: person._id, promoterName: person.name, promoterRole: person.role }, $push: { promotionHistory: {
+          fromName: prior?.name, fromRole: prior?.role, toName: person.name, toRole: person.role, actorName: req.staff.name, fromId: previousId, toId: person._id, actorId: req.staff._id, at: new Date(), reason: reason.trim(),
         } } }, { new: true }).lean();
       if (!data) return res.status(409).json({ message: '仅原经办人可更正，请刷新后核对当前归属' });
+      await hydratePromotionHistory([data], req.staff._id, req.feeScope.tenantId);
       res.json({ success: true, data: receiptForStaff(data, req.staff._id) });
     } catch (err) { next(err); }
   });
@@ -259,6 +286,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
           fromName: row.staffName || '未记录个人', fromId: row.staffId, toName: person.name, toId, amountFen, reason: reason.trim() } },
       }, { new: true, runValidators: true }).lean();
       if (!saved) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
+      await hydratePromotionHistory([saved], req.staff._id, req.feeScope.tenantId);
       res.json({ success: true, data: receiptForStaff(saved, req.staff._id) });
     } catch (err) { next(err); }
   });
@@ -289,6 +317,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         $push: { handoffs: { $each: changes } },
       }, { new: true, runValidators: true }).lean();
       if (!saved) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
+      await hydratePromotionHistory([saved], req.staff._id, req.feeScope.tenantId);
       res.json({ success: true, data: receiptForStaff(saved, req.staff._id) });
     } catch (err) { next(err); }
   });

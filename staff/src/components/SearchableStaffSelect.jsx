@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom'
 
 const roleNames = { specialist: '专科专家', familyDoctor: '健康顾问', healthManager: '健管专员', healthPlanner: '健康规划师',
   nutritionist: '营养师', rehabSpecialist: '运动复健师', psychologist: '心理咨询师', tcmDoctor: '中医师', medicalAssistant: '就医专员',
-  superadmin: '管理员', manager: '管理员' }
+  finance: '财务', superadmin: '管理员', manager: '管理员' }
 
-const personLabel = person => `${person.name} · ${roleNames[person.role] || person.role}`
+export const personLabel = person => [person.name, roleNames[person.role] || person.role].filter(Boolean).join(' · ')
 
 export default function SearchableStaffSelect({ people = [], value = '', onChange, excludeId, label = '选择人员', required = false, getLabel = personLabel, placeholder = '输入姓名或岗位，选择人员', emptyMessage = '未找到匹配人员', disabled = false, inputId }) {
   const rootRef = useRef(null)

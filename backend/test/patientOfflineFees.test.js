@@ -98,6 +98,13 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal(delegatedResult.body.data.recorderName, '经办人');
   assert.equal((await call('post', delegated)).code, 200);
   assert.equal((await call('post', { ...delegated, promoterId: '' })).code, 409);
+  const corrected = rows.find(row => row._id === delegatedResult.body.data._id);
+  corrected.promotionHistory = [{ fromId: staffId, toId: otherStaff, actorId: staffId, at: new Date(), reason: '归属更正' }];
+  const history = (await call('get')).body.data.find(row => row._id === corrected._id).promotionHistory;
+  assert.equal(history[0].fromName, '服务人员');
+  assert.equal(history[0].toRole, 'healthManager');
+  assert.equal(history[0].actorName, '服务人员');
+  assert.equal((await call('get', null, tenantId, otherStaff)).body.data.find(row => row._id === corrected._id).promotionHistory, undefined);
   const productId = new mongoose.Types.ObjectId();
   t.mock.method(require('../src/models/Product'), 'find', query => {
     assert.equal(String(query.tenantId), String(tenantId));
