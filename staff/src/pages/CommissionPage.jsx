@@ -72,20 +72,21 @@ export default function CommissionPage() {
         <h1 className="page-title">分佣中心</h1>
       </div>
 
-      <div className="card" style={{ marginBottom: 24 }}>
-        <div className="card-header"><div className="card-title">我的业务业绩</div></div>
+      <div className="card commission-report">
+        <div className="card-header"><div className="card-title">我的业务业绩</div>
+          <label className="commission-month">查看月份<input type="month" value={month}
+            onChange={event => setMonth(event.target.value)} /></label>
+        </div>
         <div className="card-body">
-          <label>查看月份 <input className="form-input" type="month" value={month}
-            onChange={event => setMonth(event.target.value)} style={{ maxWidth: 190, marginLeft: 8 }} /></label>
           {overviewError && <p role="alert">{overviewError}</p>}
           {overview && <>
             <div className="commission-personal">
               <section><h2>我的服务业绩</h2><strong>¥{(overview.self.serviceCents / 100).toFixed(2)}</strong>
-                <p>本人已完成服务的归属金额，加上线下收费中分给本人的金额。</p>
+                <p>已完成服务的归属金额，含线下收费分摊。</p>
                 <small>其中线下收费分摊 ¥{((overview.self.offlineServiceCents || 0) / 100).toFixed(2)}</small>
               </section>
               <section><h2>我的推广成交额</h2><strong>¥{(overview.self.promotionCents / 100).toFixed(2)}</strong>
-                <p>由本人推广成交的订单，按扣除退款后的实收金额计入。</p>
+                <p>本人推广订单的净实收金额，已扣除退款。</p>
               </section>
             </div>
             <p className="commission-personal-note">商城订单按付款月份统计，线下收费按到账月份统计。本人推广并提供服务时，同一笔订单可分别计入两项。</p>
@@ -93,14 +94,20 @@ export default function CommissionPage() {
               <select aria-label="筛选业绩明细" value={detailFilter} onChange={e => setDetailFilter(e.target.value)}>
                 <option value="all">全部明细</option><option value="service">服务业绩</option><option value="promotion">推广成交</option>
               </select><span>{detailRows.length} 笔</span></div>
-            {detailRows.length ? <div className="commission-detail-scroll"><table className="commission-detail"><thead><tr>
-              {['支付／到账时间','客户','服务／产品','净实收','推广人','服务归属人','我的服务业绩','我的推广成交额'].map(label => <th key={label}>{label}</th>)}
+            <div className="commission-detail-scroll" tabIndex={0}><table className="commission-detail" aria-label="逐笔业绩明细"><thead><tr>
+              {['支付／到账时间','客户','服务／产品','净实收','推广人','服务归属人','我的服务业绩','我的推广成交额'].map(label => <th scope="col" key={label}>{label}</th>)}
             </tr></thead><tbody>{detailRows.map(row => <tr key={row.id}>
               <td>{row.source === '线下收费' ? row.paidAt : new Date(row.paidAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</td>
               <td>{row.customer}</td><td>{row.item || '项目未记录'}<small>{[row.source, row.method, row.reference].filter(Boolean).join(' · ')}</small></td>
               <td>{money(row.netCents)}</td><td>{row.promoter}</td><td>{row.performers}</td>
               <td>{row.service ? money(row.service) : '—'}</td><td>{row.promotion ? money(row.promotion) : '—'}</td>
-            </tr>)}</tbody></table></div> : <p>所选月份暂无符合条件的业绩明细。</p>}
+            </tr>)}
+              {detailRows.length === 0 && <tr><td colSpan={8} className="commission-detail-empty">当前月份及筛选条件下暂无明细</td></tr>}
+            </tbody><tfoot><tr><th scope="row" colSpan={3}>当前明细合计 · {detailRows.length} 笔</th>
+              <td>{money(detailRows.reduce((sum, row) => sum + row.netCents, 0))}</td><td colSpan={2}></td>
+              <td>{money(detailRows.reduce((sum, row) => sum + row.service, 0))}</td>
+              <td>{money(detailRows.reduce((sum, row) => sum + row.promotion, 0))}</td>
+            </tr></tfoot></table></div>
             {overview.role === 'member' && <p>所属团队负责人：{overview.leader?.name || '—'}</p>}
             {overview.role === 'leader' && <details><summary>团队业务与负责人收益（{overview.team.memberCount} 位成员）</summary>
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 12 }}>
