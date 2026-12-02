@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import teamOptions from '../../../shared/productAllocationRoles.cjs'
+import percentTools from '../../../shared/offlineFeePercent.cjs'
 import assignmentFields from '../../../shared/offlineFeeRoles.cjs'
 import './PatientOfflineFees.css'
 import { staffAPI } from '../api'
@@ -23,13 +24,23 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
       .catch(err => { if (active) setProductError(err.message || '商品加载失败') })
     return () => { active = false }
   }, [hasProduct, products, attempt])
-  const remainingFen = Math.round(Number(amount || 0) * 100) - parts.reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0)
+  const totalFen = Math.round(Number(amount || 0) * 100)
+  const basisPoints = parts.map(row => row.percent == null ? 0 : Math.round(Number(row.percent) * 100))
+  const percentSum = basisPoints.reduce((sum, n) => sum + n, 0)
+  const calculated = percentTools.splitFeeByPercent(totalFen, basisPoints)
+  const amountsFen = parts.map((row, i) => row.percent == null ? Math.round(Number(row.money || 0) * 100) : calculated[i])
+  const remaining = totalFen - amountsFen.reduce((sum, n) => sum + n, 0)
+  const allEntered = parts.every((row, i) => amountsFen[i] > 0 && (row.kind !== 'product' || row.productId))
+  const validWeights = percentSum <= 10000 && (parts.some(row => row.percent == null) || percentSum === 10000)
+  const ready = allEntered && remaining === 0 && validWeights
+  const summary = remaining ? (remaining > 0 ? '待分摊 ¥' : '超出 ¥') + (Math.abs(remaining) / 100).toFixed(2)
+    : ready ? '已全部分摊' : !allEntered ? '待填写' : '请核对比例合计'
   function updatePart(key, changes) {
     setParts(previous => previous.map(row => row.key === key ? { ...row, ...changes } : row))
   }
   function addPart(kind) {
     if (!kind) return
-    setParts(previous => [...previous, { key: crypto.randomUUID(), kind, teamRole: 'healthManager', productId: '', amount: remainingFen > 0 ? (remainingFen / 100).toFixed(2) : '' }])
+    setParts(previous => [...previous, { key: crypto.randomUUID(), kind, teamRole: 'healthManager', productId: '', percent: '' }])
   }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -50,11 +61,11 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
     event.preventDefault()
     if (busy) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
-    if (parts.length && remainingFen !== 0) { setError('分摊合计须等于本笔实收金额'); return }
-    fields.businessAllocations = parts.map(row => ({
+    if (parts.length && !ready) { setError('请核对各项分摊，金额合计须等于实收，按比例分摊全部款项时比例须合计 100%'); return }
+    fields.businessAllocations = parts.map((row, index) => ({
       businessType: ['enterprise', 'product'].includes(row.kind) ? row.kind : 'service',
       teamRole: row.kind === 'product' ? row.teamRole : row.kind === 'enterprise' ? 'enterpriseResource' : row.kind,
-      childProductId: row.productId, amountFen: Math.round(Number(row.amount) * 100),
+      childProductId: row.productId, shareBps: row.percent == null ? undefined : basisPoints[index], amountFen: amountsFen[index],
     }))
     setBusy(true)
     setError('')
@@ -82,9 +93,9 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
           {amount && Number(amount) < Number(listPrice) && <label className="reason-field">折扣原因<input className="form-input" name="discountReason" required maxLength={500} /></label>}
         </fieldset>
         <details className="offline-fees__allocation">
-          <summary>业务归属分摊<span>{parts.length ? (remainingFen === 0 ? '已全部分摊' : (remainingFen > 0 ? '待分摊 ¥' : '超出 ¥') + (Math.abs(remainingFen) / 100).toFixed(2)) : '选填'}</span></summary>
+          <summary>业务归属分摊<span>{parts.length ? summary : '选填'}</span></summary>
           <fieldset disabled={busy} className="offline-fees__parts">
-            {parts.map(row => {
+            {parts.map((row, index) => {
               const role = row.kind === 'product' ? row.teamRole : row.kind
               const person = patient[assignmentFields[role]]?.name
               return <div key={row.key} className="offline-fees__part">
@@ -99,7 +110,8 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
                   </select>
                 </>}
                 {role !== 'enterprise' && <small>{person || (role === 'medicalAssistant' ? '金霞组负责人' : '计入团队')}</small>}
-                <label>¥ <input aria-label="归属金额" type="number" required step="0.01" min="0.01" value={row.amount} onChange={e => updatePart(row.key, { amount: e.target.value })} /></label>
+                <label>比例 <input aria-label="分摊比例" type="number" step="0.01" min={row.percent == null ? "0" : "0.01"} max="100" placeholder="0" value={row.percent ?? (row.money && totalFen > 0 ? (100 * amountsFen[index] / totalFen).toFixed(2) : '')} onChange={e => updatePart(row.key, { percent: e.target.value, money: undefined })} /> %</label>
+                <label>金额 ¥ <input aria-label="分摊金额" type="number" step="0.01" min="0.01" placeholder="0.00" value={row.percent == null ? row.money : row.percent && totalFen > 0 ? (amountsFen[index] / 100).toFixed(2) : ''} onChange={e => updatePart(row.key, { money: e.target.value, percent: null })} /></label>
                 <button type="button" className="btn btn-secondary btn-sm" aria-label="移除此项归属" onClick={() => setParts(previous => previous.filter(part => part.key !== row.key))}>移除</button>
               </div>
             })}
@@ -123,7 +135,7 @@ export default function PatientOfflineFees({ patientId, onTotal, patient, roleLa
         <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span><span>经办人 {row.recorderName || '未记录'}</span>
           <span>定价 {row.listPriceFen == null ? '未记录' : '¥' + (row.listPriceFen / 100).toFixed(2)}</span></div>
         {!!row.businessAllocations?.length && <div className="offline-fees__metadata"><b>业务归属</b>{row.businessAllocations.map((part, index) => <span key={index}>
-          {part.businessType === 'enterprise' ? '企业资源' : [part.productName, roleLabels[part.teamRole] + '团队', part.fallbackTeam && '金霞组负责人', part.staffName].filter(Boolean).join(' · ')}　¥{(part.amountFen / 100).toFixed(2)}
+          {part.businessType === 'enterprise' ? '企业资源' : [part.productName, roleLabels[part.teamRole] + '团队', part.fallbackTeam && '金霞组负责人', part.staffName].filter(Boolean).join(' · ')}　{(part.shareBps != null ? part.shareBps / 100 : 100 * part.amountFen / row.amountFen).toFixed(2)}% · ¥{(part.amountFen / 100).toFixed(2)}
         </span>)}</div>}
         {!row.businessAllocations?.length && !!row.allocations?.length && <div className="offline-fees__metadata"><b>业绩分摊</b>{row.allocations.map(share => <span key={share.staffId}>{roleLabels[share.role] || share.role} · {share.staffName}　¥{(share.amountFen / 100).toFixed(2)}</span>)}</div>}
         {row.discountReason && <div>折扣原因：{row.discountReason}</div>}

@@ -115,3 +115,18 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal((await call('get')).code, 403);
   assert.equal((await call('post', body)).code, 403);
 });
+
+test('percent allocation tracks receipts and distributes cent differences deterministically', () => {
+  const { splitFeeByPercent } = require('../../shared/offlineFeePercent.cjs');
+  const { normalizeRows } = require('../src/utils/offlineFeeBusinessAllocations');
+  assert.deepEqual(splitFeeByPercent(2384000, [4000,3000,2000,1000]), [953600,715200,476800,238400]);
+  assert.deepEqual(splitFeeByPercent(101, [5000,5000]), [51,50]);
+  assert.deepEqual(splitFeeByPercent(100, [5000,0]), [50,0]);
+  const rows = [51,50].map(amountFen => ({ businessType: 'enterprise', amountFen, shareBps: 5000 }));
+  assert.equal(normalizeRows(rows, 101)[0].shareBps, 5000);
+  assert.throws(() => normalizeRows(rows.map(row => ({ ...row, shareBps: 4000 })), 101));
+  assert.throws(() => normalizeRows([...rows].reverse(), 101));
+  const mixed = [{ businessType: 'enterprise', amountFen: 101 }, { businessType: 'service', teamRole: 'nutritionist', shareBps: 5000, amountFen: 102 }];
+  assert.equal(normalizeRows(mixed, 203)[0].amountFen, 101);
+  assert.throws(() => normalizeRows(mixed, 205));
+});

@@ -78,7 +78,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       const savedShares = new Map((data?.allocations || []).map(row => [String(row.staffId), row.amountFen]));
       if (!matches) return false;
       if (businessRows) {
-        const previous = (data.businessAllocations || []).map(row => ({ businessType: row.businessType, teamRole: row.teamRole, amountFen: row.amountFen, childProductId: String(row.childProductId || '') }));
+        const previous = (data.businessAllocations || []).map(row => ({ businessType: row.businessType, teamRole: row.teamRole, amountFen: row.amountFen, childProductId: String(row.childProductId || ''), shareBps: row.shareBps }));
         return (data.businessAllocations || !savedShares.size) && JSON.stringify(previous) === JSON.stringify(businessRows);
       }
       return !data.businessAllocations?.length && savedShares.size === shares.length && shares.every(row => savedShares.get(row.staffId) === row.amountFen);

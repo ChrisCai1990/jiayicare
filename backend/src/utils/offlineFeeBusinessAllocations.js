@@ -16,6 +16,18 @@ function normalizeRows(rows, total) {
     if (businessType === 'product' && (typeof row.childProductId !== 'string' || !/^[a-f0-9]{24}$/.test(row.childProductId))) throw invalid('请选择关联商城产品');
     return { businessType, teamRole, amountFen, childProductId: businessType === 'product' ? row.childProductId : '' };
   });
+  if (rows.some(row => row.shareBps !== undefined)) {
+    const weights = rows.map(row => row.shareBps ?? 0);
+    const percentSum = weights.reduce((sum, n) => sum + n, 0);
+    if (rows.some(row => row.shareBps !== undefined && (!Number.isInteger(row.shareBps) || row.shareBps <= 0)) ||
+        percentSum > 10000 || (weights.every(Boolean) && percentSum !== 10000)) throw invalid('各项分摊比例须合计 100%');
+    const amounts = require('../../../shared/offlineFeePercent.cjs').splitFeeByPercent(total, weights);
+    result.forEach((row, index) => {
+      if (!weights[index]) return;
+      if (row.amountFen !== amounts[index]) throw invalid('归属金额与分摊比例不一致');
+      row.shareBps = weights[index];
+    });
+  }
   if (result.length && result.reduce((sum, row) => sum + row.amountFen, 0) !== total) throw invalid('各项归属金额合计须等于实收');
   return result;
 }
