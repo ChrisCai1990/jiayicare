@@ -13,6 +13,9 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
   const [productError, setProductError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [query, setQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const resultsId = 'fee-products-' + submissionId
   const [itemProductId, setItemProductId] = useState('')
   const matches = (products || []).filter(product => [product.name, product.subtitle, product.category]
     .some(text => text?.toLowerCase().includes(query.trim().toLowerCase())))
@@ -22,6 +25,11 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
     const product = products?.find(row => row.id === id)
     const onlyPrice = product?.servicePrices?.length === 1 ? product.servicePrices[0] : null
     setSpecificationLabel(onlyPrice?.label || '')
+    if (product) {
+      setQuery(product.name)
+      setSearchOpen(false)
+      setError('')
+    }
     setItemProductId(id)
     setListPrice(String(onlyPrice?.price ?? product?.price ?? ''))
     setActual(null)
@@ -69,18 +77,43 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
   const today = new Date().toLocaleDateString('sv-SE')
   return <section className="card offline-fees">
     <div className="card-header"><div className="card-title">线下收费记录</div>
-      {rows && !submissionId && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setQuery(''); setItemProductId(''); setProducts(null); setListPrice(''); setActual(null); setSpecificationLabel(''); setSubmissionId(crypto.randomUUID()) }}>登记线下收费</button>}
+      {rows && !submissionId && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setSearchOpen(false); setActiveIndex(0); setQuery(''); setItemProductId(''); setProducts(null); setListPrice(''); setActual(null); setSpecificationLabel(''); setSubmissionId(crypto.randomUUID()) }}>登记线下收费</button>}
     </div>
     <div className="card-body">
       {error && <p role="alert">{error} {!rows && <button onClick={() => { setError(''); setReload(value => value + 1) }}>重试</button>}</p>}
       {submissionId && <form className="offline-fees__form" onSubmit={save}>
         <fieldset disabled={busy} className="offline-fees__fields">
-          <label>收费项目<input className="form-input" aria-label="搜索收费项目" type="search" placeholder="搜索商城产品名称或分类" value={query} onChange={e => { setQuery(e.target.value); if (itemProductId) chooseProduct('') }} />
-            <select className="form-input" aria-label="选择收费项目" value={itemProductId} required onChange={e => chooseProduct(e.target.value)}>
-              <option value="">{productError ? '商城产品加载失败' : !products ? '正在加载商城产品…' : matches.length ? '请选择商城产品' : '没有匹配的商城产品'}</option>
-              {matches.map(product => <option key={product.id} value={product.id}>{product.name}{product.price > 0 ? ' · ¥' + product.price : ''}</option>)}
-            </select>
-          </label>
+          <div className="offline-fees__search">
+            <label>收费项目<input className="form-input" aria-label="搜索收费项目" role="combobox" aria-autocomplete="list"
+              aria-expanded={searchOpen} aria-controls={searchOpen ? resultsId : undefined}
+              aria-activedescendant={searchOpen && matches[activeIndex] ? resultsId + '-' + activeIndex : undefined}
+              type="search" autoComplete="off" required placeholder="输入关键词搜索商城产品" value={query}
+              onFocus={() => { setSearchOpen(true); setActiveIndex(0) }} onBlur={() => setSearchOpen(false)}
+              onChange={e => {
+                if (itemProductId) chooseProduct('')
+                setQuery(e.target.value); setActiveIndex(0); setSearchOpen(true)
+              }}
+              onKeyDown={e => {
+                if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+                if (e.key === 'Escape') { setSearchOpen(false); return }
+                if (e.key === 'Enter' && searchOpen) {
+                  e.preventDefault()
+                  if (matches[activeIndex]) chooseProduct(matches[activeIndex].id)
+                }
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  const index = searchOpen ? Math.max(0, Math.min(matches.length - 1, activeIndex + (e.key === 'ArrowDown' ? 1 : -1))) : 0
+                  setSearchOpen(true); setActiveIndex(index)
+                  document.getElementById(resultsId + '-' + index)?.scrollIntoView({ block: 'nearest' })
+                }
+              }} /></label>
+            {searchOpen && <div id={resultsId} className="offline-fees__results" role="listbox" aria-label="匹配商品">
+              {matches.map((product, index) => <button type="button" role="option" tabIndex={-1} key={product.id}
+                id={resultsId + '-' + index} aria-selected={index === activeIndex} onMouseDown={e => e.preventDefault()}
+                onClick={() => chooseProduct(product.id)}>{product.name}{product.price > 0 && <span>¥{product.price}</span>}</button>)}
+              {!matches.length && <span role="status">{productError ? '商品加载失败' : !products ? '正在加载商城产品…' : '没有匹配的商城产品'}</span>}
+            </div>}
+          </div>
           {!!selectedProduct?.servicePrices?.length && <label>收费规格<select className="form-input" required value={specificationLabel} onChange={e => {
             const price = selectedProduct.servicePrices.find(row => row.label === e.target.value)
             setSpecificationLabel(e.target.value); setListPrice(String(price?.price ?? '')); setActual(null)
