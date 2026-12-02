@@ -4,6 +4,7 @@ import { useStaff } from '../App'
 import './CommissionPage.css'
 import Pagination from '../components/Pagination'
 
+const DETAIL_PAGE_SIZE = 10
 const STATUS_LABEL = { estimated:'预估/待满足条件', pending:'待审核', confirmed:'已确认', paid:'已结算', cancelled:'已取消' }
 const STATUS_COLOR = { estimated:'#888', pending:'#D97706', confirmed:'#0077B6', paid:'#22A06B', cancelled:'#aaa' }
 
@@ -21,6 +22,7 @@ export default function CommissionPage() {
   const [productSharePath, setProductSharePath] = useState('')
   const [limit, setLimit] = useState(20)
   const [overview, setOverview] = useState(null)
+  const [detailPage, setDetailPage] = useState(1)
   const [detailFilter, setDetailFilter] = useState('all')
   const [overviewError, setOverviewError] = useState('')
   const [month, setMonth] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).format(new Date()))
@@ -38,6 +40,7 @@ export default function CommissionPage() {
   }
   useEffect(() => {
     let current = true
+    setDetailPage(1)
     setOverview(null)
     setOverviewError('')
     if (mode === 'range' && (!startDate || !endDate || endDate < startDate)) {
@@ -79,6 +82,8 @@ export default function CommissionPage() {
   }
 
   const detailRows = (overview?.personalDetails || []).filter(row => detailFilter === 'all' || row[detailFilter] > 0)
+  const detailStart = (detailPage - 1) * DETAIL_PAGE_SIZE
+  const pageRows = detailRows.slice(detailStart, detailStart + DETAIL_PAGE_SIZE)
   const money = cents => '¥' + (cents / 100).toFixed(2)
   if (loading) return <div className="page-loading">加载中...</div>
 
@@ -113,23 +118,24 @@ export default function CommissionPage() {
             </div>
             <p className="commission-personal-note">商城订单按付款日期统计，线下收费按到账日期统计。本人推广并提供服务时，同一笔订单可分别计入两项。</p>
             <div className="commission-detail-head"><h2>逐笔业绩明细</h2>
-              <select aria-label="筛选业绩明细" value={detailFilter} onChange={e => setDetailFilter(e.target.value)}>
+              <select aria-label="筛选业绩明细" value={detailFilter} onChange={e => { setDetailPage(1); setDetailFilter(e.target.value) }}>
                 <option value="all">全部明细</option><option value="service">服务业绩</option><option value="promotion">推广成交</option>
               </select><span>{detailRows.length} 笔</span></div>
             <div className="commission-detail-scroll" tabIndex={0}><table className="commission-detail" aria-label="逐笔业绩明细"><thead><tr>
               {['支付／到账时间','客户','服务／产品','净实收','推广人','服务归属人','我的服务业绩','我的推广成交额'].map(label => <th scope="col" key={label}>{label}</th>)}
-            </tr></thead><tbody>{detailRows.map(row => <tr key={row.id}>
+            </tr></thead><tbody>{pageRows.map(row => <tr key={row.id}>
               <td>{row.source === '线下收费' ? row.paidAt : new Date(row.paidAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</td>
               <td>{row.customer}</td><td>{row.item || '项目未记录'}<small>{[row.source, row.method, row.reference].filter(Boolean).join(' · ')}</small></td>
               <td>{money(row.netCents)}</td><td>{row.promoter}</td><td>{row.performers}</td>
               <td>{row.service ? money(row.service) : '—'}</td><td>{row.promotion ? money(row.promotion) : '—'}</td>
             </tr>)}
               {detailRows.length === 0 && <tr><td colSpan={8} className="commission-detail-empty">当前周期及筛选条件下暂无明细</td></tr>}
-            </tbody><tfoot><tr><th scope="row" colSpan={3}>当前明细合计 · {detailRows.length} 笔</th>
+            </tbody><tfoot><tr><th scope="row" colSpan={3}>筛选结果合计 · {detailRows.length} 笔</th>
               <td>{money(detailRows.reduce((sum, row) => sum + row.netCents, 0))}</td><td colSpan={2}></td>
               <td>{money(detailRows.reduce((sum, row) => sum + row.service, 0))}</td>
               <td>{money(detailRows.reduce((sum, row) => sum + row.promotion, 0))}</td>
             </tr></tfoot></table></div>
+            <Pagination compact page={detailPage} totalPages={Math.ceil(detailRows.length / DETAIL_PAGE_SIZE)} onChange={setDetailPage} />
             {overview.role === 'member' && <p>所属团队负责人：{overview.leader?.name || '—'}</p>}
             {overview.role === 'leader' && <details><summary>团队业务与负责人收益（{overview.team.memberCount} 位成员）</summary>
             <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginTop: 12 }}>
