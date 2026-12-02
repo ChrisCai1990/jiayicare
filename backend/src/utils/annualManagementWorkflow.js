@@ -84,10 +84,15 @@ function project(patient, year, plans, reports, now = new Date(), aiReviews = []
     link: step === 'goals' ? stepLink(id, year, steps[3]) : `/patients/${id}/annual-workflow?year=${year}` };
 }
 
+function ownsCurrentStep(role, flow) {
+  return role === 'healthManager' ? flow.step === 'preparation' : flow.step !== 'preparation';
+}
+
 async function load(staff, now = new Date(), deps = {}, onlyPatientId = '', includeExecution = false) {
-  if (!['familyDoctor', 'superadmin'].includes(staff.role)) return [];
+  if (!['familyDoctor', 'healthManager', 'superadmin'].includes(staff.role)) return [];
   const filter = { isDeleted: { $ne: true }, ...(onlyPatientId ? { _id: onlyPatientId } : {}),
     ...(staff.role === 'familyDoctor' ? { assignedFamilyDoctor: staff._id } : {}),
+    ...(staff.role === 'healthManager' ? { assignedHealthManager: staff._id } : {}),
     ...(staff.tenantId ? { tenantId: staff.tenantId } : {}) };
   const users = await (deps.User || User).find(filter)
     .select('_id name membershipTier servicePackage clientBrand enterpriseId serviceStartDate serviceExpiry createdAt tenantId assignedFamilyDoctor aiHealthSummary').lean();
@@ -109,7 +114,7 @@ async function load(staff, now = new Date(), deps = {}, onlyPatientId = '', incl
   }
   if (!eligible.length) return [];
   const reports = await (deps.MedicalReport || MedicalReport).find({ user: { $in: eligible.map(item => item.user._id) },
-    audit_status: 'audited', archiveOnly: { $ne: true } })
+    archiveOnly: { $ne: true }, $or: [{ audit_status: 'audited' }, { audit_status: 'unaudited', documentCategory: 'physical_exam' }] })
     .select('user _id title type status documentCategory checkDate date audit_status screeningL1 screeningL2 screeningCategory reportItems.name reportItems.orderName reportItems.screeningKey reportItems.screeningKeys reportItems.screeningParent reportItems.sourceSection examDescription examConclusion examMainConclusions advisorInterpretationConfirmedAt advisorCorrection.status audited_at updatedAt createdAt').lean();
   const reviews = await (deps.AIHealthCheckupReview || AIHealthCheckupReview).find({
     patientId: { $in: eligible.map(item => item.user._id) }, year: { $in: [...new Set(eligible.map(item => item.year))] },
@@ -117,8 +122,20 @@ async function load(staff, now = new Date(), deps = {}, onlyPatientId = '', incl
   // A confirmed plan is already past the advisor's plan-building task. Execution has its own tasks.
   const catalogIndex = deps.catalogIndex || (deps.User || deps.AnnualPlan || deps.MedicalReport
     ? [] : await require('./screeningMatch').buildAdminIndex());
-  return eligible.map(({ user, year }) => project(user, year, plans, reports, now, reviews, catalogIndex))
+  return eligible.map(({ user, year }) => {
+    const flow = project(user, year, plans, reports, now, reviews, catalogIndex);
+    for (const step of flow.steps) {
+      const preparation = step.key === 'preparation';
+      if ((preparation && staff.role === 'familyDoctor') || (!preparation && staff.role === 'healthManager')) step.link = null;
+    }
+    if (flow.step === 'preparation' && staff.role === 'familyDoctor') {
+      const pendingAudit = reports.some(report => String(report.user) === String(user._id)
+        && report.audit_status === 'unaudited' && report.documentCategory === 'physical_exam');
+      flow.summary = pendingAudit ? `${year}年度 · 有体检报告等待审核` : `${year}年度 · 等待健管专员核对并补齐体检资料`;
+    }
+    return flow;
+  })
     .filter(flow => includeExecution || flow.step !== 'execution');
 }
 
-module.exports = { load, project, stepLink, steps, workflowYear };
+module.exports = { load, project, stepLink, steps, workflowYear, ownsCurrentStep };

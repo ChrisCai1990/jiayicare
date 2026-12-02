@@ -104,6 +104,26 @@ test('只给所属顾问的有效年度客户投影一张流程卡', async () =>
   const rows = await load({ _id: 'advisor', role: 'familyDoctor' }, now, deps);
   assert.deepEqual(rows.map(row => row.patientId), ['p1']);
   assert.equal(rows[0].link, '/patients/p1/annual-workflow?year=2026');
+  assert.equal(workflow.ownsCurrentStep('familyDoctor', rows[0]), true);
+  assert.equal(workflow.ownsCurrentStep('healthManager', rows[0]), false);
+  reportRows = [];
+  const advisorFlow = (await load({ _id: 'advisor', role: 'familyDoctor' }, now, deps, 'p1', true))[0];
+  assert.equal(advisorFlow.step, 'preparation');
+  assert.equal(workflow.ownsCurrentStep('familyDoctor', advisorFlow), false);
+  assert.equal(advisorFlow.steps[0].link, null);
+  assert.match(advisorFlow.summary, /等待健管专员/);
+  reportRows = [{ ...report, audit_status: 'unaudited' }];
+  const waiting = (await load({ _id: 'advisor', role: 'familyDoctor' }, now, deps, 'p1', true))[0];
+  assert.match(waiting.summary, /等待审核/);
+  const managerDeps = { ...deps, User: { find(filter) {
+    assert.equal(filter.assignedHealthManager, 'manager');
+    assert.equal(filter.tenantId, 'tenant');
+    return { select: () => ({ lean: async () => [{ ...patient, membershipTier: 'annual' }] }) };
+  } } };
+  const managerFlow = (await load({ _id: 'manager', tenantId: 'tenant', role: 'healthManager' }, now, managerDeps))[0];
+  assert.equal(workflow.ownsCurrentStep('healthManager', managerFlow), true);
+  assert.equal(managerFlow.steps[0].link, stepLink('p1', 2026, steps[0]));
+  assert.equal(managerFlow.steps[1].link, null);
   planRows = [{ _id: 'plan1', patientId: 'p1', year: 2026, pushedAt: now, confirmedAt: now,
     moduleData: { abnormal_followup: { records: [{ items: '肌酐复查' }] } } }];
   reportRows = [{ ...report, advisorInterpretationConfirmedAt: now }];

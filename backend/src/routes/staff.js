@@ -11074,7 +11074,7 @@ router.get('/patients/:id/annual-management-targets', staffAuth, async (req, res
 router.get('/patients/:id/annual-workflow', staffAuth, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: '会员 ID 无效' });
-    if (!['familyDoctor', 'superadmin'].includes(req.staff.role)) return res.status(403).json({ success: false, message: '仅健康顾问可办理年度管理流程' });
+    if (!['familyDoctor', 'healthManager', 'superadmin'].includes(req.staff.role)) return res.status(403).json({ success: false, message: '无权查看年度管理流程' });
     const visibleIds = await getVisiblePlanPatientIds(req.staff);
     if (visibleIds && !visibleIds.some(id => String(id) === String(req.params.id))) return res.status(403).json({ success: false, message: '无权处理该会员' });
     const rows = await require('../utils/annualManagementWorkflow').load(req.staff, new Date(), {}, req.params.id, true);
@@ -18153,12 +18153,13 @@ router.get('/ai-todos', staffAuth, async (req, res) => {
     todos.push(...require('../utils/consultationTodos').consultationTodos(consultationRows, req.staff));
     todos.push(...await require('../utils/workbenchAssignmentAttention').loadAssignmentAttention(req.staff));
     todos.push(...await require('../utils/feedbackWorkflow').loadTodos(req.staff));
-    const workflowTodos = role === 'familyDoctor' ? await require('../utils/annualManagementWorkflow').load(req.staff, now) : [];
-    const workflowPatients = new Set(workflowTodos.map(todo => todo.patientId));
+    const annualWorkflow = require('../utils/annualManagementWorkflow');
+    const workflows = ['familyDoctor', 'healthManager'].includes(role) ? await annualWorkflow.load(req.staff, now) : [];
+    const workflowPatients = new Set(role === 'familyDoctor' ? workflows.map(todo => todo.patientId) : []);
     const scopedTodos = todos.filter(todo => visibleTodo(todo, req.staff, inMyScope)
       && !(['report_interpretation', 'annual_plan_create', 'annual_plan_customer_response'].includes(todo.type)
         && workflowPatients.has(String(todo.patientId))));
-    scopedTodos.push(...workflowTodos);
+    scopedTodos.push(...workflows.filter(flow => annualWorkflow.ownsCurrentStep(role, flow)));
 
     // 按优先级排序：priority越小越紧急，同级按时间倒序；超时优先
     scopedTodos.sort((a, b) => {
