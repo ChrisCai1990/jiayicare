@@ -61,7 +61,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { staffAPI, psychologyAPI, API_ORIGIN } from '../api'
 import { useToast, useStaff } from '../App'
 import { useAiWorkbench } from '../components/AiWorkbenchProvider'
-import nutritionService from '../../../shared/nutritionService.cjs'
+import NutritionServiceSettings from '../components/NutritionServiceSettings'
 import PatientOfflineFees from '../components/PatientOfflineFees'
 import PatientInventoryConsumption from '../components/PatientInventoryConsumption'
 import FollowUpModal from '../components/FollowUpModal'
@@ -3929,7 +3929,6 @@ export default function PatientDetailPage() {
     assignedRehabSpecialist:  u.assignedRehabSpecialist?._id  || '',
     assignedMedicalAssistant: u.assignedMedicalAssistant?._id || '',
     servicePackage: u.servicePackage || '',
-    nutritionService: { enabled: u.nutritionService?.enabled ?? null, start: u.nutritionService?.start || '', end: u.nutritionService?.end || '' },
     serviceExpiry: u.serviceExpiry || '',
     serviceStartDate: u.serviceStartDate || '',
   })
@@ -4151,9 +4150,7 @@ export default function PatientDetailPage() {
 
   const handleSave = async () => {
     try {
-      const { serviceStartDate, nutritionService: editedNutrition, ...changes } = editForm
-      const previous = buildEditForm(user).nutritionService
-      if (JSON.stringify(editedNutrition) !== JSON.stringify(previous)) changes.nutritionService = { ...editedNutrition, enabled: editedNutrition.enabled ?? !!user.assignedNutritionist }
+      const { serviceStartDate, ...changes } = editForm
       await staffAPI.updatePatient(id, user.serviceStartDate ? changes : { ...changes, serviceStartDate })
       toast('保存成功')
       setEditing(false)
@@ -5498,6 +5495,7 @@ export default function PatientDetailPage() {
       {/* ── Info Tab ── */}
       {tab === 'info' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+          <NutritionServiceSettings key={id} user={user} onSaved={load} />
           {/* 基本资料 */}
           <div className="card">
             <div className="card-header">
@@ -5829,15 +5827,6 @@ export default function PatientDetailPage() {
                       onChange={e => setEditForm(f => ({ ...f, serviceExpiry: e.target.value }))} />
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">营养服务</label>
-                    <select className="form-input" value={editForm.nutritionService.enabled == null ? '' : editForm.nutritionService.enabled ? 'on' : 'off'} onChange={e => setEditForm(f => ({ ...f, nutritionService: { ...f.nutritionService, enabled: e.target.value === 'on' } }))}>
-                      {editForm.nutritionService.enabled == null && <option value="" disabled>{nutritionService.status(user)}（按现有分配）</option>}<option value="on">开通</option><option value="off">停用</option>
-                    </select>
-                    {[['start','营养服务开始'], ['end','营养服务到期']].map(([key, label]) => <label key={key}>{label}
-                      <DateField className="form-input" type="date" value={editForm.nutritionService[key]} onChange={e => setEditForm(f => ({ ...f, nutritionService: { ...f.nutritionService, [key]: e.target.value } }))} />
-                    </label>)}
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">会员来源</label>
                     {/* 从 admin 会员来源配置选，不再手工录（2026-07-10 金娟）；兼容历史手工值 */}
                     <select className="form-input" value={editForm.source}
@@ -5877,9 +5866,6 @@ export default function PatientDetailPage() {
                   <InfoRow label="服务包" value={getServicePackageLabel(user.servicePackage)} />
                   <InfoRow label="首次加入（年度健康顾问服务开始）" value={user.serviceStartDate || '未记录'} />
                   <InfoRow label="年度健康顾问服务到期" value={user.serviceExpiry || '-'} />
-                  <InfoRow label="营养服务" value={nutritionService.status(user)} />
-                  <InfoRow label="营养服务开始" value={user.nutritionService?.start || '未设置'} />
-                  <InfoRow label="营养服务到期" value={user.nutritionService?.end || '未设置'} />
                   <InfoRow label="健康评分" value={(() => {
                     const s = user.healthScore
                     const g = user.healthScoreDetail?.grade
