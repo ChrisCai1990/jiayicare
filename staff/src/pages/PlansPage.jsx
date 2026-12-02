@@ -1,4 +1,5 @@
 import DateField from '../../../shared/DateField.jsx'
+import { medicalAssistanceLaunchUrl } from '../components/NextMedicalAssistance'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { staffAPI } from '../api'
@@ -107,7 +108,7 @@ export default function PlansPage() {
     if (requestedPlanType === 'nutrition') setShowNutritionModal(true)
     if (requestedPlanType === 'medical_assist') {
       if (reservedOrderId || giftId || annualExpert || (staff?.role === 'superadmin' && searchParams.get('legacyPlan') === '1')) setShowMedicalModal(true)
-      else if (initialPatientId) nav(`/patients/${initialPatientId}?tab=membership&medicalLaunch=1`)
+      else if (initialPatientId) nav(medicalAssistanceLaunchUrl(initialPatientId))
       else if (['familyDoctor', 'healthPlanner', 'superadmin'].includes(staff?.role)) setShowMedicalServicePicker(true)
     }
   }, [requestedPlanType, staff?.role, searchParams])
@@ -174,7 +175,7 @@ export default function PlansPage() {
           选择会员后核对就医服务权益及已付款订单；年度会员专家约诊在有效期内不限次，记录服务过程，不核销次数。其他计次套餐按实际服务核销。下方保留历史方案。
         </div>
       )}
-      {showMedicalServicePicker && <SelectPatientForAhModal title="发起就医协助服务 — 选择会员" actionLabel="核对会员权益" initialPatientId={initialPatientId} initialPatientName={initialPatientName} onClose={() => closePlanModal(setShowMedicalServicePicker)} onSelected={patientId => { closePlanModal(setShowMedicalServicePicker); nav(`/patients/${patientId}?tab=membership&medicalLaunch=1`) }} />}
+      {showMedicalServicePicker && <SelectPatientForAhModal title="发起就医协助服务 — 选择会员" actionLabel="核对会员权益" initialPatientId={initialPatientId} initialPatientName={initialPatientName} onClose={() => closePlanModal(setShowMedicalServicePicker)} onSelected={patientId => { closePlanModal(setShowMedicalServicePicker); nav(medicalAssistanceLaunchUrl(patientId)) }} />}
 
       {/* ── 年度管理方案（AnnualPlan） ── */}
       {isAnnualMgmt && (

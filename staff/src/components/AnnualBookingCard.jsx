@@ -24,7 +24,7 @@ export default function AnnualBookingCard({ task, staff, onLinked }) {
   const [entries, setEntries] = useState(() => slots.map(s => ({ id: s.id, mode: 'prebook', date: '', time: '', hospital: '', bookedExpertId: '', note: '' })))
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [fullFlow,setFullFlow] = useState(false)
-  if(task.careFlowId || fullFlow) return <CareFlowCard task={task} staff={staff} onCompleted={()=>onLinked?.(null)}/>
+  if(task.careFlowId || fullFlow) return <CareFlowCard task={task} staff={staff} onCompleted={flow=>onLinked?.(flow?.state?.finalized ? { ...task, careFlowId: flow._id } : null)}/>
   if (!itemTools.isAssistance(task)) return null
   const requirements = bookingRequirements(task), plan = requirements.plan, booked = task.annualBooking
   const summary = managerPlan(task), bookingRequest = task.formData?.bookingRequest || {}

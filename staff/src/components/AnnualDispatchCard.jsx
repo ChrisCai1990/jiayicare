@@ -1,3 +1,4 @@
+import NextMedicalAssistance from './NextMedicalAssistance'
 import { AssistanceTemplateSummary } from './AssistanceTemplateField'
 import React, { useEffect, useState } from 'react'
 import { staffAPI, careFlowAPI } from '../api'
@@ -27,7 +28,7 @@ export default function AnnualDispatchCard({ task, staff, onLinked }) {
     try { const r = await fn(task._id, payload); setData(r.data); onLinked?.(tools.isExecution(task) ? r.data.child : r.data.task) }
     catch (e) { setError(e.message); await load().catch(() => {}) } finally { setBusy(false) }
   }
-  if (task.careFlowId || fullFlow) return <CareFlowCard task={task} staff={staff} onCompleted={()=>onLinked?.(null)} initialData={flowData} />
+  if (task.careFlowId || fullFlow) return <CareFlowCard task={task} staff={staff} onCompleted={flow=>onLinked?.(flow?.state?.finalized ? { ...task, careFlowId: flow._id } : null)} initialData={flowData} />
   if (!data) return <p role={error ? 'alert' : undefined}>{error || '正在加载派单事项…'}</p>
   const { parent, child } = data, request = data.task, d = request.annualDispatch
   const item = d?.itemSnapshot || request.formData?.serviceRequest?.itemSnapshot || {}
@@ -83,6 +84,7 @@ export default function AnnualDispatchCard({ task, staff, onLinked }) {
       {!execution && d.status === 'completed' && child?.status !== 'completed' && <button className="btn btn-primary" disabled={busy} onClick={() => act(staffAPI.annualDispatchReview, { confirmed: true })}>同步已验收的执行状态</button>}
       <small>代办验收不代替健康顾问的医疗结果审核，原健管随访继续保留。</small>
     </>}
+    {d?.status==='completed' && request.status==='completed' && <NextMedicalAssistance patient={request.patientId} role={staff?.role} />}
     {mode==='single' && !locked && active && <button className="btn btn-primary" disabled={busy} onClick={openReturn}>{['proxy_booking','proxy_visit'].includes(request.formData?.serviceRequest?.serviceType || request.deliveryType) && !d ? '已办完？进入结果核实与结案' : '继续办理（完整流程）'}</button>}
     {error && <p role="alert" style={{ color: '#B91C1C' }}>{error}</p>}
   </section>

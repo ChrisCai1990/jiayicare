@@ -1,3 +1,4 @@
+import NextMedicalAssistance from './NextMedicalAssistance'
 import { AssistanceTemplateSummary } from './AssistanceTemplateField'
 import DateField from '../../../shared/DateField.jsx'
 import React,{useEffect,useState,useRef} from 'react'
@@ -24,7 +25,7 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
   useEffect(()=>{if(initialData)topRef.current?.scrollIntoView({block:'start'})},[initialData])
   const receive=r=>{setData(r.data);setForm({});setConfirmed(false);setCorrection('');setBack({});setFieldError('')}
   useEffect(()=>{if(initialData)return;let active=true;careFlowAPI.task(task._id).then(r=>{if(active)receive(r)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[task._id,initialData])
-  const act=async (fn,completed=false)=>{setBusy(true);setError('');try{receive(await fn());if(completed)onCompleted?.()}catch(e){setError(e.message);if(data?._id)try{setData((await careFlowAPI.get(data._id)).data)}catch{}}finally{setBusy(false)}}
+  const act=async (fn,completed=false)=>{setBusy(true);setError('');try{const response=await fn();receive(response);if(completed)onCompleted?.(response.data)}catch(e){setError(e.message);if(data?._id)try{setData((await careFlowAPI.get(data._id)).data)}catch{}}finally{setBusy(false)}}
   if(!data)return <p role={error?'alert':undefined}>{error||'正在加载服务流程…'}</p>
   if(data.unstarted)return <section><h3>完整就医协助流程</h3><p>启用后，本次事项进入执行、资料上传、健管审核、随访草稿和顾问审核流程。各环节支持定向回退、修订直返，年度方案保持不变。</p><button className="btn btn-primary" disabled={busy} onClick={()=>act(()=>careFlowAPI.start(task._id))}>进入本次完整流程</button>{error&&<p role="alert">{error}</p>}</section>
   const s=data.state,stage=s.stage,current=s.people[config.roles[stage]],mine=staff?.role==='superadmin'||(staff?.role===current?.role&&String(staff?._id)===String(current?.id))
@@ -72,6 +73,7 @@ export default function CareFlowCard({task,staff,initialData=null,onCompleted}){
 
     {s.visitHandoff && <section><b>健管专员已提交就医情况</b><div style={{whiteSpace:'pre-wrap'}}>{s.visitHandoff.note}</div><small>{s.visitHandoff.name} · {formatChineseDateTime(s.visitHandoff.at)}</small></section>}
     {s.singleServiceClosure && <section><b>单项服务已核实结案</b><p style={{whiteSpace:'pre-wrap'}}>{s.singleServiceClosure.note}</p><small>{s.singleServiceClosure.name} · {formatChineseDateTime(s.singleServiceClosure.at)}</small></section>}
+    {stage==='closed' && s.finalized && s.mode!=='reminder' && <NextMedicalAssistance patient={data.patientId} role={staff?.role} />}
     {reviewable && planner && <section style={{display:'grid',gap:8}}>
       <label>办理情况<select className="form-input" value={reviewResult?'done':'pending'} onChange={e=>{set('reviewResult',e.target.value==='done');set('closureConfirmed',false)}}><option value="pending">仍有事项待办理</option><option value="done">已经办完，核实结果并结案</option></select></label>
       {reviewResult && <><label>实际办理结果及客户反馈<textarea className="form-input" rows={4} maxLength={5000} value={closureNote} onChange={e=>set('closureNote',e.target.value)}/></label>
