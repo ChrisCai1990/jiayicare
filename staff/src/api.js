@@ -639,6 +639,8 @@ export const staffAPI = {
   releaseAnnualInternalTasks: (patientId, data) => req(`/staff/patients/${patientId}/annual-plan/internal-task-release`, { method: 'PATCH', body: JSON.stringify(data) }),
   // 订单管理
   getOfflineFeeCatalog: id => req(`/staff/patients/${id}/offline-fees/catalog`, { cache: 'no-store' }),
+  getFeeHandoffCandidates: (id, fee, index) => req(`/staff/patients/${id}/offline-fees/${fee}/shares/${index}/handoff`, { cache: 'no-store' }),
+  handoffOfflineFee: (id, fee, index, data) => req(`/staff/patients/${id}/offline-fees/${fee}/shares/${index}/handoff`, { method: 'POST', body: JSON.stringify(data) }),
   getOfflineFees: id => req(`/staff/patients/${id}/offline-fees`, { cache: "no-store" }),
   addOfflineFee: (id, data) => req(`/staff/patients/${id}/offline-fees`, { method: "POST", body: JSON.stringify(data) }),
   getPatientOrders:     (patientId)       => req(`/staff/patients/${patientId}/orders`),

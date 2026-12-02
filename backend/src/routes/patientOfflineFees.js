@@ -31,10 +31,11 @@ function receiptForStaff(fee, staffId) {
   const attributionLabels = [...new Set(shares.map(attributionLabel))];
   const isRecorder = fee.recordedBy && staffId && String(fee.recordedBy) === String(staffId);
   const recorderShares = isRecorder ? shares.map(row => ({
+    adjustable: !!teamNames.has(row.teamRole || row.role) || row.role === 'healthPlanner',
     label: attributionLabel(row), recipient: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
     amountFen: row.amountFen, percent: row.shareBps != null ? row.shareBps / 100 : 100 * row.amountFen / amountFen,
   })) : undefined;
-  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares }) };
+  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, handoffRevision: fee.handoffRevision || 0, handoffs: (fee.handoffs || []).map(({ at, actorName, label, fromName, toName, amountFen, reason }) => ({ at, actorName, label, fromName, toName, amountFen, reason })) }) };
 }
 
 module.exports = ({ getVisiblePlanPatientIds }) => {
@@ -101,14 +102,15 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         if (key === 'discountReason') return (data.discountReason || '') === value;
         return data[key] === value;
       });
-      const savedShares = new Map((data?.allocations || []).map(row => [String(row.staffId), row.amountFen]));
+      const original = data?.originalAttribution || data;
+      const savedShares = new Map((original?.allocations || []).map(row => [String(row.staffId), row.amountFen]));
       if (!matches) return false;
       if (itemProductId) return (data.specificationLabel || '') === specificationLabel;
       if (businessRows) {
-        const previous = (data.businessAllocations || []).map(row => ({ businessType: row.businessType, teamRole: row.teamRole, amountFen: row.amountFen, childProductId: String(row.childProductId || ''), shareBps: row.shareBps }));
-        return (data.businessAllocations || !savedShares.size) && JSON.stringify(previous) === JSON.stringify(businessRows);
+        const previous = (original.businessAllocations || []).map(row => ({ businessType: row.businessType, teamRole: row.teamRole, amountFen: row.amountFen, childProductId: String(row.childProductId || ''), shareBps: row.shareBps }));
+        return (original.businessAllocations || !savedShares.size) && JSON.stringify(previous) === JSON.stringify(businessRows);
       }
-      return !data.businessAllocations?.length && savedShares.size === shares.length && shares.every(row => savedShares.get(row.staffId) === row.amountFen);
+      return !original.businessAllocations?.length && savedShares.size === shares.length && shares.every(row => savedShares.get(row.staffId) === row.amountFen);
     };
     try {
       let businessAllocations, allocations;
@@ -161,6 +163,68 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
         })),
       })) } });
     } catch (error) { next(error); }
+  });
+  const handoffPath = path + '/:feeId/shares/:index/handoff';
+  const handoffAccess = [staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize, async (req, res, next) => {
+    try {
+      const fee = await Fee.findOne({ ...req.feeScope, _id: req.params.feeId, recordedBy: req.staff._id }).lean();
+      if (!fee) return res.status(403).json({ message: '仅经办人可调整该笔收费' });
+      const rows = fee.businessAllocations?.length ? fee.businessAllocations : (fee.allocations || []).map(row => ({
+        ...row, businessType: 'service', teamRole: row.role,
+      }));
+      const index = Number(req.params.index);
+      const row = Number.isInteger(index) && rows[index];
+      if (!row || !Object.hasOwn(require('../../../shared/offlineFeeRoles.cjs'), row.teamRole))
+        return res.status(400).json({ message: '请选择人员归属项' });
+      req.handoff = { fee, rows, row, index };
+      next();
+    } catch (err) { next(err); }
+  }];
+  function candidateFilter(req) {
+    return { tenantId: req.feeScope.tenantId, role: req.handoff.row.teamRole, staffStatus: { $in: ['active', null] } };
+  }
+  router.get(handoffPath, ...handoffAccess, async (req, res, next) => {
+    try {
+      const people = await require('../models/Admin').find({ ...candidateFilter(req), _id: { $ne: req.handoff.row.staffId || null } }).select('name').sort({ name: 1 }).lean();
+      res.set('Cache-Control', 'no-store').json({ success: true, data: people });
+    } catch (err) { next(err); }
+  });
+  router.post(handoffPath, ...handoffAccess, async (req, res, next) => {
+    try {
+      const { fee, rows, row, index } = req.handoff;
+      const { toId, amountFen, reason, revision } = req.body || {};
+      if (revision !== (fee.handoffRevision || 0)) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
+      if (!mongoose.isObjectIdOrHexString(toId) || String(toId) === String(row.staffId) || !Number.isSafeInteger(amountFen)
+          || amountFen <= 0 || amountFen > row.amountFen || typeof reason !== 'string' || !reason.trim() || reason.length > 300)
+        return res.status(400).json({ message: '请核对接手人、转交金额和原因' });
+      const person = await require('../models/Admin').findOne({ ...candidateFilter(req), _id: toId }).select('name role').lean();
+      if (!person) return res.status(400).json({ message: '请选择本机构在岗的同岗位员工' });
+      const originalAttribution = fee.originalAttribution || { businessAllocations: fee.businessAllocations?.slice(), allocations: fee.allocations };
+      const replacement = { ...row, staffId: person._id, staffName: person.name, amountFen };
+      delete replacement.fallbackTeam;
+      if (amountFen === row.amountFen) rows.splice(index, 1, replacement);
+      else {
+        delete replacement.shareBps;
+        rows.splice(index, 1, { ...row, amountFen: row.amountFen - amountFen, shareBps: undefined }, replacement);
+      }
+      const totals = new Map();
+      const roles = new Map((fee.allocations || []).map(r => [String(r.staffId), r.role]));
+      for (const share of rows) {
+        if (!share.staffId) continue;
+        const id = String(share.staffId);
+        const entry = totals.get(id) || { staffId: share.staffId, staffName: share.staffName, role: roles.get(id) || share.teamRole, amountFen: 0 };
+        entry.amountFen += share.amountFen;
+        totals.set(id, entry);
+      }
+      const saved = await Fee.findOneAndUpdate({ ...req.feeScope, _id: fee._id, recordedBy: req.staff._id,
+        handoffRevision: revision || { $in: [null, 0] } }, {
+        $set: { businessAllocations: rows, allocations: [...totals.values()], handoffRevision: revision + 1, originalAttribution },
+        $push: { handoffs: { at: new Date(), actorId: req.staff._id, actorName: req.staff.name, label: attributionLabel(row),
+          fromName: row.staffName || '未记录个人', fromId: row.staffId, toName: person.name, toId, amountFen, reason: reason.trim() } },
+      }, { new: true, runValidators: true }).lean();
+      if (!saved) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
+      res.json({ success: true, data: receiptForStaff(saved, req.staff._id) });
+    } catch (err) { next(err); }
   });
   return router;
 };

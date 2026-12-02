@@ -24,6 +24,13 @@ const schema = new mongoose.Schema({
     staffId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
     staffName: String, role: String, amountFen: { type: Number, required: true, min: 1 },
   }, { _id: false })], default: undefined },
+  handoffRevision: Number,
+  originalAttribution: mongoose.Schema.Types.Mixed,
+  handoffs: { type: [new mongoose.Schema({
+    at: Date, actorId: mongoose.Schema.Types.ObjectId, actorName: String, label: String,
+    fromName: String, toName: String, toId: mongoose.Schema.Types.ObjectId, fromId: mongoose.Schema.Types.ObjectId,
+    amountFen: Number, reason: String,
+  }, { _id: false })], default: undefined },
   reference: { type: String, maxlength: 160 },
 }, { timestamps: true });
 schema.plugin(require('../utils/tenantScope').tenantScopePlugin);

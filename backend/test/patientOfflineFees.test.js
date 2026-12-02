@@ -172,3 +172,46 @@ test('selected catalog price apportions the actual receipt using mall weights', 
   assert.deepEqual(catalogRows(product, '年度', 8000).map(row => row.amountFen), [6000, 2000]);
   assert.deepEqual(catalogRows(product, '', 8000), []);
 });
+
+test('recorder can hand off part then all of a personal share with conflict protection', async t => {
+  const tenantId = new mongoose.Types.ObjectId(), patientId = new mongoose.Types.ObjectId();
+  const recorder = new mongoose.Types.ObjectId(), old = new mongoose.Types.ObjectId(), nextId = new mongoose.Types.ObjectId();
+  let fee = { _id: 'receipt', tenantId, patientId, recordedBy: recorder, amountFen: 680000,
+    allocations: [{ staffId: old, role: 'nutritionist', amountFen: 440000 }],
+    businessAllocations: [{ teamRole: 'nutritionist', businessType: 'service', staffName: '原负责人', staffId: old, amountFen: 440000 },
+      { teamRole: 'enterpriseResource', businessType: 'enterprise', amountFen: 240000 }] };
+  const patient = { _id: patientId, tenantId };
+  t.mock.method(User, 'findOne', () => ({ select: () => ({ lean: async () => patient }) }));
+  t.mock.method(Fee, 'findOne', query => ({ lean: async () => String(query.recordedBy) === String(recorder) ? { ...fee, businessAllocations: fee.businessAllocations.slice() } : null }));
+  t.mock.method(require('../src/models/Admin'), 'findOne', query => {
+    assert.equal(query.role, 'nutritionist');
+    assert.deepEqual(query.tenantId, tenantId);
+    return { select: () => ({ lean: async () => ({ _id: nextId, role: 'nutritionist', name: '接手人' }) }) };
+  });
+  t.mock.method(Fee, 'findOneAndUpdate', (query, update) => ({ lean: async () => {
+    assert.deepEqual(query.handoffRevision, fee.handoffRevision || { $in: [null, 0] });
+    fee = { ...fee, ...update.$set, handoffs: [...(fee.handoffs || []), update.$push.handoffs] };
+    return fee;
+  } }));
+  const route = build({ getVisiblePlanPatientIds: async () => [patientId] }).stack.find(layer => layer.route.methods.post && layer.route.path.endsWith('/handoff')).route;
+  async function move(amountFen, revision, actor = recorder) {
+    const req = { staff: { _id: actor, tenantId, name: '经办人' }, params: { id: String(patientId), feeId: 'receipt', index: '0' },
+      body: { amountFen, revision, toId: String(nextId), reason: '服务交接' } };
+    const res = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+    for (const entry of route.stack.slice(2)) {
+      let advance = false;
+      await entry.handle(req, res, err => { if (err) throw err; advance = true; });
+      if (!advance) break;
+    }
+    return res;
+  }
+  assert.equal((await move(100000, 0, old)).code, 403);
+  assert.equal((await move(100000, 0)).code, 200);
+  assert.deepEqual(fee.allocations.map(a => a.amountFen), [340000, 100000]);
+  assert.equal((await move(100000, 0)).code, 409);
+  assert.equal((await move(340000, 1)).code, 200);
+  assert.deepEqual(fee.allocations.map(a => [String(a.staffId), a.amountFen]), [[String(nextId), 440000]]);
+  assert.equal(fee.businessAllocations.at(-1).amountFen, 240000);
+  assert.equal(fee.originalAttribution.businessAllocations[0].amountFen, 440000);
+  assert.equal(fee.handoffs.length, 2);
+});

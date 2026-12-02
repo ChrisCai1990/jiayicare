@@ -2,7 +2,50 @@ import React, { useEffect, useState } from 'react'
 import './PatientOfflineFees.css'
 import { staffAPI } from '../api'
 
+function FeeHandoff({ patientId, fee, index, onCancel, onSaved }) {
+  const [people, setPeople] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const share = fee.recorderShares[index]
+  useEffect(() => {
+    let active = true
+    staffAPI.getFeeHandoffCandidates(patientId, fee._id, index)
+      .then(result => { if (active) setPeople(result.data) })
+      .catch(err => { if (active) setError(err.message) })
+    return () => { active = false }
+  }, [patientId, fee._id, index])
+  async function save(event) {
+    event.preventDefault()
+    if (busy) return
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    setBusy(true)
+    setError('')
+    try {
+      const result = await staffAPI.handoffOfflineFee(patientId, fee._id, index, {
+        toId: fields.toId, reason: fields.reason, amountFen: Math.round(Number(fields.amount) * 100), revision: fee.handoffRevision,
+      })
+      onSaved(result.data)
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+  return <form className="offline-fees__form" onSubmit={save}>
+    <p><b>{share.label} · {share.recipient}</b>　可转交 ¥{(share.amountFen / 100).toFixed(2)}</p>
+    <fieldset disabled={busy} className="offline-fees__fields">
+      <label>接手人<select className="form-input" name="toId" required defaultValue="">
+        <option value="">{people === null ? '正在加载…' : people.length ? '请选择接手人' : '暂无其他在岗同岗位员工'}</option>
+        {(people || []).map(person => <option key={person._id} value={person._id}>{person.name}</option>)}
+      </select></label>
+      <label>转交金额（元）<input className="form-input" name="amount" type="number" required step="0.01" min="0.01" max={share.amountFen / 100} defaultValue={(share.amountFen / 100).toFixed(2)} /></label>
+      <label>调整原因<input className="form-input" name="reason" required maxLength={300} /></label>
+    </fieldset>
+    <p className="offline-fees__metadata">转交部分金额时，余额保留在原归属项。</p>
+    {error && <p role="alert">{error}</p>}
+    <div className="offline-fees__actions"><button className="btn btn-primary btn-sm" disabled={busy || !people?.length}>保存调整</button>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onCancel}>取消</button></div>
+  </form>
+}
+
 export default function PatientOfflineFees({ patientId, onTotal }) {
+  const [editing, setEditing] = useState(null)
   const [rows, setRows] = useState(null)
   const [submissionId, setSubmissionId] = useState('')
   const [listPrice, setListPrice] = useState('')
@@ -143,12 +186,19 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
         <div className="offline-fees__row"><strong>{[row.item, row.specificationLabel].filter(Boolean).join(' · ')}</strong><span className="offline-fees__amount">实收 ¥{(row.amountFen / 100).toFixed(2)}</span></div>
         <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span></div>
         {row.recorderShares?.length > 0 ? <div className="offline-fees__split-table"><table>
-          <caption>整笔收费归属明细</caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th></tr></thead>
+          <caption>整笔收费归属明细</caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th><th>操作</th></tr></thead>
           <tbody>{row.recorderShares.map((share, index) => <tr key={index}><td>{share.label}</td><td>{share.recipient}</td>
-            <td>{share.percent.toFixed(2)}%</td><td>¥{(share.amountFen / 100).toFixed(2)}</td></tr>)}</tbody>
+            <td>{share.percent.toFixed(2)}%</td><td>¥{(share.amountFen / 100).toFixed(2)}</td><td>{share.adjustable && <button className="btn btn-secondary btn-sm" type="button" onClick={() => setEditing({ id: row._id, index })}>调整归属</button>}</td></tr>)}</tbody>
         </table></div> : <div className="offline-fees__attribution"><b>业务归属</b>
           {row.attributionLabels?.length ? row.attributionLabels.map(label => <span key={label}>{label}</span>) : '暂无归属记录'}
         </div>}
+        {editing?.id === row._id && <FeeHandoff key={row._id + ':' + editing.index} patientId={patientId} fee={row} index={editing.index} onCancel={() => setEditing(null)} onSaved={updated => {
+          setRows(previous => previous.map(old => old._id === updated._id ? updated : old))
+          setEditing(null)
+        }} />}
+        {!!row.handoffs?.length && <details className="offline-fees__detail"><summary>归属调整记录（{row.handoffs.length}）</summary>
+          {row.handoffs.map((log, index) => <p key={index}>{new Date(log.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })} · {log.label} · {log.fromName} → {log.toName} · ¥{(log.amountFen / 100).toFixed(2)}<br />{log.reason} · 经办人 {log.actorName}</p>)}
+        </details>}
         {row.myVolumeFen > 0 && <div className="offline-fees__personal">我的服务业绩 <strong>¥{(row.myVolumeFen / 100).toFixed(2)}</strong></div>}
         <details className="offline-fees__detail"><summary>收费明细</summary>
           <dl><dt>定价</dt><dd>{row.listPriceFen == null ? '未记录' : '¥' + (row.listPriceFen / 100).toFixed(2)}</dd>
