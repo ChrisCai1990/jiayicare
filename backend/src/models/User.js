@@ -318,6 +318,7 @@ const userSchema = new mongoose.Schema({
   // 10年ASCVD风险评估（医护端录入体检参数→按中国指南自动分层，展示在心理评估下方）
   // { level, levelLabel, description, riskFactors:[], directHighRisk, advice, inputs:{...}, evaluatedBy, evaluatedAt }
   ascvdRisk: { type: mongoose.Schema.Types.Mixed, default: null },
+  nutritionService: { type: new mongoose.Schema({ enabled: Boolean, start: String, end: String }, { _id: false }), default: undefined },
   serviceStartDate: { type: String, default: '' }, // 服务开始时间
 
   // ── 健康评分相关 ─────────────────────────────────────────────────

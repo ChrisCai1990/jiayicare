@@ -93,6 +93,7 @@ router.get('/', auth, async (req, res) => {
 
 // 获取与某个角色的完整对话线程
 router.get('/thread/:role', auth, async (req, res) => {
+  if (require('../../../shared/nutritionService.cjs').denyIfClosed(req.user, res, req.params.role)) return;
   const { role } = req.params;
   if (!conversationRoleKeys.includes(role)) return res.status(400).json({ success: false, message: '无效角色' });
   const conversationId = `${req.user._id}_${role}`;
@@ -147,6 +148,7 @@ router.get('/thread/:role', auth, async (req, res) => {
 });
 
 router.post('/nutrition-analysis', auth, async (req, res) => {
+  if (require('../../../shared/nutritionService.cjs').denyIfClosed(req.user, res)) return;
   const content = String(req.body?.content || '').trim();
   if (!content) return res.status(400).json({ success: false, message: 'AI分析内容不能为空' });
   const conversationId = `${req.user._id}_nutritionist`;
@@ -215,6 +217,7 @@ router.patch('/read-batch', auth, async (req, res) => {
 
 // 用户发送消息（给健康顾问/营养师/健管专员/就医专员）
 router.post('/', auth, async (req, res) => {
+  if (require('../../../shared/nutritionService.cjs').denyIfClosed(req.user, res, req.body?.to)) return;
   try {
     const { to, content = '', imageUrl = '', image = '', images = [], audio = null, mimeType = 'image/jpeg', aiAnalysis = '', suppressAI = false } = req.body;
     if (!content?.trim() && !imageUrl && !image && !images.length && !audio?.data && !req.body.file) {
@@ -357,6 +360,7 @@ module.exports.ssePublish = ssePublish;
 
 // SSE 长连接：用户订阅某会话的实时消息
 router.get('/stream/:role', auth, (req, res) => {
+  if (require('../../../shared/nutritionService.cjs').denyIfClosed(req.user, res, req.params.role)) return;
   const { role } = req.params;
   const conversationId = `${req.user._id}_${role}`;
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });

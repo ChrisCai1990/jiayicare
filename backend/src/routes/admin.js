@@ -630,6 +630,7 @@ router.post('/patients/:id/message', adminAuth, async (req, res) => {
   if (!user) return res.status(404).json({ success: false, message: '会员不存在' });
 
   const msgType = req.admin.role === 'manager' ? 'manager' : 'doctor';
+  if (require('../../../shared/nutritionService.cjs').denyIfClosed(user, res, msgType)) return;
   const msg = await Message.create({
     user:    req.params.id,
     type:    msgType,

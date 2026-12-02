@@ -4,6 +4,9 @@ import { staffAPI } from '../api'
 export default function PatientOfflineFees({ patientId, onTotal }) {
   const [rows, setRows] = useState(null)
   const [formOpen, setFormOpen] = useState(false)
+  const [listPrice, setListPrice] = useState('')
+  const [actual, setActual] = useState(null)
+  const amount = actual ?? listPrice
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -35,18 +38,18 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
   const today = new Date().toLocaleDateString('sv-SE')
   return <section className="card">
     <div className="card-header"><div className="card-title">线下收费记录</div>
-      {rows && !formOpen && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setFormOpen(true) }}>登记线下收费</button>}
+      {rows && !formOpen && <button className="btn btn-primary btn-sm" onClick={() => { setError(''); setListPrice(''); setActual(null); setFormOpen(true) }}>登记线下收费</button>}
     </div>
     <div className="card-body">
       {error && <p role="alert">{error} {!rows && <button onClick={() => { setError(''); setReload(value => value + 1) }}>重试</button>}</p>}
       {formOpen && <form onSubmit={save}>
         <fieldset disabled={busy} style={{ border: 0, padding: 0, display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))' }}>
           <label>收费项目<input className="form-input" name="item" required maxLength={80} defaultValue="年度服务费" /></label>
-          <label>实收金额（元）<input className="form-input" name="amount" type="number" required min="0.01" max="999999999.99" step="0.01" /></label>
+          <label>定价（元）<input className="form-input" name="listPrice" type="number" required min="0.01" max="999999999.99" step="0.01" value={listPrice} onChange={e => setListPrice(e.target.value)} /></label>
+          <label>实收金额（元）<input className="form-input" name="amount" value={amount} onChange={e => setActual(e.target.value === listPrice ? null : e.target.value)} type="number" required min="0.01" max="999999999.99" step="0.01" /></label>
           <label>收款方式<select className="form-input" name="method" required defaultValue=""><option value="">请选择</option><option>转账</option><option>扫码收款</option></select></label>
           <label>到账日期<input className="form-input" type="date" name="paidOn" required defaultValue={today} /></label>
-          <label>服务开始（选填）<input className="form-input" type="date" name="serviceFrom" /></label>
-          <label>服务结束（选填）<input className="form-input" type="date" name="serviceTo" /></label>
+          {amount && Number(amount) < Number(listPrice) && <label>折扣原因<input className="form-input" name="discountReason" required maxLength={500} /></label>}
           <label>交易流水号<input className="form-input" name="reference" required maxLength={160} /></label>
         </fieldset>
         <button className="btn btn-primary btn-sm" disabled={busy}>{busy ? '保存中…' : '保存收费记录'}</button>
@@ -55,9 +58,10 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
       {!rows && !error && '正在加载收费记录…'}
       {rows?.length === 0 && <p>暂无已登记的线下收费。</p>}
       {rows?.map(row => <div key={row._id} style={{ borderTop: '1px solid #ddd', padding: '10px 0', overflowWrap: 'anywhere' }}>
-        <strong>{row.paidOn}　{row.item}　¥{(row.amountFen / 100).toFixed(2)}</strong>
+        <strong>{row.paidOn}　{row.item}　实收 ¥{(row.amountFen / 100).toFixed(2)}</strong>
         <div>{row.method} · 经办人 {row.recorderName || '未记录'}</div>
-        {row.serviceFrom && <div>服务期 {row.serviceFrom} 至 {row.serviceTo}</div>}
+        <div>定价 {row.listPriceFen == null ? '未记录' : '¥' + (row.listPriceFen / 100).toFixed(2)}</div>
+        {row.discountReason && <div>折扣原因：{row.discountReason}</div>}
         {row.reference && <div>交易流水号：{row.reference}</div>}
       </div>)}
     </div>
