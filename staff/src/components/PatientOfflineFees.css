@@ -47,3 +47,6 @@
 .offline-fees__results button:is(:hover, [aria-selected=true]) { background: #edf6f0; }
 .offline-fees__results > span { display: block; padding: 10px; font-size: 13px; }
 @container (max-width: 560px) { .offline-fees__search { grid-column: 1 / -1; } }
+
+.offline-fees__attribution { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px; margin: 8px 0; color: #43594d; font-size: 13px; }
+.offline-fees__attribution span { padding: 2px 7px; border-radius: 5px; background: #edf5ef; }

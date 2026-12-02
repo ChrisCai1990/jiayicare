@@ -41,6 +41,7 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal((await call('post', { ...body, amount: '9' })).code, 409);
   const records = (await call('get')).body.data;
   assert.equal(records.length, 1);
+  assert.deepEqual(records[0].attributionLabels, []);
   assert.equal(records[0].amountFen, 12345);
   assert.equal(records[0].reference, '回单123');
   assert.equal(records[0].recorderName, '经办人');
@@ -81,6 +82,7 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   const otherView = (await call('get', null, tenantId, otherStaff)).body.data.find(row => row._id === first.body.data._id);
   assert.equal(otherView.myVolumeFen, 2345);
   assert.equal(otherView.allocations, undefined);
+  assert.deepEqual(otherView.attributionLabels, ['健管专员团队']);
   assert.equal((await call('post', split)).code, 200);
   assert.equal((await call('post', { ...split, allocations: [] })).code, 409);
   const productId = new mongoose.Types.ObjectId();
@@ -118,6 +120,10 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal(businessResult.code, 201);
   assert.equal(businessResult.body.data.businessAllocations, undefined);
   assert.equal(businessResult.body.data.myVolumeFen, 11000);
+  const bystander = (await call('get', null, tenantId, otherStaff)).body.data.find(row => row._id === businessResult.body.data._id);
+  assert.deepEqual(bystander.attributionLabels, ['就医专员团队', '产品一 · 健管专员团队', '企业资源']);
+  assert.equal(bystander.myVolumeFen, 0);
+  assert.equal(bystander.businessAllocations, undefined);
   const stored = rows.find(row => row._id === businessResult.body.data._id);
   assert.equal(stored.businessAllocations[0].fallbackTeam, '金霞组');
   assert.equal(stored.businessAllocations[1].productName, '产品一');

@@ -14,11 +14,24 @@ function validDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
 
+const teamNames = new Map(require('../../../shared/productAllocationRoles.cjs').map(team => [team.value, team.label + '团队']));
+
+function attributionLabels(fee) {
+  const business = fee.businessAllocations || [];
+  const labels = business.length ? business.map(row => {
+    if (row.businessType === 'enterprise') return '企业资源';
+    const team = teamNames.get(row.teamRole);
+    if (row.businessType === 'product') return [row.productName || '产品', team].filter(Boolean).join(' · ');
+    return team || '服务团队';
+  }) : (fee.allocations || []).map(row => teamNames.get(row.role) || '个人服务业绩');
+  return [...new Set(labels)];
+}
+
 function receiptForStaff(fee, staffId) {
   const { _id, item, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt } = fee;
   const myVolumeFen = (fee.allocations || []).reduce((sum, share) =>
     String(share.staffId) === String(staffId) ? sum + share.amountFen : sum, 0);
-  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen };
+  return { _id, item, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels: attributionLabels(fee) };
 }
 
 module.exports = ({ getVisiblePlanPatientIds }) => {
