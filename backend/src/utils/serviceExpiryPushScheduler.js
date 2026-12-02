@@ -1,6 +1,7 @@
 const { chinaDay, resolveServiceAccess } = require('./serviceAccess');
 const { createHash } = require('node:crypto');
 const { Types } = require('mongoose');
+const nutritionService = require('../../../shared/nutritionService.cjs');
 const reminderDays = new Set([7, 3, 1]);
 
 function oneMonthBefore(day) {
@@ -22,16 +23,48 @@ function isAnnualService(user, access) {
   return duration >= 364 && duration <= 366;
 }
 
+// Do not generate historical notices for services that ended before this feature launched.
+const firstNutritionExpiryDay = '2026-12-02';
+
+async function remindExpiredNutrition(user, today, now, { Message, FollowUp, Admin }) {
+  if (!(user.nutritionService?.enabled ?? Boolean(user.assignedNutritionist))) return 0;
+  const { end } = nutritionService.period(user);
+  if (!end || end < firstNutritionExpiryDay || end >= today) return 0;
+  const key = 'nutrition-expiry:' + user._id + ':' + end;
+  const title = '营养服务到期提醒';
+  const result = await Message.updateOne({ _id: staffTaskId(key + ':customer') }, { $setOnInsert: {
+    user: user._id, type: 'system', sender: '嘉医管家', title,
+    content: '您的营养服务已于 ' + end + ' 到期。如需继续服务，请联系健管专员。',
+    pushCategory: 'service_exp', unread: true, dedupeKey: key,
+  } }, { upsert: true, setDefaultsOnInsert: true });
+  if (user.assignedNutritionist) {
+    const nutritionist = await Admin.findOne({ _id: user.assignedNutritionist, role: 'nutritionist',
+      tenantId: user.tenantId || null, staffStatus: { $ne: 'inactive' } }).select('_id').lean();
+    if (nutritionist) {
+      const content = '客户' + (user.name || '') + '的营养服务已于 ' + end + ' 到期，请核对后续服务安排。';
+      await FollowUp.updateOne({ _id: staffTaskId(key + ':staff') }, { $setOnInsert: {
+        tenantId: user.tenantId || null, patientId: user._id, staffId: nutritionist._id,
+        assignedTo: nutritionist._id, clientVisible: false, date: now, remindAt: now, type: 'other',
+        status: 'planned', theme: title, content, plannedContent: content, workflowKey: key,
+      } }, { upsert: true, setDefaultsOnInsert: true });
+    }
+  }
+  return result.upsertedCount || 0;
+}
+
 async function scanServiceExpiryPush(now = new Date(), models = {}) {
   const User = models.User || require('../models/User');
   const Message = models.Message || require('../models/Message');
   const FollowUp = models.FollowUp || require('../models/FollowUp');
   const Admin = models.Admin || require('../models/Admin');
   const resolve = models.resolve || resolveServiceAccess;
-  const users = await User.find({ isDeleted: { $ne: true } }).select('_id name tenantId assignedHealthManager servicePackage serviceStartDate serviceExpiry isDeleted').lean();
+  const users = await User.find({ isDeleted: { $ne: true } }).select('_id name tenantId assignedHealthManager assignedNutritionist nutritionService servicePackage serviceStartDate serviceExpiry isDeleted').lean();
   const today = chinaDay(now);
   let created = 0;
   for (const user of users) {
+    try {
+      created += await remindExpiredNutrition(user, today, now, { Message, FollowUp, Admin });
+    } catch (error) { console.error('[nutrition-expiry]', String(user._id), error.message); }
     try {
       const access = await resolve(user, now);
       if (!access.active || !access.endDate) continue;

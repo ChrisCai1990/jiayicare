@@ -14382,7 +14382,7 @@ router.patch('/user-messages/:messageId/ai-review', staffAuth, async (req, res) 
     const msg = await Message.findOne({ _id: req.params.messageId, type: 'nutritionist', aiGenerated: true, aiReviewStatus: 'pending' });
     if (!msg) return res.status(404).json({ success: false, message: '待审核草稿不存在' });
     if (action === 'approve') {
-      const patient = await User.findById(msg.user).select('membershipTier assignedNutritionist nutritionService');
+      const patient = await User.findById(msg.user).select('membershipTier assignedNutritionist nutritionService serviceStartDate serviceExpiry');
       if (require('../../../shared/nutritionService.cjs').denyIfClosed(patient, res)) return;
     }
     if (content?.trim()) msg.content = content.trim();
@@ -14445,7 +14445,7 @@ router.post('/user-messages/:userId/reply', staffAuth, async (req, res) => {
     if (!content?.trim() && !images.length && !audio?.data && !file && !checkinRecordId) {
       return res.status(400).json({ success: false, message: '回复内容不能为空' });
     }
-    const patient = await User.findById(req.params.userId).select('name membershipTier assignedFamilyDoctor assignedNutritionist nutritionService');
+    const patient = await User.findById(req.params.userId).select('name membershipTier assignedFamilyDoctor assignedNutritionist nutritionService serviceStartDate serviceExpiry');
     if (!patient) return res.status(404).json({ success: false, message: '用户不存在' });
     if (orderId && !await Order.exists({ _id: orderId, user: req.params.userId })) {
       return res.status(404).json({ success: false, message: '关联订单不存在' });
