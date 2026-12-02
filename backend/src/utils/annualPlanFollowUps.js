@@ -28,6 +28,11 @@ const logicalScheduleKey = (row) => {
   return [row.patientId, day, content || fallbackTheme].join('|');
 };
 
+function appointmentDepartment(row) {
+  if (!row.sourceScheduleKey?.startsWith('medical_treatment:')) return '';
+  return String(row.formData?.bookingRequest?.department || '').trim();
+}
+
 async function withoutSeparatelyDispatchedNutrition(rows, planId, model = FollowUp) {
   if (!rows.some(row => row.workflowKey === 'annual_nutrition_assessment')) return rows;
   const separatelyDispatched = await model.exists({ sourceAnnualPlanId: planId,
@@ -374,6 +379,13 @@ async function syncAnnualPlanFollowUps(plan) {
   const carriedKeys = new Set(carryovers.map(match => match.desired.sourceScheduleKey));
   if (!require('./annualInternalTaskException').serviceReleased(plan)) await require('./annualHealthDataReminders').sync(plan);
   const existing = await FollowUp.find({ sourceAnnualPlanId: plan._id, sourceType: 'scheduled' }).sort({ createdAt: 1 });
+  const departmentsByKey = new Map();
+  for (const row of proposed) {
+    const department = appointmentDepartment(row);
+    if (!department) continue;
+    if (!departmentsByKey.has(row.sourceScheduleKey)) departmentsByKey.set(row.sourceScheduleKey, new Set());
+    departmentsByKey.get(row.sourceScheduleKey).add(department);
+  }
   const desiredKeys = new Set(toCreate.map(row => row.sourceScheduleKey));
   let created = 0;
   await FollowUp.updateMany({sourceAnnualPlanId:plan._id,sourceType:'scheduled',sourceScheduleKey:{$regex:'^health-data:',$nin:[...desiredKeys]},status:{$in:['planned','in_progress','missed']}},
@@ -386,10 +398,14 @@ async function syncAnnualPlanFollowUps(plan) {
     // never merged by title or date alone.
     if (carriedKeys.has(row.sourceScheduleKey)) continue;
     // sourceScheduleKey 旧版含数组下标，方案编辑后会变化；始终以业务内容匹配，兼容并清理旧键。
-    const matches = existing.filter(item => (
-      (item.sourceScheduleKey && item.sourceScheduleKey === row.sourceScheduleKey)
-      || logicalScheduleKey(item) === logicalScheduleKey(row)
-    ));
+    const department = appointmentDepartment(row);
+    const separateDepartments = !!department && departmentsByKey.get(row.sourceScheduleKey)?.size > 1;
+    const matches = existing.filter(item => {
+      const existingDepartment = appointmentDepartment(item);
+      if (separateDepartments && existingDepartment && existingDepartment !== department) return false;
+      if (item.sourceScheduleKey === row.sourceScheduleKey && (!separateDepartments || existingDepartment)) return true;
+      return logicalScheduleKey(item) === logicalScheduleKey(row);
+    });
     if (matches.length) {
       // 优先保留已执行，其次保留已审核记录；相同排期的待审副本直接清理。
       const keep = matches.find(item => item.status === 'completed') || matches.find(item => item.aiStatus === 'approved') || matches[0];
@@ -433,8 +449,10 @@ async function syncAnnualPlanFollowUps(plan) {
       // 已存在的历史副本不在定时同步中批量删除；这里只阻止继续生成，具体旧数据按核实后定点清理。
     } else {
       if (plan.continuitySource?.previousPlanId) {
-        const result = await require('./annualDispatchOnce').insertAnnualOnce(FollowUp, plan, 'scheduled', row.sourceScheduleKey,
-          { sourceAnnualPlanId: plan._id, sourceType: 'scheduled', sourceScheduleKey: row.sourceScheduleKey }, row);
+        const filter = { sourceAnnualPlanId: plan._id, sourceType: 'scheduled', sourceScheduleKey: row.sourceScheduleKey };
+        if (separateDepartments) filter['formData.bookingRequest.department'] = row.formData.bookingRequest.department;
+        const dispatchKey = separateDepartments ? JSON.stringify([row.sourceScheduleKey, department]) : row.sourceScheduleKey;
+        const result = await require('./annualDispatchOnce').insertAnnualOnce(FollowUp, plan, 'scheduled', dispatchKey, filter, row);
         created += result.upsertedCount || 0;
       } else if (row.formData?.healthDataPlan) {
         const crypto=require('node:crypto'),mongoose=require('mongoose');
@@ -462,7 +480,7 @@ async function dedupeAnnualPlanFollowUps() {
     // 同一方案的稳定排期键优先级最高：人工修改执行内容后仍是同一项，不能因内容变化逃过去重。
     // 没有稳定键的旧记录继续用客户+日期+原始内容兼容识别。
     const key = row.sourceScheduleKey
-      ? `${row.patientId}|${row.sourceAnnualPlanId}|${row.sourceScheduleKey}`
+      ? JSON.stringify([String(row.patientId), String(row.sourceAnnualPlanId), row.sourceScheduleKey, appointmentDepartment(row)])
       : logicalScheduleKey(row);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);

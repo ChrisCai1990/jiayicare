@@ -3062,6 +3062,9 @@ export default function PatientDetailPage() {
       setShowMessageModal(true)
       return
     }
+    openExecutionForm(f)
+  }
+  const openExecutionForm = (f) => {
     // A service lock blocks service execution, not contact notes on the original plan.
     setExecItem(canRecordProgress(f) && requiresOutcomeReview(f) && f.serviceTracking?.status === 'waiting'
       ? { ...f, isBlocked: false } : f)
@@ -12563,6 +12566,13 @@ export default function PatientDetailPage() {
               {isDecisionReferralTask(followUpDetail) ? <DecisionReferralTask task={followUpDetail} staff={staff} onDone={() => { setFollowUpDetail(null); loadFollowUps(); load(); toast('本环节已完成') }} /> : <>
               {annualNutrition.isTask(followUpDetail) && <AnnualNutritionAssessmentForm key={`${followUpDetail._id}:${followUpDetail.updatedAt}`} task={followUpDetail} staff={staff} onSaved={updated=>{setFollowUpDetail(updated);loadFollowUps();load();toast(updated.status==='completed'?'已写入生活方式档案并完成评估':'访谈草稿已保存')}}/>}
               <FollowUpServiceLinkCard key={followUpDetail._id} task={followUpDetail} staff={staff} onLinked={updated => { setFollowUpDetail(updated); loadFollowUps() }} />
+              {annualServiceItem.isAssistance(followUpDetail) && !followUpDetail.careFlowId && annualBookingPlan.bookingReady(followUpDetail.annualBooking) && <>
+                <FollowUpProgressHistory item={followUpDetail} />
+                {canRecordProgress(followUpDetail) && !followUpDetail.isBlocked && !followUpDetail.continuedByFollowUpId && followUpDetail.aiStatus !== 'pending'
+                  && ['planned', 'in_progress', 'missed'].includes(followUpDetail.status)
+                  && (staff?.role === 'superadmin' || (staff?.role === 'healthManager' && String(followUpDetail.assignedTo?._id || followUpDetail.assignedTo) === String(staff._id)))
+                  && <button className="btn btn-secondary" onClick={() => { setFollowUpDetail(null); openExecutionForm(followUpDetail) }}>记录代诊或就医跟进情况</button>}
+              </>}
               {!annualDispatch.dedicated(followUpDetail) && <OnsiteBookingCard key={`onsite-${followUpDetail._id}`} task={followUpDetail} staff={staff} />}
               <AnnualCheckupPreparationCard key={`checkup:${followUpDetail._id}`} task={followUpDetail} staff={staff} onSaved={updated => { setFollowUpDetail(updated); loadFollowUps() }} />
               {/* 基本信息 */}

@@ -127,7 +127,7 @@ function runtime(injected = {}) {
       const candidates=await Task.find(reportParent
         ? {patientId:request.patientId,sourceId:request.sourceId,sourceType:'report_followup',workflowKey:'report_followup:service_request'}
         : {patientId:request.patientId,sourceAnnualPlanId:request.sourceAnnualPlanId,sourceType:'annual_service',workflowKey:'service_request'}).lean();
-      const matches=candidates.filter(r=>reportParent ? r.formData?.linkedFollowUpActionKey===request.assessmentActionKey : require('../../../shared/annualServiceItem.cjs').followUpKey(r)===request.sourceScheduleKey);
+      const matches=candidates.filter(r=>reportParent ? r.formData?.linkedFollowUpActionKey===request.assessmentActionKey : require('../../../shared/annualServiceItem.cjs').matchesAppointment(r,request));
       if(matches.length!==1)fail('未找到唯一服务需求，请规划师核对');
       request=matches[0];
     }
@@ -142,8 +142,9 @@ function runtime(injected = {}) {
     const parents = await Task.find(reportRequest
       ? { patientId: request.patientId, sourceId: request.sourceId, sourceType: 'report_followup', workflowKey: 'report_followup:dynamic_followup', assessmentActionKey: key, status: { $nin: ['cancelled', 'completed'] } }
       : { patientId: request.patientId, sourceAnnualPlanId: request.sourceAnnualPlanId, sourceType: 'scheduled', sourceScheduleKey: key, status: { $nin: ['cancelled', 'completed'] } }).lean();
-    if (parents.length !== 1 || parents[0].deliveryMode !== 'single' || parents[0].serviceTracking?.linkId) fail('未找到唯一未结束的单项顾问事项');
-    const parent = parents[0], people = {};
+    const corresponding = reportRequest ? parents : parents.filter(parent => require('../../../shared/annualServiceItem.cjs').matchesAppointment(request, parent));
+    if (corresponding.length !== 1 || corresponding[0].deliveryMode !== 'single' || corresponding[0].serviceTracking?.linkId) fail('未找到唯一未结束的单项顾问事项');
+    const parent = corresponding[0], people = {};
     const requested = { familyDoctor: patient.assignedFamilyDoctor, healthManager: parent.assignedTo, healthPlanner: request.assignedTo, medicalAssistant: request.annualDispatch?.assigneeId || patient.assignedMedicalAssistant };
     for (const [role, personId] of Object.entries(requested)) {
       if (!personId && role === 'medicalAssistant') continue;

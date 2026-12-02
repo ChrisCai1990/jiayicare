@@ -11,6 +11,15 @@ function followUpKey(task) {
   const label = String(row.hospital || row.name || row.items || row.standardPlanName || fallback[match[1]] || '').trim();
   return label ? `${match[1]}:${match[2]}:${label}` : null;
 }
+// Older medical appointments can share the same hospital/date key across departments.
+function matchesAppointment(request, parent) {
+  const key = followUpKey(request);
+  if (!key || key !== parent.sourceScheduleKey) return false;
+  if (request.formData.serviceRequest.moduleKey !== 'medical_treatment') return true;
+  const department = String(request.formData.serviceRequest.itemSnapshot?.department || '').trim();
+  const bookedDepartment = String(parent.formData?.bookingRequest?.department || '').trim();
+  return !department || !bookedDepartment || department === bookedDepartment;
+}
 function isAssistance(task) {
   if (task?.sourceType === 'report_followup' && task.workflowKey === 'report_followup:dynamic_followup')
     return !!task.formData?.bookingRequest?.required;
@@ -29,4 +38,4 @@ function isBookingRequest(task) {
 }
 function isManagerRequest(task) { return task?.sourceType === 'annual_service' && task.workflowKey === 'service_request' && task.formData?.serviceRequest?.moduleKey === 'personalized_followups' && task.formData.serviceRequest.itemSnapshot?.managementFollowUpVersion === 1; }
 function isNutritionRequest(task) { return isManagerRequest(task) && task.formData.serviceRequest.serviceType === 'nutrition_assessment'; }
-module.exports = { followUpKey, isAssistance, needsBooking, isBookingRequest, isManagerRequest, isNutritionRequest };
+module.exports = { matchesAppointment, followUpKey, isAssistance, needsBooking, isBookingRequest, isManagerRequest, isNutritionRequest };
