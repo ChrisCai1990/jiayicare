@@ -241,6 +241,9 @@ router.get('/me', auth, async (req, res) => {
     };
 
     const userData = req.user.toObject();
+    const conversationAccess = require('../../../shared/nutritionService.cjs');
+    userData.conversationNotices = Object.fromEntries(require('../utils/conversationRoles').conversationRoleKeys
+      .map(role => [role, conversationAccess.conversationNotice(req.user, role)]).filter(([, notice]) => notice));
     userData.serviceAccess = await require('../utils/serviceAccess').resolveServiceAccess(req.user);
     // 仅响应投影使用有效期；不覆盖原始档案/合同日期，不回传内部订单及合同凭据。
     if (userData.serviceAccess.endDate) userData.serviceExpiry = userData.serviceAccess.endDate;

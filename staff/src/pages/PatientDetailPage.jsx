@@ -61,6 +61,7 @@ import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { staffAPI, psychologyAPI, API_ORIGIN } from '../api'
 import { useToast, useStaff } from '../App'
 import { useAiWorkbench } from '../components/AiWorkbenchProvider'
+import nutritionService from '../../../shared/nutritionService.cjs'
 import PatientOfflineFees from '../components/PatientOfflineFees'
 import PatientInventoryConsumption from '../components/PatientInventoryConsumption'
 import FollowUpModal from '../components/FollowUpModal'
@@ -3928,6 +3929,7 @@ export default function PatientDetailPage() {
     assignedRehabSpecialist:  u.assignedRehabSpecialist?._id  || '',
     assignedMedicalAssistant: u.assignedMedicalAssistant?._id || '',
     servicePackage: u.servicePackage || '',
+    nutritionService: { enabled: u.nutritionService?.enabled ?? null, start: u.nutritionService?.start || '', end: u.nutritionService?.end || '' },
     serviceExpiry: u.serviceExpiry || '',
     serviceStartDate: u.serviceStartDate || '',
   })
@@ -4149,7 +4151,9 @@ export default function PatientDetailPage() {
 
   const handleSave = async () => {
     try {
-      const { serviceStartDate, ...changes } = editForm
+      const { serviceStartDate, nutritionService: editedNutrition, ...changes } = editForm
+      const previous = buildEditForm(user).nutritionService
+      if (JSON.stringify(editedNutrition) !== JSON.stringify(previous)) changes.nutritionService = { ...editedNutrition, enabled: editedNutrition.enabled ?? !!user.assignedNutritionist }
       await staffAPI.updatePatient(id, user.serviceStartDate ? changes : { ...changes, serviceStartDate })
       toast('保存成功')
       setEditing(false)
@@ -5813,16 +5817,25 @@ export default function PatientDetailPage() {
                     </select>
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">首次加入日期（服务开始）</label>
+                    <label className="form-label">首次加入日期（年度健康顾问服务开始）</label>
                     {user.serviceStartDate
                       ? <div className="form-input" style={{ background: '#f7f5f0', color: '#4A6558' }}>{user.serviceStartDate}（已记录，不可修改）</div>
                       : <DateField className="form-input" type="date" value={editForm.serviceStartDate}
                           onChange={e => setEditForm(f => ({ ...f, serviceStartDate: e.target.value }))} />}
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">服务到期时间</label>
+                    <label className="form-label">年度健康顾问服务到期</label>
                     <DateField className="form-input" type="date" value={editForm.serviceExpiry}
                       onChange={e => setEditForm(f => ({ ...f, serviceExpiry: e.target.value }))} />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">营养服务</label>
+                    <select className="form-input" value={editForm.nutritionService.enabled == null ? '' : editForm.nutritionService.enabled ? 'on' : 'off'} onChange={e => setEditForm(f => ({ ...f, nutritionService: { ...f.nutritionService, enabled: e.target.value === 'on' } }))}>
+                      {editForm.nutritionService.enabled == null && <option value="" disabled>{nutritionService.status(user)}（按现有分配）</option>}<option value="on">开通</option><option value="off">停用</option>
+                    </select>
+                    {[['start','营养服务开始'], ['end','营养服务到期']].map(([key, label]) => <label key={key}>{label}
+                      <DateField className="form-input" type="date" value={editForm.nutritionService[key]} onChange={e => setEditForm(f => ({ ...f, nutritionService: { ...f.nutritionService, [key]: e.target.value } }))} />
+                    </label>)}
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">会员来源</label>
@@ -5862,8 +5875,11 @@ export default function PatientDetailPage() {
                   <InfoRow label="会员类型（运营标签）" value={user.memberType || '-'} />
                   <InfoRow label="会员来源" value={user.source || '-'} />
                   <InfoRow label="服务包" value={getServicePackageLabel(user.servicePackage)} />
-                  <InfoRow label="首次加入日期" value={user.serviceStartDate || '未记录'} />
-                  <InfoRow label="服务到期" value={user.serviceExpiry || '-'} />
+                  <InfoRow label="首次加入（年度健康顾问服务开始）" value={user.serviceStartDate || '未记录'} />
+                  <InfoRow label="年度健康顾问服务到期" value={user.serviceExpiry || '-'} />
+                  <InfoRow label="营养服务" value={nutritionService.status(user)} />
+                  <InfoRow label="营养服务开始" value={user.nutritionService?.start || '未设置'} />
+                  <InfoRow label="营养服务到期" value={user.nutritionService?.end || '未设置'} />
                   <InfoRow label="健康评分" value={(() => {
                     const s = user.healthScore
                     const g = user.healthScoreDetail?.grade

@@ -8,6 +8,8 @@ const schema = new mongoose.Schema({
   recorderName: String,
   item: { type: String, required: true, maxlength: 80 },
   amountFen: { type: Number, required: true, min: 1 },
+  listPriceFen: { type: Number, min: 1 },
+  discountReason: String,
   method: { type: String, required: true, enum: ['转账', '扫码收款'] },
   paidOn: { type: String, required: true },
   serviceFrom: String,

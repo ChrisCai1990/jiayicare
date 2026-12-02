@@ -796,12 +796,13 @@ export default function MessagesScreen({ navigation }) {
         </TouchableOpacity>
         <View style={[styles.sectionCard, { marginTop: 8 }]}>
           {convList.map((conv, i) => {
-            const unassigned = conv.kind === 'role' && conv.assigned === false;
+            const notice = user?.conversationNotices?.[conv.key];
+            const unassigned = notice || (conv.kind === 'role' && conv.assigned === false);
             const preview = unassigned
-              ? `您尚未配备${conv.label}，暂不提供此项服务`
+              ? notice || `您尚未配备${conv.label}，暂不提供此项服务`
               : conv.last?.content || conv.last?.title || (conv.kind === 'notif' ? '暂无通知' : '暂无消息');
             const onPress = unassigned
-              ? () => {}
+              ? () => { if (notice) Alert.alert('服务尚未开通', notice); }
               : conv.kind === 'notif'
               ? () => setShowNotifModal(true)
               : () => setThreadRole(conv.key);
@@ -1000,7 +1001,7 @@ function ConversationThreadModal({ role, onClose }) {
       const res = await messagesAPI.getThread(role);
       setMsgs(res.data || []);
       setTimeout(() => scrollRef.current?.scrollToEnd?.({ animated: false }), 100);
-    } catch {}
+    } catch (error) { if (error.message) Alert.alert('会话暂不可用', error.message); }
     finally { setLoading(false); }
   };
 

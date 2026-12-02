@@ -48,6 +48,15 @@ test('assigned patient can record, retry and retrieve an offline fee', async t =
   assert.equal((await call('post', { ...body, reference: ' ' })).code, 400);
   assert.equal((await call('post', { ...body, reference: '回单124' })).code, 201);
   assert.equal((await call('post', { ...body, paidOn: '2026-02-31' })).code, 400);
+  assert.equal(records[0].listPriceFen, 12345);
+  const discounted = { ...body, reference: '折扣1', listPrice: '150.00' };
+  assert.equal((await call('post', discounted)).code, 400);
+  assert.equal((await call('post', { ...discounted, discountReason: '   ' })).code, 400);
+  const saved = await call('post', { ...discounted, discountReason: '续费优惠' });
+  assert.equal(saved.code, 201);
+  assert.equal(saved.body.data.listPriceFen, 15000);
+  assert.equal(saved.body.data.amountFen, 12345);
+  assert.equal(saved.body.data.discountReason, '续费优惠');
   const otherTenant = new mongoose.Types.ObjectId();
   assert.equal((await call('get', null, otherTenant)).code, 404);
   assert.equal((await call('post', body, otherTenant)).code, 404);

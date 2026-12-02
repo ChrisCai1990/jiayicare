@@ -1887,6 +1887,7 @@ router.put('/patients/:id', staffAuth, checkPatientEditOrLifestyleSurvey, async 
   ];
   const updateData = {};
   try {
+    if (req.body.nutritionService !== undefined) updateData.nutritionService = require('../../../shared/nutritionService.cjs').normalize(req.body.nutritionService);
     if (req.body.carePreferences !== undefined) updateData.carePreferences = require('../utils/carePreferences').normalizeCarePreferences(req.body.carePreferences);
     if (req.body.residenceCity !== undefined) {
       if (typeof req.body.residenceCity !== 'string' || req.body.residenceCity.length > 100) throw new Error('常住城市格式无效');
@@ -9178,12 +9179,16 @@ router.post('/patients/:id/message', staffAuth, async (req, res) => {
     if (!patient) return res.status(404).json({ success: false, message: '会员不存在' });
 
     const typeMap = {
-      doctor: 'doctor', chiefPhysician: 'doctor', physician: 'doctor',
+      familyDoctor: 'doctor', doctor: 'doctor', chiefPhysician: 'doctor', physician: 'doctor',
       nutritionist: 'nutritionist',
       manager: 'manager', healthManager: 'manager', healthPlanner: 'planner', medicalAssistant: 'medicalAssistant',
     };
     const staff = req.staff;
     const msgType = typeMap[staff.role] || 'manager';
+    const accessRole = patient.membershipTier === 'consumer365'
+      ? require('../utils/conversationRoles').getConversationRoleForStaff(staff.role) || 'other'
+      : msgType;
+    if (require('../../../shared/nutritionService.cjs').denyIfClosed(patient, res, accessRole)) return;
     const roleKey = msgType;
     const conversationId = `${req.params.id}_${roleKey}`;
     const senderLabel = staff.title ? `${staff.name}（${staff.title}）` : (staff.name || '健康管理团队');
@@ -14313,6 +14318,10 @@ router.patch('/user-messages/:messageId/ai-review', staffAuth, async (req, res) 
     if (!['approve', 'reject'].includes(action)) return res.status(400).json({ success: false, message: '无效审核操作' });
     const msg = await Message.findOne({ _id: req.params.messageId, type: 'nutritionist', aiGenerated: true, aiReviewStatus: 'pending' });
     if (!msg) return res.status(404).json({ success: false, message: '待审核草稿不存在' });
+    if (action === 'approve') {
+      const patient = await User.findById(msg.user).select('membershipTier assignedNutritionist nutritionService');
+      if (require('../../../shared/nutritionService.cjs').denyIfClosed(patient, res)) return;
+    }
     if (content?.trim()) msg.content = content.trim();
     msg.aiReviewStatus = action === 'approve' ? 'approved' : 'rejected';
     msg.aiReviewedAt = new Date(); msg.aiReviewedBy = req.staff._id; msg.unread = action === 'approve';
@@ -14373,7 +14382,7 @@ router.post('/user-messages/:userId/reply', staffAuth, async (req, res) => {
     if (!content?.trim() && !images.length && !audio?.data && !file && !checkinRecordId) {
       return res.status(400).json({ success: false, message: '回复内容不能为空' });
     }
-    const patient = await User.findById(req.params.userId).select('name');
+    const patient = await User.findById(req.params.userId).select('name membershipTier assignedFamilyDoctor assignedNutritionist nutritionService');
     if (!patient) return res.status(404).json({ success: false, message: '用户不存在' });
     if (orderId && !await Order.exists({ _id: orderId, user: req.params.userId })) {
       return res.status(404).json({ success: false, message: '关联订单不存在' });
@@ -14389,6 +14398,10 @@ router.post('/user-messages/:userId/reply', staffAuth, async (req, res) => {
       medicalAssistant: 'medicalAssistant',
     };
     const msgType = typeMap[staff.role] || 'manager';
+    const accessRole = patient.membershipTier === 'consumer365'
+      ? require('../utils/conversationRoles').getConversationRoleForStaff(staff.role) || 'other'
+      : msgType;
+    if (require('../../../shared/nutritionService.cjs').denyIfClosed(patient, res, accessRole)) return;
     // 根据消息类型确定 conversationId 中的 role key（与用户端发送时一致）
     const roleKey = msgType;
     const conversationId = `${req.params.userId}_${roleKey}`;

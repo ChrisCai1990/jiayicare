@@ -134,6 +134,7 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
   // Older production users can have careTeam saved as null/object. Keep render
   // code array-safe so one legacy record cannot blank the entire Taro page.
   const careTeam = Array.isArray(user?.careTeam) ? user.careTeam : [];
+  const notices = user?.conversationNotices || {};
   const careTeamKinds = new Set(careTeam.map((m) => m?.kind).filter(Boolean));
   const careTeamMember = (key) => {
     const kind = { doctor: 'familyDoctor', nutritionist: 'nutritionist', manager: 'healthManager', planner: 'healthPlanner', medicalAssistant: 'medicalAssistant' }[key];
@@ -329,6 +330,7 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
   };
 
   const openConv = async (conv) => {
+    if (notices[conv.key]) return Taro.showToast({ title: notices[conv.key], icon: 'none' });
     if (conv.kind === 'role' && conv.assigned === false && !conv.hasHistory) return;
     if (conv.kind === 'notif') { setShowNotif(true); return; }
     setDirectMember(null);
@@ -364,6 +366,10 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
     }
   };
 
+  if (threadRole && notices[threadRole]) {
+    return <View style={{ padding: '24px' }}><Text>{notices[threadRole]}</Text>
+      <View onClick={() => { setThreadRole(null); setDirectMember(null); }}>返回消息</View></View>;
+  }
   if (threadRole) {
     return <ConversationThread key={`${user?._id}:${threadRole}`} role={threadRole} member={directMember || careTeamMember(threadRole)} active={pageVisible} embedded={embedded} assistantConfig={assistantConfig} closeLabel={directMember ? '返回首页' : '返回'} onClose={() => { if (directMember) { Taro.switchTab({ url: '/pages/home/index' }).then(() => { setThreadRole(null); setDirectMember(null); }).catch(() => Taro.showToast({ title: '返回失败，请点击底部首页', icon: 'none' })); } else { setThreadRole(null); loadMessages(); } }} />;
   }
@@ -399,7 +405,8 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
           </View>
           <View style={{ display: 'flex', flexDirection: 'column', gap: `${spacing.sm}px`, margin: `0 0 ${spacing.lg}px` }}>
           {[...roleConvs, ...extraTeamMembers].map((conv) => {
-            const unassigned = conv.kind === 'role' && conv.assigned === false && !conv.hasHistory;
+            const closed = notices[conv.key];
+            const unassigned = closed || (conv.kind === 'role' && conv.assigned === false && !conv.hasHistory);
             const preview = unassigned
               ? t('仅对年度会员开放，开通后为您配置专属服务团队')
               : visibleMessageContent(conv.last) || conv.last?.title || (conv.member ? (language === 'en-US' ? `Assigned: ${conv.member.name}` : `已配置：${conv.member.name}`) : t('暂无消息'));
@@ -421,7 +428,7 @@ export default function MessagesPage({ embedded = false, active = true, refreshK
                       <Text style={{ fontSize: '14px', fontWeight: 750, color: unassigned ? colors.textMuted : colors.textPrimary }}>{conv.member?.name || t(conv.label)}</Text>
                       {!!conv.member?.name && <Text style={{ fontSize: '10px', color: conv.color, backgroundColor: `${conv.color}14`, borderRadius: `${radius.full}px`, padding: '2px 6px' }}>{t(conv.member.role || conv.label)}</Text>}
                     </View>
-                    <Text style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', marginTop: '5px', fontSize: '11px', color: colors.textMuted, lineHeight: '16px', maxHeight: '32px', wordBreak: 'break-all' }}>{conv.member?.name ? (visibleMessageContent(conv.last) || conv.last?.title || t('已加入您的服务团队，可在这里查看沟通与服务消息')) : preview}</Text>
+                    <Text style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', marginTop: '5px', fontSize: '11px', color: colors.textMuted, lineHeight: '16px', maxHeight: '32px', wordBreak: 'break-all' }}>{closed ? closed : conv.member?.name ? (visibleMessageContent(conv.last) || conv.last?.title || t('已加入您的服务团队，可在这里查看沟通与服务消息')) : preview}</Text>
                   </View>
                   {conv.kind === 'role' && !unassigned && <Text style={{ fontSize: '18px', color: colors.textMuted, marginLeft: '8px' }}>›</Text>}
                 </View>
