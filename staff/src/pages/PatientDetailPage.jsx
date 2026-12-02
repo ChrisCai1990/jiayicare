@@ -73,6 +73,7 @@ import FollowUpServiceLinkCard from '../components/FollowUpServiceLinkCard'
 import OnsiteBookingCard from '../components/OnsiteBookingCard'
 import annualBookingPlan from '../../../shared/annualBookingPlan.cjs'
 import annualServiceItem from '../../../shared/annualServiceItem.cjs'
+import { AnnualWorkflowProgressLink } from './AnnualWorkflowPage'
 import annualDispatch from '../../../shared/annualDispatch.cjs'
 import AnnualCheckupPreparationCard, { isAnnualCheckupPreparation } from '../components/AnnualCheckupPreparationCard'
 import AiRuleHint from '../components/AiRuleHint'
@@ -11186,6 +11187,8 @@ export default function PatientDetailPage() {
 
       {/* ── Reports Tab ── */}
       {tab === 'reports' && <div id="annual-workflow-preparation" />}
+      {tab === 'reports' && staff?.role === 'familyDoctor' && String(user.assignedFamilyDoctor?._id || user.assignedFamilyDoctor) === String(staff._id) &&
+        <AnnualWorkflowProgressLink key={id} patientId={id} />}
       {tab === 'reports' && (() => {
         const pendingInterpretations = reports.filter(report => report.audit_status === 'audited' && !report.archiveOnly
           && !report.advisorInterpretationConfirmedAt && report.advisorCorrection?.status !== 'returned'
