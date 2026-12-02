@@ -57,3 +57,10 @@
 .offline-fees__split-table :is(th,td) { padding: 6px 9px; text-align: left; border-bottom: 1px solid #e1e9e4; }
 .offline-fees__split-table th { background: #f3f7f4; }
 .offline-fees__split-table tr > :nth-child(n+3) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.offline-fees__adjust-panel { margin: 12px 0; padding: 14px; border-radius: 10px; border: 1px solid #dce7e0; background: #f7faf8; }
+.offline-fees__adjust-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.offline-fees__adjust-tabs button { cursor: pointer; font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid #cddad3; border-radius: 6px; background: white; color: #395547; }
+.offline-fees__adjust-tabs button[aria-pressed=true] { background: #1e6b50; color: white; }
+.offline-fees__adjust-panel .offline-fees__form { padding: 0; border: 0; }
+.offline-fees__share-picker { display: grid; gap: 4px; max-width: 420px; font-size: 13px; }
