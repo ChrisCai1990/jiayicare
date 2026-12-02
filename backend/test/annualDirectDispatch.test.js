@@ -83,3 +83,32 @@ test('单次报告随访按唯一关联键预约后派单，不能串用其他�
   other.rows.get('parent').assessmentActionKey = parent.assessmentActionKey;
   await assert.rejects(other.api.dispatch('request', planner, { assigneeId: 'assistant', note: '' }), /先由健管专员确认预约安排/);
 });
+test('同院同日的两个科室各自匹配原预约，不能串用预约回执', async () => {
+  const { rows, api } = setup();
+  const request = rows.get('request');
+  request.sourceScheduleKey = 'service-request:medical_treatment:1:2026-12-02';
+  Object.assign(request.formData.serviceRequest, { moduleKey: 'medical_treatment', itemSnapshot: { hospital: '医院甲', department: '肾内科' } });
+  const parent = rows.get('parent');
+  parent.sourceScheduleKey = 'medical_treatment:2026-12-02:医院甲';
+  parent.formData = { bookingRequest: { department: '肾内科' } };
+  const other = structuredClone(request);
+  other._id = 'other';
+  other.sourceScheduleKey = 'service-request:medical_treatment:0:2026-12-02';
+  other.formData.serviceRequest.itemSnapshot.department = '消化内科';
+  rows.set(other._id, other);
+  const { matchesAppointment } = require('../../shared/annualServiceItem.cjs');
+  assert.deepEqual([other, request].filter(row => matchesAppointment(row, parent)), [request]);
+  assert.equal((await api.context('request', planner)).parent._id, parent._id);
+  assert.equal((await api.context('other', planner)).parent, null);
+});
+test('年度定时去重保留同院同日但不同科室的已预约随访', async t => {
+  const FollowUp = require('../src/models/FollowUp');
+  const { dedupeAnnualPlanFollowUps } = require('../src/utils/annualPlanFollowUps');
+  const rows = ['肾内科', '消化内科'].map((department, i) => ({
+    _id: String(i), patientId: 'p', sourceAnnualPlanId: 'plan', sourceScheduleKey: 'medical_treatment:2026-12-02:医院甲',
+    aiStatus: 'approved', formData: { bookingRequest: { department } }
+  }));
+  t.mock.method(FollowUp, 'find', () => ({ sort: () => ({ lean: async () => rows }) }));
+  t.mock.method(FollowUp, 'deleteMany', () => assert.fail('不同科室的业务记录必须保留'));
+  assert.equal(await dedupeAnnualPlanFollowUps(), 0);
+});

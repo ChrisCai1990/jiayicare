@@ -31,7 +31,8 @@ function runtime(models = {}) {
       const rows = reportKey
         ? await FollowUp.find({ patientId: c.task.patientId, sourceId: c.task.sourceId, sourceType: 'report_followup', assessmentActionKey: reportKey, workflowKey: 'report_followup:dynamic_followup', deliveryMode: 'single', status: { $nin: ['cancelled'] } }).lean()
         : key ? await FollowUp.find({ patientId: c.task.patientId, sourceAnnualPlanId: c.task.sourceAnnualPlanId, sourceType: 'scheduled', sourceScheduleKey: key, deliveryMode: { $in: ['single', 'managed'] }, status: { $nin: ['cancelled'] } }).lean() : [];
-      if (rows.length === 1) c.parent = rows[0];
+      const matching = reportKey ? rows : rows.filter(parent => require('../../../shared/annualServiceItem.cjs').matchesAppointment(c.task, parent));
+      if (matching.length === 1) c.parent = matching[0];
       else c.warning = '未找到唯一对应的顾问事项，请核对原计划，不能任意选择其他随访';
     }
     if (c.parent && (String(c.parent.patientId) !== String(c.task.patientId) || (c.task.sourceType === 'report_followup' && (String(c.parent.sourceId) !== String(c.task.sourceId) || c.parent.assessmentActionKey !== c.task.formData?.linkedFollowUpActionKey)))) fail('顾问事项归属不一致');

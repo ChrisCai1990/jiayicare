@@ -32,7 +32,7 @@ export default function AnnualBookingCard({ task, staff, onLinked }) {
   return <section style={{ fontSize: 14, lineHeight: 1.6 }}>
     <h3 style={{ marginBottom: 4 }}>本次任务要求</h3>
     <p style={{ marginTop: 0 }}>{bookingBrief(task, slots)}</p>
-    {task.deliveryMode==='single' && canEdit && <button className="btn btn-primary" onClick={()=>setFullFlow(true)}>进入完整流程 / 回退顾问修订</button>}
+    {task.deliveryMode==='single' && !planTools.bookingReady(booked) && canEdit && <button className="btn btn-primary" onClick={()=>setFullFlow(true)}>进入完整流程 / 回退顾问修订</button>}
     <div style={{ border: '1px solid #CDE3D8', borderRadius: 12, padding: 16, background: '#F7FBF8', display: 'grid', gap: 14 }}>
       <div><h3 style={{ margin: '0 0 4px' }}>顾问预约要求 <small style={{ fontWeight: 400, color: '#65776F' }}>只读</small></h3></div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
@@ -40,7 +40,8 @@ export default function AnnualBookingCard({ task, staff, onLinked }) {
       </div>
       <details style={{ color: '#4A6558' }}><summary style={{ cursor: 'pointer' }}>查看顾问完整依据与原计划</summary><div style={{ whiteSpace: 'pre-wrap', marginTop: 10, padding: 12, background: '#FFF', borderRadius: 8, overflowWrap: 'anywhere' }}>{plan.text}</div></details>
     </div>
-    {planTools.bookingReady(booked) ? <><b>预约安排已确认</b><BookingSummary booking={booked} /><p>现场预约仍待执行；预约安排不代表就医或检查完成。</p></> : canEdit && itemTools.needsBooking(task) ? <div style={{ display: 'grid', gap: 16 }}>
+    {planTools.bookingReady(booked) ? <><b>预约安排已确认</b><BookingSummary booking={booked} />{planTools.pendingOnsite(booked).length > 0 && <p>仍有检查需要现场预约，请查看上方交接说明。</p>}
+      {task.deliveryMode === 'single' && canEdit && ['planned', 'in_progress', 'missed'].includes(task.status) && <button className="btn btn-primary" onClick={() => setFullFlow(true)}>继续就医协助办理</button>}</> : canEdit && itemTools.needsBooking(task) ? <div style={{ display: 'grid', gap: 16 }}>
       {slots.map((s, i) => { const e = entries[i]; return <details key={s.id} open={slots.length === 1 || i === 0} style={{ background: '#F6FBF8', padding: 16, border: '1px solid #DCE9E2', borderRadius: 10, display: 'grid', gap: 10 }}>
         <summary style={{ cursor: 'pointer', fontWeight: 700 }}>{i + 1}. {s.type === 'exam' ? '检查预约' : '门诊预约'} · {s.title} · {s.department || '科室待确认'}</summary><div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
         <div>{s.orderDepartment && <div>开单科室：{s.orderDepartment}</div>}医院：{s.hospital || '未指定'}{s.campus ? ` · ${s.campus}` : ''}<br />{s.type === 'exam' ? '检查科室' : '就医/开单科室'}：{s.department || '待顾问确认'}<br />{s.candidates?.length ? '顾问候选专家' : s.type === 'exam' ? '检查专家' : '门诊专家'}：{s.candidates?.map(item => item.name).join('、') || s.expert || '未指定专家'}</div>
