@@ -3,7 +3,7 @@
 .commission-report .card-header { justify-content: space-between; }
 .commission-report .card-title { font-size: 17px; font-weight: 650; }
 .commission-month, .commission-detail-head span { color: #53675d; font-size: 13px; }
-.commission-month input, .commission-detail-head select { border: 1px solid #ccd9d2; border-radius: 6px; padding: 6px 9px; background: white; color: #294537; font: inherit; font-size: 13px; }
+.commission-month select, .commission-month input, .commission-detail-head select { border: 1px solid #ccd9d2; border-radius: 6px; padding: 6px 9px; background: white; color: #294537; font: inherit; font-size: 13px; }
 .commission-personal { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
 .commission-personal section { padding: 14px 16px; background: #f5f9f7; border: 1px solid #dae7e0; border-radius: 9px; }
 .commission-personal h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }

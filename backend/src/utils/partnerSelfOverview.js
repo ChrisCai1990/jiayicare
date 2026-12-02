@@ -16,11 +16,25 @@ const monthRange = month => {
   return { from, to: next };
 };
 
-async function partnerSelfOverview({ tenantId, personType, personId, month, visiblePatients }) {
+function dateRange(startDate, endDate) {
+  function midnight(day) {
+    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('请选择有效的起止日期');
+    const utc = new Date(day + 'T00:00:00Z');
+    if (!Number.isFinite(utc.getTime()) || !utc.toISOString().startsWith(day)) throw new Error('日期无效');
+    return utc.getTime() - 8 * 3600000;
+  }
+  const start = midnight(startDate);
+  const end = midnight(endDate);
+  if (end < start) throw new Error('结束日期须在开始日期当天或之后');
+  return { from: new Date(start), to: new Date(end + 86400000) };
+}
+
+async function partnerSelfOverview({ tenantId, personType, personId, month, startDate, endDate, visiblePatients }) {
   if (!['staff', 'partner'].includes(personType)) throw new Error('人员类型无效');
   const period = month || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai',
     year: 'numeric', month: '2-digit' }).format(new Date());
-  const { from, to } = monthRange(period);
+  const custom = startDate !== undefined || endDate !== undefined;
+  const { from, to } = custom ? dateRange(startDate, endDate) : monthRange(period);
   const [team, parentRelation] = await Promise.all([
     PartnerTeam.findOne({ tenantId, leaderType: personType, leaderId: personId,
       effectiveUntil: null }).lean(),
@@ -127,7 +141,7 @@ async function partnerSelfOverview({ tenantId, personType, personId, month, visi
   const members = relations.map(row => ({ personType: row.memberType,
     personId: String(row.memberId), name: names.get(key(row.memberType, row.memberId)) || '已停用人员',
     effectiveFrom: row.effectiveFrom, ...totals.get(key(row.memberType, row.memberId)) }));
-  return { ...(includeDetails && { personalDetails }), month: period, role: team ? 'leader' : parentRelation ? 'member' : 'independent',
+  return { ...(includeDetails && { personalDetails }), month: custom ? null : period, ...(custom && { startDate, endDate }), role: team ? 'leader' : parentRelation ? 'member' : 'independent',
     leader: parentRelation ? { personType: parentRelation.leaderType,
       name: names.get(key(parentRelation.leaderType, parentRelation.leaderId)) || '已停用人员' } : null,
     self: { ...self, offlineServiceCents }, members, team: { memberCount: members.length,
@@ -137,4 +151,4 @@ async function partnerSelfOverview({ tenantId, personType, personId, month, visi
       paidCents: earnings.reduce((sum, row) => sum + row.paidCents - row.recoveredCents, 0) } };
 }
 
-module.exports = { partnerSelfOverview, monthRange };
+module.exports = { partnerSelfOverview, monthRange, dateRange };

@@ -25,14 +25,30 @@ export default function CommissionPage() {
   const [overviewError, setOverviewError] = useState('')
   const [month, setMonth] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).format(new Date()))
 
+  const [mode, setMode] = useState('month')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  function changeMode(next) {
+    if (next === 'range' && !startDate && month) {
+      const [year, number] = month.split('-').map(Number)
+      setStartDate(month + '-01')
+      setEndDate(month + '-' + new Date(Date.UTC(year, number, 0)).getUTCDate())
+    }
+    setMode(next)
+  }
   useEffect(() => {
     let current = true
     setOverview(null)
     setOverviewError('')
-    staffAPI.getMyPartnerOverview(month).then(result => { if (current) setOverview(result.data) })
+    if (mode === 'range' && (!startDate || !endDate || endDate < startDate)) {
+      setOverviewError(!startDate || !endDate ? '请选择起止日期' : '结束日期须在开始日期当天或之后')
+      return
+    }
+    if (mode === 'month' && !month) { setOverviewError('请选择月份'); return }
+    staffAPI.getMyPartnerOverview(mode === 'month' ? month : { startDate, endDate }).then(result => { if (current) setOverview(result.data) })
       .catch(error => { if (current) setOverviewError(error.message || '业务量加载失败') })
     return () => { current = false }
-  }, [month])
+  }, [mode, month, startDate, endDate])
 
   useEffect(() => {
     Promise.all([
@@ -74,8 +90,14 @@ export default function CommissionPage() {
 
       <div className="card commission-report">
         <div className="card-header"><div className="card-title">我的业务业绩</div>
-          <label className="commission-month">查看月份<input type="month" value={month}
-            onChange={event => setMonth(event.target.value)} /></label>
+          <div className="commission-month">
+            <select aria-label="统计周期" value={mode} onChange={event => changeMode(event.target.value)}>
+              <option value="month">按月份</option><option value="range">自定义日期</option>
+            </select>
+            {mode === 'month' ? <input aria-label="查看月份" type="month" value={month} onChange={event => setMonth(event.target.value)} />
+              : <><label>从 <input aria-label="开始日期" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} /></label>
+                <label>至 <input aria-label="结束日期" type="date" min={startDate} value={endDate} onChange={event => setEndDate(event.target.value)} /></label></>}
+          </div>
         </div>
         <div className="card-body">
           {overviewError && <p role="alert">{overviewError}</p>}
@@ -89,7 +111,7 @@ export default function CommissionPage() {
                 <p>本人推广订单的净实收金额，已扣除退款。</p>
               </section>
             </div>
-            <p className="commission-personal-note">商城订单按付款月份统计，线下收费按到账月份统计。本人推广并提供服务时，同一笔订单可分别计入两项。</p>
+            <p className="commission-personal-note">商城订单按付款日期统计，线下收费按到账日期统计。本人推广并提供服务时，同一笔订单可分别计入两项。</p>
             <div className="commission-detail-head"><h2>逐笔业绩明细</h2>
               <select aria-label="筛选业绩明细" value={detailFilter} onChange={e => setDetailFilter(e.target.value)}>
                 <option value="all">全部明细</option><option value="service">服务业绩</option><option value="promotion">推广成交</option>
@@ -102,7 +124,7 @@ export default function CommissionPage() {
               <td>{money(row.netCents)}</td><td>{row.promoter}</td><td>{row.performers}</td>
               <td>{row.service ? money(row.service) : '—'}</td><td>{row.promotion ? money(row.promotion) : '—'}</td>
             </tr>)}
-              {detailRows.length === 0 && <tr><td colSpan={8} className="commission-detail-empty">当前月份及筛选条件下暂无明细</td></tr>}
+              {detailRows.length === 0 && <tr><td colSpan={8} className="commission-detail-empty">当前周期及筛选条件下暂无明细</td></tr>}
             </tbody><tfoot><tr><th scope="row" colSpan={3}>当前明细合计 · {detailRows.length} 笔</th>
               <td>{money(detailRows.reduce((sum, row) => sum + row.netCents, 0))}</td><td colSpan={2}></td>
               <td>{money(detailRows.reduce((sum, row) => sum + row.service, 0))}</td>

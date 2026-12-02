@@ -92,3 +92,15 @@ test('staff detail reconciles personal totals and scopes patient names', async t
   assert.equal(sale.promotion, 8000);
   assert.ok(!JSON.stringify(result.personalDetails).includes('不可见客户'));
 });
+
+test('custom reporting period includes both Shanghai calendar dates', () => {
+  const { dateRange } = require('../src/utils/partnerSelfOverview');
+  const cross = dateRange('2026-11-25', '2026-12-02');
+  assert.equal(cross.from.toISOString(), '2026-11-24T16:00:00.000Z');
+  assert.equal(cross.to.toISOString(), '2026-12-02T16:00:00.000Z');
+  const same = dateRange('2024-02-29', '2024-02-29');
+  assert.equal(same.to - same.from, 86400000);
+  assert.throws(() => dateRange('2026-02-29', '2026-03-01'));
+  assert.throws(() => dateRange('2026-12-02', '2026-11-25'));
+  assert.throws(() => dateRange(undefined, '2026-11-25'));
+});
