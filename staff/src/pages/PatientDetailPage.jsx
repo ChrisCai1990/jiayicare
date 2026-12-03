@@ -1,3 +1,4 @@
+import MonitoringHistory from '../components/MonitoringHistory'
 import { useEntryView } from '../../../shared/useEntryView'
 import { returnToEntry } from '../../../shared/returnNavigation.mjs'
 import SleepAssessmentPreparation from '../components/SleepAssessmentPreparation'
@@ -8598,7 +8599,8 @@ export default function PatientDetailPage() {
         {/* 日常健康数据记录数据 */}
         <div id="submitted-health-records" className="card" style={{ marginTop: 16, scrollMarginTop: 20 }}>
           <div className="card-header"><div className="card-title">日常监测记录</div></div>
-          {recentRecords?.length > 0 ? (
+          <MonitoringHistory key={id} patientId={id} revision={recentRecords}>{records => (
+            <div style={{ overflowX: 'auto' }}>
             <table className="table">
               <thead>
                 <tr>
@@ -8611,7 +8613,7 @@ export default function PatientDetailPage() {
                 </tr>
               </thead>
               <tbody>
-                {groupRecordsByTypeAndDate(recentRecords).map(({ groupKey, groupLabel, count, records }) => (
+                {groupRecordsByTypeAndDate(records).map(({ groupKey, groupLabel, count, records }) => (
                   <React.Fragment key={groupKey}>
                     {count > 1 && (
                       <tr>
@@ -8657,10 +8659,10 @@ export default function PatientDetailPage() {
                             ) : <span style={{ color: '#ccc', fontSize: 12 }}>—</span>}
                           </td>
                           <td style={{ color: '#8AA89C', fontSize: 13 }}>
-                            {recordedTime ? recordedTime.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}
+                            {recordedTime ? recordedTime.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}
                           </td>
                           <td style={{ color: '#8AA89C', fontSize: 13 }}>
-                            {closeEnough ? '同上' : (createdTime ? createdTime.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-')}
+                            {closeEnough ? '同上' : (createdTime ? createdTime.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-')}
                           </td>
                           <td>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -8676,9 +8678,8 @@ export default function PatientDetailPage() {
                 ))}
               </tbody>
             </table>
-          ) : (
-            <div style={{ padding: 40, textAlign: 'center', color: '#aaa' }}>暂无健康数据记录</div>
-          )}
+            </div>
+          )}</MonitoringHistory>
         </div>
         <div className="card" style={{ marginBottom: 16 }}>
           <div className="card-header">
@@ -14970,8 +14971,8 @@ function groupRecordsByTypeAndDate(records) {
   const groups = []
   const indexByKey = {}
   records.forEach(r => {
-    const d = r.recordedAt ? new Date(r.recordedAt) : null
-    const dateKey = d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : '未知日期'
+    const time = r.recordedAt || r.createdAt
+    const dateKey = time ? new Date(time).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }) : '未知日期'
     const groupKey = `${r.type}_${dateKey}`
     if (indexByKey[groupKey] == null) {
       indexByKey[groupKey] = groups.length
