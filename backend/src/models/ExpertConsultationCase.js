@@ -37,6 +37,7 @@ const schema = new Schema({
   clientRequest: { type: String, default: '' },
   desiredExpertId: { type: Schema.Types.ObjectId, ref: 'MedicalExpert', default: null },
   materialSummary: { type: String, default: '' },
+  linkedDiseases: [{ _id: false, recordId: Schema.Types.ObjectId, name: String }],
   materialReportIds: [{ type: Schema.Types.ObjectId, ref: 'MedicalReport' }],
   referralId: { type: Schema.Types.ObjectId, ref: 'Referral', default: null, index: true },
   // Historical cases retain these fields; new cases use the linked Referral.

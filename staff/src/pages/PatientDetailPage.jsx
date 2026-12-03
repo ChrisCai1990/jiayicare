@@ -1,3 +1,4 @@
+import ConsultationCreatePanel from '../components/ConsultationCreatePanel'
 import MonitoringHistory from '../components/MonitoringHistory'
 import { useEntryView } from '../../../shared/useEntryView'
 import { returnToEntry } from '../../../shared/returnNavigation.mjs'
@@ -900,6 +901,13 @@ const hasLegacyDiseaseSummary = summary => ['chiefComplaint','presentIllness','p
 
 function DiseaseArchivePanel({ patientId, user, serviceRecords, onSaved, onOpenReports, onViewReport, onRevokeReport, toast }) {
   const { staff } = useStaff()
+  const [creatingConsultation, setCreatingConsultation] = useState(false)
+  const staffId = staff?._id || staff?.id
+  const canStartConsultation = staff?.role === 'superadmin' || (
+    ['healthManager', 'familyDoctor', 'healthPlanner'].includes(staff?.role) && staffId &&
+    [user.assignedHealthManager, user.assignedFamilyDoctor, user.assignedHealthPlanner]
+      .some(owner => String(owner?._id || owner || '') === String(staffId))
+  )
   const [generatingSummary, setGeneratingSummary] = useState(false)
   const [summaryCoverage, setSummaryCoverage] = useState(null)
   const [summaryError, setSummaryError] = useState('')
@@ -1025,13 +1033,34 @@ function DiseaseArchivePanel({ patientId, user, serviceRecords, onSaved, onOpenR
   const verifyLabels = { self_reported:'客户自述', pending_verification:'待核验', source_verified:'已核对来源材料' }
   const summaryRows = [['主诉/主要健康诉求', dossier.summary?.chiefComplaint], ['首次发病及建档时病情', dossier.summary?.presentIllness], ['医疗机构检查信息', dossier.summary?.physicalExam], ['相关接触/流行病学信息', dossier.summary?.epidemiologicalHistory], ['医疗机构诊断归档', dossier.summary?.initialDiagnosis], ['医疗机构治疗及用药信息', dossier.summary?.currentMedication]]
   return <>
+    {creatingConsultation && <ConsultationCreatePanel initialType="single" fixedPatient={user} fixedDisease={dossier}
+      onClose={() => setCreatingConsultation(false)} onCreated={() => {
+        setCreatingConsultation(false)
+        setView('consultations')
+        toast('咨询已发起，已关联当前专病档案')
+        onSaved()
+      }} />}
     <div className="card disease-workspace" style={{ marginBottom: 16 }}>
       <div className="card-header disease-header"><div><div className="card-title" style={{ color: '#0077B6' }}>专病健康档案</div><div style={{ marginTop: 4, color: '#65776F', fontSize: 12 }}>从首次记录到后续诊疗，持续记录专病管理过程。</div></div><button className="btn btn-secondary btn-sm" onClick={openNewDisease}>＋ 新建专病档案</button></div>
       {names.length === 0 ? <div style={{ padding: 24, textAlign: 'center', color: '#8AA89C' }}>暂无专病健康档案。建立后可持续归档专病健康信息及重要变化。</div> : <div className="card-body">
         <div className="disease-selector">{names.map(name => <button key={name} type="button" onClick={() => { setSelectedName(name); setView('summary') }} style={{ border: `1px solid ${activeName === name ? '#0077B6' : '#D8E1DC'}`, borderRadius: 18, padding: '6px 13px', background: activeName === name ? '#EAF5FB' : '#fff', color: activeName === name ? '#0077B6' : '#4A6558', cursor: 'pointer', fontWeight: activeName === name ? 700 : 400 }}>{name}</button>)}</div>
-        <div className="disease-heading"><div><span className="disease-eyebrow">当前专病</span><h3>{activeName}</h3><div className="disease-counts"><span>{dossier.courseEntries?.length || 0} 条诊疗记录</span><span>{dossier.stageSummaries?.length || 0} 份阶段概要</span></div></div>{activeName && dossier._id !== 'legacy' && <button className="btn btn-secondary btn-sm disease-delete" disabled={saving} onClick={deleteDisease}>{dossier._id ? '删除专病档案' : '移除专病分组'}</button>}</div>
-        <div className="disease-tabs" role="tablist" aria-label="专病档案">{[['summary','首次专病概况'],['course',`诊疗时间轴（${dossier.courseEntries?.length || 0}）`],['stage','阶段性概要']].map(([key,label]) => <button key={key} role="tab" aria-selected={view === key} className={view === key ? 'active' : ''} onClick={() => setView(key)}>{label}</button>)}</div>
+        <div className="disease-heading"><div><span className="disease-eyebrow">当前专病</span><h3>{activeName}</h3><div className="disease-counts"><span>{dossier.courseEntries?.length || 0} 条诊疗记录</span><span>{dossier.stageSummaries?.length || 0} 份阶段概要</span></div></div><div className="disease-actions">
+          {canStartConsultation && dossier._id && dossier._id !== 'legacy' && <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingConsultation(true)}>发起专家咨询</button>}
+          {activeName && dossier._id !== 'legacy'  && <button className="btn btn-secondary btn-sm disease-delete" disabled={saving} onClick={deleteDisease}>{dossier._id ? '删除专病档案' : '移除专病分组'}</button>}</div></div>
+        <div className="disease-tabs" role="tablist" aria-label="专病档案">{[['summary','首次专病概况'],['course',`诊疗时间轴（${dossier.courseEntries?.length || 0}）`],['stage','阶段性概要'],['consultations',`专家咨询（${dossier.consultations?.length || 0}）`]].map(([key,label]) => <button key={key} role="tab" aria-selected={view === key} className={view === key ? 'active' : ''} onClick={() => setView(key)}>{label}</button>)}</div>
         {view === 'summary' && <div className="disease-baseline"><div style={{ padding:12, marginBottom:12, background:'#F2F8F5', fontSize:12, lineHeight:1.8 }}>保留建档时的情况；后续诊疗和阶段总结分别记录。历史概况请核对是否为首次记录。<br/><strong>首次病情／就诊日期：{dossier.summary?.initialOccurredAt || '待补日期'}</strong><br/>档案最近修订：{dossier.summary?.updatedAt ? new Date(dossier.summary.updatedAt).toLocaleString('zh-CN') : '未记录'} · {dossier.summary?.updatedByName || '确认人未记录'}</div><div style={{ padding:'9px 12px', background:'#FFF8E8', color:'#74520B', borderRadius:8, fontSize:12, marginBottom:10 }}>本平台仅整理和归档健康信息，不提供诊断、治疗或用药决策；相关信息应注明医疗机构或客户自述来源。</div><div style={{ display:'flex', justifyContent:'flex-end', gap:8, marginBottom:6 }}><button className="btn btn-secondary btn-sm" onClick={openSummary}>{summaryRows.some(([,v]) => v) ? '纠正首次概况':'建立首次概况'}</button><button className="btn btn-primary btn-sm" onClick={() => setAddingCourse(true)}>＋ 补充诊疗记录</button></div>{!summaryRows.some(([,v]) => v) ? <div style={{ padding:18, textAlign:'center', color:'#8AA89C' }}>尚未建立本专病的健康信息摘要</div> : <><div style={{fontSize:12,color:'#65776F',padding:'6px 4px'}}>来源：{sourceLabels[dossier.summary?.sourceType] || '历史资料'} · {verifyLabels[dossier.summary?.verificationStatus] || '待核验'}{dossier.summary?.sourceInstitution ? ` · ${dossier.summary.sourceInstitution}` : ''}</div>{summaryRows.map(([label,value]) => value ? <div key={label} className="disease-baseline-row"><span style={{ textAlign:'right', color:'#8AA89C' }}>{label}</span><span style={{ lineHeight:1.7, whiteSpace:'pre-wrap' }}>{value}</span></div> : null)}</>}</div>}
+        {view === 'consultations' && <section className="disease-section">
+          {!dossier.consultations?.length && <p>暂无关联的专家咨询。</p>}
+          {dossier.consultations?.map(row => <article key={row._id} className="disease-event-card" style={{marginBottom:12, whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>
+            <h4>{row.type === 'mdt' ? 'MDT 多学科咨询' : '专家咨询'} · {new Date(row.createdAt).toLocaleDateString('zh-CN')} · {row.status === 'cancelled' ? '已取消' : row.status === 'completed' ? '已完成' : '进行中'}</h4>
+            <p><b>咨询问题　</b>{row.request}</p>
+            {row.replies.map((reply,index) => <div key={index}><b>{reply.expertName || '专家'} · {new Date(reply.at).toLocaleDateString('zh-CN')}</b>
+              <p>专家意见　{reply.opinion}</p><p>下一步建议　{reply.nextStep}</p></div>)}
+            {!row.replies.length && row.status !== 'cancelled' && <p>尚无专家回复。</p>}
+            {row.reconciliation && <p><b>综合意见　</b>{row.reconciliation}</p>}
+            {row.followupPlan && row.followupPlan !== row.reconciliation && <p><b>随访计划　</b>{row.followupPlan}</p>}
+          </article>)}
+        </section>}
         {view === 'stage' && <DiseaseStagePanel key={dossier._id || activeName} patientId={patientId} dossier={dossier} onSaved={onSaved} />}
         {view === 'course' && <section className="disease-section">
           <div style={{ padding:'10px 12px', marginBottom:12, background:'#F2F8F5', borderRadius:8, fontSize:13 }}>首次概况对应日期：<strong>{dossier.summary?.initialOccurredAt || '待补日期'}</strong> · 请与下方实际就诊日期核对{!dossier.summary?.initialOccurredAt && <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft:10 }} onClick={openSummary}>补录首次日期</button>}</div><div className="disease-toolbar"><div><h4>诊疗记录</h4><p>病历经 AI 提取、顾问审核后归档，按实际就诊日期排列。{staff?.role === 'healthManager' && ' 同次就医合并及误入档撤销请由健康顾问核对操作。'}</p></div><div className="disease-actions"><button className="btn btn-primary btn-sm" onClick={() => onOpenReports(dossier)}>选择病历 / 查看归档状态</button><button className="btn btn-secondary btn-sm" onClick={() => setAddingCourse(true)}>手工补充诊疗记录</button></div></div>

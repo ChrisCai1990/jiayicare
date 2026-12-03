@@ -21,8 +21,9 @@ test('staff consultation shares selected check order and brings its reviewed rep
   const unrelated = { _id: unrelatedId, title: '其他报告', documentCategory: 'exam_report', fileUrl: 'https://example.test/other.png' };
   const all = [order, report, unrelated];
   const chain = rows => ({ select() { return this; }, sort() { return this; }, limit() { return this; }, async lean() { return rows; } });
+  const disease = { _id: oid(), name: '甲状腺功能亢进' };
   let row;
-  User.findOne = () => ({ select: () => ({ lean: async () => ({ _id: patientId, assignedHealthManager: managerId }), then: (resolve) => Promise.resolve({ _id: patientId, assignedHealthManager: managerId }).then(resolve) }) });
+  User.findOne = () => ({ select: () => ({ lean: async () => ({ _id: patientId, assignedHealthManager: managerId, diseaseRecords: [disease] }), then: (resolve) => Promise.resolve({ _id: patientId, assignedHealthManager: managerId, diseaseRecords: [disease] }).then(resolve) }) });
   Admin.exists = async () => true;
   MedicalReport.countDocuments = async filter => all.filter(item => filter._id.$in.some(value => String(value) === String(item._id)) && String(filter.user) === String(patientId)).length;
   MedicalReport.find = filter => chain(all.filter(item => {
@@ -34,13 +35,20 @@ test('staff consultation shares selected check order and brings its reviewed rep
   Case.create = async data => { row = { ...data, _id: caseId, members: [{ staffId: expertId }] }; return row; };
   Case.findById = async () => row;
   try {
-    const request = { staff: { _id: managerId, tenantId, role: 'healthManager' }, body: { patientId: String(patientId), type: 'single', request: '请看检查结果', reportIds: [String(orderId)] } };
+    const request = { staff: { _id: managerId, tenantId, role: 'healthManager' }, body: { patientId: String(patientId), type: 'single', request: '请看检查结果', reportIds: [String(orderId)], linkedDiseaseRecordIds: [String(disease._id)] } };
     const denied = response();
     await handler('post', '/staff')({ ...request, body: { ...request.body, reportIds: [String(otherPatientId)] } }, denied);
     assert.equal(denied.statusCode, 400);
+    const invalidArchive = response();
+    await handler('post', '/staff')({ ...request, body: { ...request.body, linkedDiseaseRecordIds: [String(otherPatientId)] } }, invalidArchive);
+    assert.equal(invalidArchive.statusCode, 400);
+    const options = response();
+    await handler('get', '/staff/material-options/:patientId')({ ...request, params: { patientId } }, options);
+    assert.deepEqual(options.body.diseases, [disease]);
     const created = response();
     await handler('post', '/staff')(request, created);
     assert.equal(created.statusCode, 201);
+    assert.deepEqual(row.linkedDiseases, [{ recordId: disease._id, name: disease.name }]);
     assert.deepEqual(row.materialReportIds, [String(orderId)]);
     const materials = response();
     await handler('get', '/staff/:id/materials')({ params: { id: String(caseId) }, staff: { _id: expertId, tenantId, role: 'specialist' } }, materials);

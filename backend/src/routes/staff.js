@@ -1379,6 +1379,21 @@ router.get('/patients/:id', staffAuth, async (req, res) => {
   }
 
   const displayedUser = user.toObject();
+  const dossiers = displayedUser.diseaseRecords || [];
+  if (dossiers.length) {
+    const cases = await require('../models/ExpertConsultationCase').find({
+      tenantId: req.staff.tenantId, patientId: user._id, 'linkedDiseases.recordId': { $in: dossiers.map(d => d._id) },
+    }).select('type createdAt status clientRequest linkedDiseases.recordId members.expertId members.repliedAt members.opinion members.nextStep reconciliation followupPlan')
+      .populate('members.expertId', 'name').sort({ createdAt: -1 }).lean();
+    for (const dossier of dossiers) {
+      dossier.consultations = cases.filter(row => row.linkedDiseases.some(link => String(link.recordId) === String(dossier._id)))
+        .map(row => ({ _id: row._id, type: row.type, createdAt: row.createdAt, status: row.status, request: row.clientRequest,
+          replies: row.members.filter(member => member.repliedAt).map(member => ({
+            expertName: member.expertId?.name, at: member.repliedAt, opinion: member.opinion, nextStep: member.nextStep,
+          })), reconciliation: row.reconciliation, followupPlan: row.status === 'completed' ? row.followupPlan : '',
+        }));
+    }
+  }
   if (user.patientCategory === 'child') {
     const guardianLinks = await require('../models/ChildGuardianLink').find({ child: user._id, status: 'active' })
       .populate('guardian', 'name phone contactPhone isDeleted').lean();

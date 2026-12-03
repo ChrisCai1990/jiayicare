@@ -91,11 +91,18 @@ router.post('/staff', staffAuth, async (req, res) => {
   const expertCount = type === 'mdt' ? Number(req.body?.expertCount) : 1;
   if (type === 'mdt' && ![2, 3].includes(expertCount)) return fail(res, 400, 'MDT 请选择 2 位或 3 位专家');
   const patient = await User.findOne({ _id: req.body.patientId, tenantId: req.staff.tenantId, isDeleted: { $ne: true } })
-    .select('assignedHealthManager assignedFamilyDoctor assignedHealthPlanner');
+    .select('assignedHealthManager assignedFamilyDoctor assignedHealthPlanner diseaseRecords._id diseaseRecords.name');
   if (!patient) return fail(res, 404, '客户不存在或不属于本机构');
   if (req.staff.role !== 'superadmin' && ![patient.assignedHealthManager, patient.assignedFamilyDoctor,
     patient.assignedHealthPlanner].some(staffId => id(staffId) === id(req.staff._id)))
     return fail(res, 403, '只能为本人负责的客户发起咨询');
+  const selectedIds = req.body.linkedDiseaseRecordIds ?? [];
+  if (!Array.isArray(selectedIds) || selectedIds.some(value => typeof value !== 'string' || !valid(value)))
+    return fail(res, 400, '请选择有效的专病档案');
+  const diseaseIds = new Set(selectedIds);
+  const linkedDiseases = (patient.diseaseRecords || []).filter(record => diseaseIds.has(id(record)))
+    .map(record => ({ recordId: record._id, name: record.name }));
+  if (linkedDiseases.length !== diseaseIds.size) return fail(res, 400, '所选专病档案不存在或不属于该客户');
   const reportIds = materialIds(req.body?.reportIds);
   if (!materialSelectionValid(reportIds)) return fail(res, 400, '所选检查单或报告编号无效或数量过多');
   if (reportIds.length && await MedicalReport.countDocuments({ _id: { $in: reportIds }, user: patient._id,
@@ -109,7 +116,7 @@ router.post('/staff', staffAuth, async (req, res) => {
   const row = await Case.create({ tenantId: req.staff.tenantId, patientId: patient._id, type,
     initiationSource: 'staff', initiatedByStaff: req.staff._id,
     specificationLabel: type === 'mdt' ? `${expertCount}位专家` : '', managerId, advisorId, plannerId,
-    status: 'intake', clientRequest: request, materialReportIds: reportIds,
+    status: 'intake', clientRequest: request, materialReportIds: reportIds, linkedDiseases,
     history: [{ action: 'staff_requested', actorId: req.staff._id, at: new Date(), note: '' }] });
   res.status(201).json({ success: true, data: { id: row._id, status: row.status } });
 });
@@ -117,14 +124,14 @@ router.post('/staff', staffAuth, async (req, res) => {
 router.get('/staff/material-options/:patientId', staffAuth, async (req, res) => {
   if (!valid(req.params.patientId)) return fail(res, 400, '客户编号无效');
   const patient = await User.findOne({ _id: req.params.patientId, tenantId: req.staff.tenantId, isDeleted: { $ne: true } })
-    .select('assignedHealthManager assignedFamilyDoctor assignedHealthPlanner').lean();
+    .select('assignedHealthManager assignedFamilyDoctor assignedHealthPlanner diseaseRecords._id diseaseRecords.name').lean();
   if (!patient) return fail(res, 404, '客户不存在或不属于本机构');
   if (req.staff.role !== 'superadmin' && ![patient.assignedHealthManager, patient.assignedFamilyDoctor, patient.assignedHealthPlanner]
     .some(staffId => id(staffId) === id(req.staff._id))) return fail(res, 403, '只能查看本人负责客户的检查资料');
   const reports = await MedicalReport.find({ user: patient._id,
     documentCategory: { $in: materialCategories } })
     .select(materialFields).sort({ createdAt: -1 }).limit(100).lean();
-  res.json({ success: true, data: reports.map(({ fileUrl, fileUrls, ossKey, ossKeys, ...report }) => report) });
+  res.json({ success: true, diseases: patient.diseaseRecords || [], data: reports.map(({ fileUrl, fileUrls, ossKey, ossKeys, ...report }) => report) });
 });
 
 router.get('/mine/experts', userAuth, async (req, res) => {
