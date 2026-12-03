@@ -713,6 +713,7 @@ export const staffAPI = {
   getPatientScreening:      (id)       => req(`/staff/patients/${id}/screening`),
   dedupPatientScreening:    (id)       => req(`/staff/patients/${id}/screening/dedup`, { method: 'POST', body: JSON.stringify({}) }),
   deleteAIScreeningItem:    (id, data) => req(`/staff/patients/${id}/screening/ai-item`, { method: 'DELETE', body: JSON.stringify(data) }),
+  getMonitoringHistory: (id, dayPage) => req(`/staff/patients/${id}/monitoring-history?` + qs({ dayPage })),
   getPatientHealthRecords:  (id, p={}) => req(`/staff/patients/${id}/health-records?` + qs(p)),
   createPatientHealthRecord: (id, data) => req(`/staff/patients/${id}/health-records`, { method: 'POST', body: JSON.stringify(data) }),
   deletePatientHealthRecord: (patientId, recordId, reason) => req(`/staff/patients/${patientId}/health-records/${recordId}`, { method: 'DELETE', body: JSON.stringify({ reason }) }),

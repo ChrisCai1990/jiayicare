@@ -13391,26 +13391,6 @@ router.post('/patients/:id/screening/dedup', staffAuth, async (req, res) => {
 // ── 会员日常健康数据记录（医护端查看）────────────────────────────────
 router.get('/patients/:id/health-records', staffAuth, async (req, res) => {
   try {
-    if (req.query.dayPage !== undefined) {
-      const requested = Number(req.query.dayPage);
-      if (!Number.isSafeInteger(requested) || requested < 1 || !mongoose.isValidObjectId(req.params.id)) {
-        return res.status(400).json({ success: false, message: '无效的客户或页码' });
-      }
-      const visibleIds = await getVisiblePlanPatientIds(req.staff);
-      if (visibleIds && !visibleIds.some(id => String(id) === req.params.id)) {
-        return res.status(403).json({ success: false, message: '无此客户权限' });
-      }
-      const patient = { user: new mongoose.Types.ObjectId(req.params.id) };
-      const day = { $dateToString: { date: { $ifNull: ['$recordedAt', '$createdAt'] }, format: '%Y-%m-%d', timezone: 'Asia/Shanghai', onNull: '0000-00-00' } };
-      const days = await HealthRecord.aggregate([{ $match: patient }, { $group: { _id: day } }, { $sort: { _id: -1 } }]);
-      const pages = Math.max(1, Math.ceil(days.length / 10));
-      const page = Math.min(requested, pages);
-      const selected = days.slice((page - 1) * 10, page * 10).map(row => row._id);
-      const records = selected.length ? await HealthRecord.find({ ...patient, $expr: { $in: [day, selected] } })
-        .sort({ recordedAt: -1, createdAt: -1, _id: -1 })
-        .select('type value extra recordedAt createdAt note imageUrl imageUrls editedBy') : [];
-      return res.json({ success: true, data: records.map(withSignedHealthRecord), page, pages, totalDays: days.length });
-    }
     const { limit = 30, type, startDate, endDate } = req.query;
     const q = { user: req.params.id };
     if (type) q.type = type;

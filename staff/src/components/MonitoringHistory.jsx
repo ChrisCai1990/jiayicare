@@ -11,7 +11,7 @@ export default function MonitoringHistory({ patientId, revision, children }) {
     let active = true
     setResult(null)
     setError('')
-    staffAPI.getPatientHealthRecords(patientId, { dayPage: page }).then(response => {
+    staffAPI.getMonitoringHistory(patientId, page).then(response => {
       if (!active) return
       if (response.page !== page) setPage(response.page)
       else setResult(response)
