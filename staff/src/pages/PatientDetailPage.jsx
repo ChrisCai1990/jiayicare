@@ -899,7 +899,24 @@ const sameDayVisitCandidates = (dossier, date, excludedId = '') => (dossier?.cou
 
 const hasLegacyDiseaseSummary = summary => ['chiefComplaint','presentIllness','physicalExam','epidemiologicalHistory','initialDiagnosis','currentMedication'].some(key => summary?.[key])
 
-function DiseaseArchivePanel({ patientId, user, serviceRecords, onSaved, onOpenReports, onViewReport, onRevokeReport, toast }) {
+function buildDiseaseArchive(user, serviceRecords) {
+  const legacy = user.medicalRecord || {}
+  const legacySummary = legacy.summary || {}
+  const hasLegacy = hasLegacyDiseaseSummary(legacySummary)
+  const stored = Array.isArray(user.diseaseRecords) ? user.diseaseRecords : []
+  const dossiers = stored.length ? stored : (hasLegacy ? [{ _id: 'legacy', name: legacySummary.linkedDiseases?.[0] || legacySummary.initialDiagnosis || '未命名专病', summary: legacySummary, summaryHistory: legacy.summaryHistory || [], courseEntries: legacy.courseEntries || [] }] : [])
+  const serviceGroups = Object.create(null)
+  serviceRecords.forEach(record => {
+    const name = record.diseaseName?.trim()
+    if (!name) return
+    if (!serviceGroups[name]) serviceGroups[name] = []
+    serviceGroups[name].push(record)
+  })
+  const names = [...new Set([...dossiers.map(item => item.name), ...Object.keys(serviceGroups)])]
+  return { dossiers, names, serviceGroups }
+}
+
+function DiseaseArchivePanel({ patientId, user, archive, onSaved, onOpenReports, onViewReport, onRevokeReport, toast }) {
   const { staff } = useStaff()
   const [creatingConsultation, setCreatingConsultation] = useState(false)
   const staffId = staff?._id || staff?.id
@@ -913,19 +930,7 @@ function DiseaseArchivePanel({ patientId, user, serviceRecords, onSaved, onOpenR
   const [summaryError, setSummaryError] = useState('')
   const summaryRequest = useRef(0)
   useEffect(() => () => { summaryRequest.current += 1 }, [patientId])
-  const legacy = user.medicalRecord || {}
-  const legacySummary = legacy.summary || {}
-  const hasLegacy = hasLegacyDiseaseSummary(legacySummary)
-  const stored = Array.isArray(user.diseaseRecords) ? user.diseaseRecords : []
-  const dossiers = stored.length ? stored : (hasLegacy ? [{ _id: 'legacy', name: legacySummary.linkedDiseases?.[0] || legacySummary.initialDiagnosis || '未命名专病', summary: legacySummary, summaryHistory: legacy.summaryHistory || [], courseEntries: legacy.courseEntries || [] }] : [])
-  const serviceGroups = {}
-  serviceRecords.forEach(record => {
-    const name = record.diseaseName?.trim()
-    if (!name) return
-    if (!serviceGroups[name]) serviceGroups[name] = []
-    serviceGroups[name].push(record)
-  })
-  const names = [...new Set([...dossiers.map(item => item.name), ...Object.keys(serviceGroups)])]
+  const { dossiers, names, serviceGroups } = archive
   const [selectedName, setSelectedName] = useState('')
   const [view, setView] = useState('summary')
   const [editingSummary, setEditingSummary] = useState(false)
@@ -11600,6 +11605,7 @@ export default function PatientDetailPage() {
       {/* ── Service Records Tab ── */}
       {tab === 'serviceRecords' && (() => {
         // 评估入口负责生成和审核；服务档案保留审核后的正式结果，两者通过来源 ID 互通。
+        const diseaseArchive = buildDiseaseArchive(user, serviceRecords)
         const CATS = ['营养干预', '运动评估与复健', '专病管理', '医院就医', '阶段性健康评估', '历史季度稿']
         const grouped = {}
         CATS.forEach(c => { grouped[c] = [] })
@@ -11639,7 +11645,7 @@ export default function PatientDetailPage() {
             <div className="card" style={{ marginBottom: 16, padding: '0 18px' }}>
               <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '12px 0' }}>
                 {CATS.map(cat => <button key={cat} type="button" onClick={() => setServiceRecordCategory(cat)} style={{ flex: '1 0 auto', minWidth: 150, border: 0, borderBottom: serviceRecordCategory === cat ? `3px solid ${SR_CATEGORY_COLOR[cat]}` : '3px solid transparent', borderRadius: 8, padding: '12px 16px', background: serviceRecordCategory === cat ? `${SR_CATEGORY_COLOR[cat]}14` : 'transparent', color: serviceRecordCategory === cat ? SR_CATEGORY_COLOR[cat] : '#4A6558', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}>
-                  {cat}<span style={{ marginLeft: 6, fontSize: 12, fontWeight: 500 }}>({grouped[cat].length})</span>
+                  {cat}<span style={{ marginLeft: 6, fontSize: 12, fontWeight: 500 }}>({cat === '专病管理' ? diseaseArchive.names.length : grouped[cat].length})</span>
                 </button>)}
               </div>
             </div>
@@ -11656,7 +11662,7 @@ export default function PatientDetailPage() {
                   if (!diseaseGroups[dn]) diseaseGroups[dn] = []
                   diseaseGroups[dn].push(r)
                 })
-                return <DiseaseArchivePanel patientId={id} user={user} serviceRecords={serviceRecords} onSaved={() => load(false)} onOpenReports={setDiseaseReportPicker} onViewReport={openReportDetail} onRevokeReport={revokeHealthCourseArchive} toast={toast} />
+                return <DiseaseArchivePanel patientId={id} user={user} archive={diseaseArchive} onSaved={() => load(false)} onOpenReports={setDiseaseReportPicker} onViewReport={openReportDetail} onRevokeReport={revokeHealthCourseArchive} toast={toast} />
               }
               return <div className="card" key={cat}>
                 <div className="card-header">
