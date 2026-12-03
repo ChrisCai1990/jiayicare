@@ -33,4 +33,15 @@ function consultationTodos(rows, staff) {
       link: `/expert-consultations?caseId=${id(row)}` }];
   });
 }
-module.exports = { consultationTodos };
+function issuedConsultations(rows, staffId, range) {
+  return rows.flatMap(row => {
+    if (!row.patientId || row.patientId.isDeleted) return [];
+    const member = row.members.find(item => id(item.staffId) === id(staffId) &&
+      item.dispatchedAt >= range.$gte && item.dispatchedAt < range.$lt);
+    if (!member) return [];
+    return [{ id: id(row), kind: 'consultation', title: row.type === 'mdt' ? 'MDT 多学科咨询' : '专家咨询',
+      patient: row.patientId.name, issued: member.dispatchedAt, scheduled: member.startAt,
+      status: row.status === 'cancelled' ? 'cancelled' : member.repliedAt ? 'completed' : 'planned' }];
+  });
+}
+module.exports = { issuedConsultations, consultationTodos };

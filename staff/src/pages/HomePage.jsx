@@ -165,8 +165,10 @@ export default function HomePage() {
           {issuedTasks.data?.items.length === 0 && !issuedTasks.error && <p>今天还没有下达给你的新任务。</p>}
           {issuedTasks.data?.items.map(item => <article key={item.kind + item.id}>
             <strong>{item.patient && item.patient + ' · '}{item.title}</strong>
-            <div className="issued-task-meta">{item.kind === 'referral' ? '岗位转介' : '指派任务'} · {ISSUED_STATUS[item.status] || item.status} · {issuedTime.format(new Date(item.issued))} 下达
+            <div className="issued-task-meta">{item.kind === 'referral' ? '岗位转介' : item.kind === 'consultation' ? '咨询转介' : '指派任务'} · {ISSUED_STATUS[item.status] || item.status} · {issuedTime.format(new Date(item.issued))} 下达
               {item.scheduled && ' · 计划执行 ' + scheduledDate.format(new Date(item.scheduled))}</div>
+            {item.kind === 'consultation' && <button className="btn btn-secondary btn-sm" onClick={() => nav('/expert-consultations?caseId=' + item.id)}>查看咨询</button>}
+            {item.kind === 'referral' && <button className="btn btn-secondary btn-sm" onClick={() => nav('/notifications', { state: { tab: 'referrals' } })}>查看转介</button>}
             {item.details && <div className="issued-task-details">{item.details}</div>}
           </article>)}
         </div>

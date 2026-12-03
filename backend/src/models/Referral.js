@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { Schema } = mongoose;
 
 const referralSchema = new Schema({
+  reminderStatus: String,
   fromStaffId: { type: Schema.Types.ObjectId, ref: 'Admin', required: true },
   toStaffId:   { type: Schema.Types.ObjectId, ref: 'Admin', default: null }, // 外部专家不登录系统时可为空
   patientId:   { type: Schema.Types.ObjectId, ref: 'User',  required: true },
@@ -64,6 +65,7 @@ const referralSchema = new Schema({
 
 referralSchema.index({ toStaffId: 1, status: 1 });
 referralSchema.index({ fromStaffId: 1 });
+referralSchema.index({ reminderStatus: 1 }, { sparse: true });
 referralSchema.index({ patientId: 1 });
 
 module.exports = mongoose.model('Referral', referralSchema);

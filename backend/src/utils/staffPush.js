@@ -162,6 +162,7 @@ async function tick() {
       { $set: { status: 'failed', reason: 'send_interrupted', finishedAt: new Date() } });
     await PurchaseDelivery.updateMany({ status: 'sending', claimedAt: { $lt: new Date(Date.now() - 120000) } },
       { $set: { status: 'failed', reason: 'send_interrupted', finishedAt: new Date() } });
+    await require('./referralReminders').deliverPending(config, transport(), unreadCount);
     const missed = await Message.find({ type: 'user', recipient: { $in: Object.keys(CHANNELS) },
       createdAt: { $gte: config.startAt }, staffPushQueuedAt: null })
       .sort({ createdAt: 1 }).limit(100).select('_id').lean();

@@ -263,7 +263,11 @@ export default function NotificationsPage() {
       {/* ── 收到的转介 ── */}
       {tab === 'referrals' && (
         <div className="card">
-          {allReceivedReferrals.length === 0 ? (
+          {data?.consultationReminders?.map(row => <button key={row._id} type="button" className="btn btn-secondary"
+            style={{ display:'block', margin:12 }} onClick={() => nav('/expert-consultations?caseId=' + row._id)}>
+            {row.patientId?.name} · {row.type === 'mdt' ? 'MDT' : '专家咨询'}待回复　查看转介信
+          </button>)}
+          {allReceivedReferrals.length === 0 ? (!data?.consultationReminders?.length &&
             <div style={{ padding: 40, textAlign: 'center', color: '#aaa' }}>暂无收到的转介 ✓</div>
           ) : <ReferralGroupedList referrals={allReceivedReferrals} priorityStatuses={['pending', 'accepted']} priorityPredicate={item => item.feedbackRevisionRequest?.pending}>
             {(r, i, group) => (

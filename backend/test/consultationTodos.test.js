@@ -25,3 +25,15 @@ test('dispatched experts each get a scoped reply task, removed only after their 
  assert.equal(consultationTodos([row],{_id:'b',role:'specialist'}).length,0);
  assert.equal(consultationTodos([row],{_id:'other',role:'specialist'}).length,0);
 });
+
+test('today includes only the receiving expert and their Shanghai dispatch day', () => {
+  const { issuedConsultations } = require('../src/utils/consultationTodos');
+  const range = { $gte: new Date('2026-12-02T16:00:00Z'), $lt: new Date('2026-12-03T16:00:00Z') };
+  const row = { _id: 'case', type: 'mdt', patientId: { name: '测试' }, members: [
+    { staffId: 'a', dispatchedAt: range.$gte, repliedAt: new Date() },
+    { staffId: 'b', dispatchedAt: range.$lt },
+  ] };
+  assert.equal(issuedConsultations([row], 'a', range)[0].status, 'completed');
+  assert.deepEqual(issuedConsultations([row], 'b', range), []);
+  assert.deepEqual(issuedConsultations([row], 'other', range), []);
+});

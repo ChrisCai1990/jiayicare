@@ -459,7 +459,7 @@ router.post('/staff/:id/assign', staffAuth, async (req, res) => {
       if (!updated) throw new Error('预约时段已被占用');
       reserved.push(slotId);
     }
-    row.members = selected.map(member => ({ ...member, dispatchedAt: new Date() })); row.meetingUrl = meetingUrl;
+    row.members = selected.map(member => ({ ...member, dispatchedAt: new Date(), reminderStatus: 'queued' })); row.meetingUrl = meetingUrl;
     row.status = 'expert'; event(row, direct ? 'advisor_direct_dispatch' : 'experts_dispatched', req.staff._id);
     await row.save();
     caseSaved = true;

@@ -2347,7 +2347,7 @@ router.get('/today-issued-tasks', staffAuth, checkPermission('followups', 'view'
   const start = new Date(day + 'T00:00:00+08:00');
   const range = { $gte: start, $lt: new Date(start.getTime() + 86400000) };
   const { humanFollowUpQuery } = require('../utils/humanFollowUpQuery');
-  const [tasks, referrals] = await Promise.all([
+  const [tasks, referrals, consultations] = await Promise.all([
     FollowUp.find({
       assignedTo: req.staff._id, isBlocked: { $ne: true }, aiStatus: { $ne: 'pending' },
       $or: [{ assignedAt: range }, { assignedAt: null, createdAt: range }],
@@ -2357,10 +2357,15 @@ router.get('/today-issued-tasks', staffAuth, checkPermission('followups', 'view'
     }).select('patientId theme content plannedContent date status assignedAt createdAt').populate('patientId', 'name').lean(),
     Referral.find({ toStaffId: req.staff._id, createdAt: range, expertConsultationCaseId: null })
       .select('patientId reason content status createdAt').populate('patientId', 'name').lean(),
+    require('../models/ExpertConsultationCase').find({ tenantId: req.staff.tenantId,
+      members: { $elemMatch: { staffId: req.staff._id, dispatchedAt: range } } })
+      .select('type patientId status members.staffId members.dispatchedAt members.startAt members.repliedAt')
+      .populate('patientId', 'name isDeleted').lean(),
   ]);
   const items = [
     ...tasks.map(t => ({ id: String(t._id), kind: 'task', title: t.theme || '指派任务', details: t.plannedContent || t.content,
       patient: t.patientId?.name, scheduled: t.date, issued: t.assignedAt || t.createdAt, status: t.status })),
+    ...require('../utils/consultationTodos').issuedConsultations(consultations, req.staff._id, range),
     ...referrals.map(r => ({ id: String(r._id), kind: 'referral', title: r.reason || '岗位转介', details: r.content,
       patient: r.patientId?.name, issued: r.createdAt, status: r.status })),
   ].sort((a, b) => b.issued - a.issued || a.id.localeCompare(b.id));
@@ -9252,6 +9257,7 @@ router.post('/referrals', staffAuth, async (req, res) => {
   const referral = await Referral.create({
     fromStaffId: req.staff._id, toStaffId: consultationDraft ? null : resolvedToStaffId, patientId,
     expertConsultationCaseId: consultationDraft?._id || null,
+    reminderStatus: !consultationDraft && resolvedToStaffId ? 'queued' : undefined,
     reason, content: content || '', urgency: urgency || 'normal',
     attachedHealthInfo: attachedHealthInfo || null,
     linkedDiseaseRecordIds: linkedDiseases.map(d => d._id),
@@ -9668,6 +9674,11 @@ router.get('/notifications', staffAuth, async (req, res) => {
     ...msgRecipientFilter,
   });
 
+  const pendingConsultations = await require('../models/ExpertConsultationCase').find({ tenantId: staff.tenantId,
+    status: 'expert', members: { $elemMatch: { staffId: staff._id, repliedAt: null } } })
+    .select('type patientId').populate({ path: 'patientId', select: 'name', match: { isDeleted: { $ne: true } } })
+    .sort({ updatedAt: -1 }).lean();
+  const consultationReminders = pendingConsultations.filter(row => row.patientId);
   // 体重管理求助是待办通知，直到责任人回复才从红点消失。旧求助按当前健管归属兜底。
   let metabolicHelps = [], metabolicHelpCount = 0;
   if (staff.role === 'healthManager') {
@@ -9692,6 +9703,7 @@ router.get('/notifications', staffAuth, async (req, res) => {
     data: {
       recentPushes,
       pendingReferrals,
+      consultationReminders,
       expiringPatients,
       unreadReferralCount,
       unreadRepliedCount,
@@ -9700,7 +9712,7 @@ router.get('/notifications', staffAuth, async (req, res) => {
       metabolicHelpPage: staff.role === 'healthManager' ? Math.max(1, Math.min(10000, Number.parseInt(req.query.metabolicPage, 10) || 1)) : 1,
       summary: {
         pushCount: recentPushes.length,
-        pendingReferralCount: unreadReferralCount,
+        pendingReferralCount: unreadReferralCount + consultationReminders.length,
         unreadRepliedCount,
         unreadMessageCount,
         metabolicHelpCount,

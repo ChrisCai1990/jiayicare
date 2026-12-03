@@ -17,6 +17,7 @@ const member = new Schema({
   viewedAt: { type: Date, default: null },
   viewedReferralId: { type: Schema.Types.ObjectId, default: null },
   viewedVersion: { type: Number, default: null },
+  reminderStatus: String,
   dispatchedAt: { type: Date, default: null },
   repliedAt: { type: Date, default: null },
   revisions: { type: [Schema.Types.Mixed], default: [] },
@@ -70,5 +71,6 @@ const schema = new Schema({
 
 schema.index({ tenantId: 1, orderId: 1 }, { name: 'tenant_order_unique_objectId', unique: true,
   partialFilterExpression: { orderId: { $type: 'objectId' } } });
+schema.index({ 'members.reminderStatus': 1 }, { sparse: true });
 schema.plugin(require('../utils/tenantScope').tenantScopePlugin);
 module.exports = mongoose.model('ExpertConsultationCase', schema);
