@@ -1,6 +1,6 @@
 import ChatVoicePlayer from '../components/ChatVoicePlayer';
 import {AudioLines, Keyboard, Smile, CirclePlus, Image as ImageIcon, FileText} from 'lucide-react';
-import { useGroupReminders } from '../components/NotificationSummary'
+import { useGroupReminders, useNotificationSummary } from '../components/NotificationSummary'
 import ConsultationReadStatus from '../components/ConsultationReadStatus'
 import ReferralScreeningList, { ScreeningResult } from '../components/ReferralScreeningList'
 import DateField from '../../../shared/DateField.jsx'
@@ -65,6 +65,7 @@ function ReferralGroupedList({ referrals, priorityStatuses = [], priorityPredica
 
 export default function NotificationsPage() {
   const groupReminders = useGroupReminders()
+  const liveSummary = useNotificationSummary()
   const nav = useNavigate()
   const location = useLocation()
   const toast = useToast()
@@ -88,6 +89,8 @@ export default function NotificationsPage() {
   const [editReferralSaving, setEditReferralSaving] = useState(false)
   const [editReferralError, setEditReferralError] = useState('')
 
+  const pendingReferralCount = liveSummary.data?.summary?.pendingReferralCount ?? data?.summary?.pendingReferralCount ?? 0
+  const consultationReminders = liveSummary.data?.consultationReminders ?? data?.consultationReminders ?? []
   const load = async (page = metabolicPage) => {
     setLoading(true)
     try {
@@ -192,7 +195,7 @@ export default function NotificationsPage() {
       {/* 汇总徽章 */}
       <div className="notification-stats">
         {[
-          { key: 'referrals', icon: '🔀', label: '待处理转介', value: summary.pendingReferralCount || 0, color: '#D97706', urgent: (summary.pendingReferralCount || 0) > 0 },
+          { key: 'referrals', icon: '🔀', label: '待处理转介', value: pendingReferralCount, color: '#D97706', urgent: pendingReferralCount > 0 },
           { key: 'pushes',    icon: '📤', label: '推送记录',   value: summary.pushCount || 0,           color: '#1E6B50', urgent: false },
           { key: 'expiring',  icon: '⏰', label: '即将到期',   value: summary.expiringCount || 0,       color: '#DC3545', urgent: (summary.expiringCount || 0) > 0 },
         ].map(c => (
@@ -216,8 +219,8 @@ export default function NotificationsPage() {
       <div className="tabs notification-tabs" role="group" aria-label="消息类型">
         <button className={`tab-btn ${tab === 'referrals' ? 'active' : ''}`} onClick={() => setTab('referrals')}>
           🔀 收到的转介
-          {summary.pendingReferralCount > 0 && (
-            <span style={{ marginLeft: 4, background: '#D97706', color: '#fff', borderRadius: 99, padding: '0 6px', fontSize: 11 }}>{summary.pendingReferralCount}</span>
+          {pendingReferralCount > 0 && (
+            <span style={{ marginLeft: 4, background: '#D97706', color: '#fff', borderRadius: 99, padding: '0 6px', fontSize: 11 }}>{pendingReferralCount}</span>
           )}
         </button>
         <button className={`tab-btn ${tab === 'pushes' ? 'active' : ''}`} onClick={() => setTab('pushes')}>
@@ -263,11 +266,11 @@ export default function NotificationsPage() {
       {/* ── 收到的转介 ── */}
       {tab === 'referrals' && (
         <div className="card">
-          {data?.consultationReminders?.map(row => <button key={row._id} type="button" className="btn btn-secondary"
+          {consultationReminders.map(row => <button key={row._id} type="button" className="btn btn-secondary"
             style={{ display:'block', margin:12 }} onClick={() => nav('/expert-consultations?caseId=' + row._id)}>
-            {row.patientId?.name} · {row.type === 'mdt' ? 'MDT' : '专家咨询'}待回复　查看转介信
+            {row.patientId?.name} · {row.type === 'mdt' ? 'MDT' : '专家咨询'} · {row.label || '待回复　查看转介信'}
           </button>)}
-          {allReceivedReferrals.length === 0 ? (!data?.consultationReminders?.length &&
+          {allReceivedReferrals.length === 0 ? (!consultationReminders.length &&
             <div style={{ padding: 40, textAlign: 'center', color: '#aaa' }}>暂无收到的转介 ✓</div>
           ) : <ReferralGroupedList referrals={allReceivedReferrals} priorityStatuses={['pending', 'accepted']} priorityPredicate={item => item.feedbackRevisionRequest?.pending}>
             {(r, i, group) => (

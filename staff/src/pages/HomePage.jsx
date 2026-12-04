@@ -63,6 +63,7 @@ export default function HomePage() {
       : notificationSummary.pendingReferralCount > 0 ? 'referrals'
         : notificationSummary.unreadRepliedCount > 0 ? 'sent' : 'referrals'
   const [checkinRecords, setCheckinRecords] = useState([])
+  const expertFeedback = (notification.data?.consultationReminders || []).filter(row => ['supplement', 'review'].includes(row.kind))
   const expiringPatients = notification.data?.expiringPatients || []
   const ordersResource = useWorkbenchResource(async () => {
     const [pending, completed, supervision] = await Promise.all([
@@ -156,6 +157,13 @@ export default function HomePage() {
         <StatCard icon="🔔" label="消息通知" value={unreadMsgCount} color="#DC3545" onClick={() => nav('/notifications', { state: { tab: notificationLandingTab } })} />
         {notification.error && <span role="alert" style={{ color: '#B42318', fontSize: 12 }}>通知更新失败，显示上次结果 <button onClick={() => window.dispatchEvent(new Event('notif-refresh'))}>重试</button></span>}
       </div>
+
+      {expertFeedback.length > 0 && <section className="card" aria-label="专家反馈待处理">
+        <div className="card-header"><strong>专家反馈待处理 · {expertFeedback.length} 笔</strong></div>
+        <div className="card-body">{expertFeedback.map(row => <button type="button" key={row._id} className="consultation-todo" onClick={() => nav('/expert-consultations?caseId=' + row._id)}>
+          <span className="consultation-todo-main"><strong>{row.patientId.name}</strong><span>{row.label}</span></span><span>{row.kind === 'supplement' ? '去回复' : '去审核'} →</span>
+        </button>)}</div>
+      </section>}
 
       {issuedOpen && <section className="card issued-tasks" aria-label="今日新任务">
         <div className="card-header"><strong>今日新任务</strong><button className="btn btn-secondary btn-sm" onClick={() => setIssuedOpen(false)}>收起</button></div>

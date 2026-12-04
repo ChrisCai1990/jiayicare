@@ -9671,11 +9671,7 @@ router.get('/notifications', staffAuth, async (req, res) => {
     ...msgRecipientFilter,
   });
 
-  const pendingConsultations = await require('../models/ExpertConsultationCase').find({ tenantId: staff.tenantId,
-    status: 'expert', members: { $elemMatch: { staffId: staff._id, repliedAt: null } } })
-    .select('type patientId').populate({ path: 'patientId', select: 'name', match: { isDeleted: { $ne: true } } })
-    .sort({ updatedAt: -1 }).lean();
-  const consultationReminders = pendingConsultations.filter(row => row.patientId);
+  const consultationReminders = await require('../utils/consultationNotifications')(staff);
   // 体重管理求助是待办通知，直到责任人回复才从红点消失。旧求助按当前健管归属兜底。
   let metabolicHelps = [], metabolicHelpCount = 0;
   if (staff.role === 'healthManager') {
