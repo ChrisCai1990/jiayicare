@@ -1,0 +1,10 @@
+[Unit]
+Description=Update JiayiCare staff medical literature
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /var/www/jiayicare/scripts/refresh_frontier_literature.py
+TimeoutStartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes

@@ -1,0 +1,9 @@
+[Unit]
+Description=Check JiayiCare medical literature daily at 07:00 in Shanghai
+
+[Timer]
+OnCalendar=*-*-* 07:00:00 Asia/Shanghai
+Persistent=true
+
+[Install]
+WantedBy=timers.target
