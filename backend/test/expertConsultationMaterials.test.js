@@ -56,6 +56,17 @@ test('staff consultation shares selected check order and brings its reviewed rep
     assert.deepEqual(materials.body.data.map(item => String(item._id)).sort(), [String(orderId), String(reportId)].sort());
     assert.equal(materials.body.data.find(item => String(item._id) === String(reportId)).automaticallyIncluded, true);
     assert.ok(materials.body.data.every(item => item.files.length === 1));
+    assert.equal(materials.body.consultation, undefined);
+    row.advisorId = oid();
+    row.materialSummary = '已核实资料';
+    const draft = response();
+    await handler('get', '/staff/:id/materials')({ params: { id: String(caseId) }, staff: { _id: row.advisorId, tenantId, role: 'familyDoctor' } }, draft);
+    assert.equal(draft.body.consultation.patientId, patientId);
+    assert.equal(draft.body.consultation.caseId, caseId);
+    assert.equal(draft.body.consultation.clientRequest, request.body.request);
+    assert.equal(draft.body.consultation.materialSummary, row.materialSummary);
+    assert.deepEqual(draft.body.consultation.linkedDiseases, row.linkedDiseases);
+    assert.equal(draft.body.data.filter(report => report.shared).length, 2);
   } finally {
     User.findOne = original.user; Admin.exists = original.admin; MedicalReport.countDocuments = original.count;
     MedicalReport.find = original.reports; Case.create = original.create; Case.findById = original.case;

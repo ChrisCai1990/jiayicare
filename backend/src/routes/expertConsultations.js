@@ -229,7 +229,12 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
   const reportFilter = { user: row.patientId };
   if (!assigned(row, req.staff, 'managerId')) reportFilter._id = { $in: [...sharedIds] };
   const reports = await MedicalReport.find(reportFilter).select(materialFields).sort({ createdAt: -1 }).limit(100).lean();
-  res.json({ success: true, data: reports.map(report => {
+  const consultation = assigned(row, req.staff, 'advisorId') ? {
+    caseId: row._id, patientId: row.patientId, type: row.type,
+    clientRequest: row.clientRequest, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
+    referralPurpose: row.referralPurpose, referralQuestions: row.referralQuestions, referralContext: row.referralContext,
+  } : undefined;
+  res.json({ success: true, consultation, data: reports.map(report => {
     const urls = report.fileUrls?.length ? report.fileUrls : (report.fileUrl ? [report.fileUrl] : []);
     const keys = report.ossKeys?.length ? report.ossKeys : (report.ossKey ? [report.ossKey] : []);
     const { fileUrl, fileUrls, ossKey, ossKeys, ...details } = report;
