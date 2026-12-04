@@ -65,3 +65,7 @@
 .offline-fees__adjust-panel .offline-fees__form { padding: 0; border: 0; }
 .offline-fees__share-picker { display: grid; gap: 4px; max-width: 420px; font-size: 13px; }
 .offline-fees__caption-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.offline-fees__new-share { margin: 12px 0; padding: 12px; background: white; border: 1px solid #dce7e0; border-radius: 8px; }
+.offline-fees__new-share legend { color: #225340; font-weight: 600; padding: 0 4px; }
+.offline-fees__new-share > div { grid-column: span 2; }
+.offline-fees__new-share > button { grid-column: 1 / -1; justify-self: end; }

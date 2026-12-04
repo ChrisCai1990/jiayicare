@@ -23,6 +23,7 @@ const schema = new mongoose.Schema({
   businessAllocations: { type: [new mongoose.Schema({
     businessType: String, teamRole: String, shareBps: Number, amountFen: Number, childProductId: mongoose.Schema.Types.ObjectId,
     productName: String, staffId: mongoose.Schema.Types.ObjectId, staffName: String, fallbackTeam: String,
+    quantity: Number, expertId: mongoose.Schema.Types.ObjectId, expertName: String, collaboration: String,
   }, { _id: false })], default: undefined },
   allocations: { type: [new mongoose.Schema({
     staffId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },

@@ -108,22 +108,38 @@ export default function PatientsPage() {
   const [isMentor, setIsMentor] = useState(false) // 是否团队导师，决定要不要显示"我的客户/团队客户"Tab
   const [scope, setScope] = useEntryView('scope', 'team') // mine=只看自己名下 team=看全团队（默认，与此前行为一致）
   const [limit, setLimit] = useEntryView('limit', 20)
+  const [custodyOnly, setCustodyOnly] = useEntryView('custodyOnly', false)
+  const [custodyCount, setCustodyCount] = useState(null)
+  const [listError, setListError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  const request = useRef(0)
+  useEffect(() => {
+    let active = true
+    setCustodyCount(null)
+    staffAPI.getPatients({ custody: 'active', scope, limit: 1, page: 1 }).then(res => {
+      if (active) setCustodyCount(res.data.total)
+    }).catch(() => { if (active) setCustodyCount('查询失败') })
+    return () => { active = false }
+  }, [scope, refresh])
 
   const load = useCallback(async () => {
+    const current = ++request.current
     setLoading(true)
+    setListError('')
     try {
-      const res = await staffAPI.getPatients({ page, limit, search, disease, scope })
+      const res = await staffAPI.getPatients({ page, limit, search, disease, scope, ...(custodyOnly && { custody: 'active' }) })
+      if (current !== request.current) return
       setPatients(res.data.patients)
       setTotal(res.data.total)
       setIsMentor(!!res.data.isMentor)
     } catch (err) {
-      console.error(err)
+      if (current === request.current) setListError(err.message || '会员查询失败')
     } finally {
-      setLoading(false)
+      if (current === request.current) setLoading(false)
     }
-  }, [page, limit, search, disease, scope])
+  }, [page, limit, search, disease, scope, custodyOnly, refresh])
 
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load(); return () => { request.current++ } }, [load])
 
   const handleSearch = (e) => {
     e.preventDefault()
@@ -136,9 +152,9 @@ export default function PatientsPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">我的会员</h1>
-          <p className="page-subtitle">共 {total} 位会员</p>
+          <p className="page-subtitle">{custodyOnly ? '符合条件的寄存会员' : '会员'}{!loading && !listError && `共 ${total} 人`}</p>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn btn-secondary" onClick={() => nav('/patients/card-custody')}>医保卡台账</button>
           {can('patients', 'create') && <button className="btn btn-secondary" onClick={() => setShowAssign(true)}>分配已有会员</button>}
           {can('patients', 'create') && <button className="btn btn-primary" onClick={() => nav('/patients/new')}>＋ 新增会员</button>}
@@ -148,6 +164,13 @@ export default function PatientsPage() {
       {/* 搜索与过滤 */}
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-body">
+          <div role="group" aria-label="医保卡寄存筛选" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+            <button type="button" aria-pressed={!custodyOnly} className={custodyOnly ? 'btn btn-secondary' : 'btn btn-primary'}
+              onClick={() => { setCustodyOnly(false); setPage(1) }}>全部会员</button>
+            <button type="button" aria-pressed={custodyOnly} className={custodyOnly ? 'btn btn-primary' : 'btn btn-secondary'}
+              onClick={() => { setCustodyOnly(true); setPage(1); if (custodyCount === '查询失败') setRefresh(n => n + 1) }}>
+              医保卡寄存中（{typeof custodyCount === 'number' ? custodyCount + ' 人' : custodyCount || '查询中…'}）</button>
+          </div>
           <form onSubmit={handleSearch} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <div className="form-group" style={{ flex: '1 1 200px', marginBottom: 0 }}>
               <label className="form-label">搜索</label>
@@ -155,7 +178,7 @@ export default function PatientsPage() {
                 className="form-input"
                 placeholder="姓名 / 手机号 / 客户编号 / 会员类型"
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                onChange={e => { setSearch(e.target.value); setPage(1) }}
               />
             </div>
             <div className="form-group" style={{ flex: '1 1 160px', marginBottom: 0 }}>
@@ -169,7 +192,7 @@ export default function PatientsPage() {
             </div>
             <button type="submit" className="btn btn-primary" style={{ height: 38 }}>搜索</button>
             <button type="button" className="btn btn-secondary" style={{ height: 38 }}
-              onClick={() => { setSearch(''); setDisease(''); setPage(1) }}>
+              onClick={() => { setSearch(''); setDisease(''); setCustodyOnly(false); setPage(1) }}>
               重置
             </button>
           </form>
@@ -194,6 +217,14 @@ export default function PatientsPage() {
       <div className="card">
         {loading ? (
           <div style={{ padding: 40, textAlign: 'center', color: '#aaa' }}>加载中...</div>
+        ) : listError ? <p role="alert" className="card-body">{listError} <button className="btn btn-secondary" onClick={() => setRefresh(n => n + 1)}>重试</button></p>
+          : custodyOnly ? (
+          patients.length ? <div className="member-table-viewport"><table className="table">
+            <thead><tr><th>寄存会员</th><th>医保卡状态</th><th>最近交接时间</th></tr></thead>
+            <tbody>{patients.map(card => <tr key={card._id}><td><button className="btn btn-secondary btn-sm"
+              onClick={() => nav('/patients/' + card._id + '?tab=info#card-custody')}>{card.member?.name || '查看会员'}</button></td>
+              <td>{card.state === 'stored' ? '在库' : '已借出'}</td><td>{card.current?.at ? new Date(card.current.at).toLocaleString('zh-CN') : '—'}</td>
+            </tr>)}</tbody></table></div> : <p className="card-body">{search || disease ? '没有符合筛选条件的寄存会员' : '当前范围内暂无寄存医保卡的会员'}</p>
         ) : patients.length === 0 ? (
           <div style={{ padding: 40, textAlign: 'center', color: '#aaa' }}>
             暂无会员数据，<span style={{ color: '#1E6B50', cursor: 'pointer' }} onClick={() => nav('/patients/new')}>点击新增会员</span>

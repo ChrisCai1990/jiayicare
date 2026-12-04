@@ -234,8 +234,8 @@ test('recorder can hand off part then all of a personal share with conflict prot
   assert.equal(fee.originalAttribution.businessAllocations[0].amountFen, 440000);
   assert.equal(fee.handoffs.length, 2);
   const amountsRoute = build({ getVisiblePlanPatientIds: async () => [patientId] }).stack.find(layer => layer.route.path.endsWith('/amounts')).route;
-  async function adjust(amounts, revision, actor = recorder) {
-    const req = { staff: { _id: actor, tenantId, name: '经办人' }, params: { id: String(patientId), feeId: 'receipt' }, body: { amounts, revision, reason: '更正分摊' } };
+  async function adjust(amounts, revision, actor = recorder, additions = []) {
+    const req = { staff: { _id: actor, tenantId, name: '经办人' }, params: { id: String(patientId), feeId: 'receipt' }, body: { amounts, revision, additions, reason: '更正分摊' } };
     const res = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
     for (const entry of amountsRoute.stack.slice(2)) {
       let advance = false;
@@ -257,5 +257,20 @@ test('recorder can hand off part then all of a personal share with conflict prot
   assert.deepEqual([audit.fromName, audit.toName, audit.amountFen, audit.reason, audit.actorName],
     ['接手人', '原负责人', 0, '服务交接', '经办人']);
   assert.ok(audit.at instanceof Date);
+  const product = new mongoose.Types.ObjectId(), expert = new mongoose.Types.ObjectId();
+  for (const [model, id, status, name] of [['Product', product, 'on', '产品甲'], ['MedicalExpert', expert, 'active', '专家乙']]) {
+    t.mock.method(require('../src/models/' + model), 'findOne', filter => {
+      assert.deepEqual(filter, { _id: String(id), tenantId, status });
+      return { select: () => ({ lean: async () => ({ _id: id, name }) }) };
+    });
+  }
+  const extras = [{ type: 'productUse', id: String(product), quantity: 2 }, { type: 'expertCollaboration', id: String(expert), collaboration: '联合评估' }];
+  const amounts = [0, 100000, 480000, 60000, 40000];
+  assert.equal((await adjust(amounts, 4, recorder, [{ ...extras[0], quantity: 0 }, extras[1]])).code, 400);
+  const saved = await adjust(amounts, 4, recorder, extras);
+  assert.equal(saved.code, 200);
+  assert.deepEqual(saved.body.data.recorderShares.slice(-2).map(r => r.recipient), ['产品甲 × 2', '专家乙 · 联合评估']);
+  assert.deepEqual(fee.handoffs.slice(-2).map(r => [r.label, r.previousFen, r.amountFen]), [['新增 · 产品使用', 0, 60000], ['新增 · 专家协同', 0, 40000]]);
+  assert.equal((await adjust(amounts, 4, recorder, extras)).code, 409);
 
 });

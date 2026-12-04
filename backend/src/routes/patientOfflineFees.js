@@ -17,10 +17,18 @@ function validDate(value) {
 const teamNames = new Map(require('../../../shared/productAllocationRoles.cjs').map(team => [team.value, team.label + '团队']));
 
 function attributionLabel(row) {
+  if (row.businessType === 'productUse') return '产品使用';
+  if (row.businessType === 'expertCollaboration') return '专家协同';
   if (row.businessType === 'enterprise') return '企业资源';
   const team = teamNames.get(row.teamRole || row.role);
   if (row.businessType === 'product') return [row.productName || '产品', team].filter(Boolean).join(' · ');
   return team || (row.businessType ? '服务团队' : '个人服务业绩');
+}
+
+function recipientLabel(row) {
+  if (row.businessType === 'productUse') return row.productName + ' × ' + row.quantity;
+  if (row.businessType === 'expertCollaboration') return row.expertName + ' · ' + row.collaboration;
+  return row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人');
 }
 
 async function activePromoter(id, tenantId) {
@@ -73,7 +81,7 @@ function receiptForStaff(fee, staffId) {
   const isRecorder = fee.recordedBy && staffId && String(fee.recordedBy) === String(staffId);
   const recorderShares = isRecorder ? shares.map(row => ({
     adjustable: !!teamNames.has(row.teamRole || row.role) || row.role === 'healthPlanner',
-    label: attributionLabel(row), recipient: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
+    label: attributionLabel(row), recipient: recipientLabel(row),
     amountFen: row.amountFen, percent: row.shareBps != null ? row.shareBps / 100 : 100 * row.amountFen / amountFen,
   })) : undefined;
   return { _id, item, promoterRole: fee.promoterRole, promoterName: fee.promoterName || fee.recorderName, specificationLabel: fee.specificationLabel, amountFen, listPriceFen, discountReason, method, paidOn, reference, recorderName, createdAt, myVolumeFen, attributionLabels, ...(isRecorder && { recorderShares, promotionHistory: (fee.promotionHistory || []).map(({ at, reason, fromName, fromRole, toName, toRole, actorName }) =>
@@ -212,6 +220,16 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
     } catch (error) { next(error); }
   });
   const promotionAccess = [staffAuth, checkPermission('patients', 'edit', { failClosed: true }), authorize];
+  router.get(path + '/allocation-options', ...promotionAccess, async (req, res, next) => {
+    try {
+      const { tenantId } = req.feeScope;
+      const [products, experts] = await Promise.all([
+        require('../models/Product').find({ tenantId, status: 'on' }).select('name subtitle').sort({ name: 1 }).lean(),
+        require('../models/MedicalExpert').find({ tenantId, status: 'active' }).select('name title organizationName').sort({ name: 1 }).lean(),
+      ]);
+      res.set('Cache-Control', 'no-store').json({ success: true, data: { products, experts } });
+    } catch (err) { next(err); }
+  });
   router.get(path + '/promoters', ...promotionAccess, async (req, res, next) => {
     try {
       const data = await require('../models/Admin').find({ tenantId: req.feeScope.tenantId, staffStatus: { $in: [null, 'active'] } }).select('name role').sort({ name: 1, role: 1 }).lean();
@@ -295,22 +313,40 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       const scope = { ...req.feeScope, _id: req.params.feeId, recordedBy: req.staff._id };
       const fee = await Fee.findOne(scope).lean();
       if (!fee) return res.status(403).json({ message: '仅经办人可调整分摊金额' });
-      const { amounts, revision, reason } = req.body || {};
+      const { amounts, revision, reason, additions = [] } = req.body || {};
       if (revision !== (fee.handoffRevision || 0)) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
       const rows = fee.businessAllocations?.length ? fee.businessAllocations : (fee.allocations || []).map(row => ({
         ...row, businessType: 'service', teamRole: row.role,
       }));
-      if (!Array.isArray(amounts) || amounts.length !== rows.length || amounts.some(n => !Number.isSafeInteger(n) || n < 0 || n > fee.amountFen)
+      if (!Array.isArray(additions) || additions.length > 100 || !Array.isArray(amounts) || amounts.length !== rows.length + additions.length || amounts.some(n => !Number.isSafeInteger(n) || n < 0 || n > fee.amountFen)
           || amounts.reduce((sum, n) => sum + n, 0) !== fee.amountFen || typeof reason !== 'string' || !reason.trim() || reason.length > 300)
         return res.status(400).json({ message: '请填写调整原因，各项金额合计须等于实收' });
       const at = new Date();
-      const changes = rows.flatMap((row, i) => row.amountFen === amounts[i] ? [] : [{
-        at, actorId: req.staff._id, actorName: req.staff.name, label: attributionLabel(row),
-        toName: row.staffName || (row.businessType === 'enterprise' ? '企业' : '未记录个人'),
-        previousFen: row.amountFen, amountFen: amounts[i], reason: reason.trim(),
+      const added = [];
+      for (const item of additions) {
+        if (!item || !mongoose.isObjectIdOrHexString(item.id) || amounts[rows.length + added.length] <= 0)
+          return res.status(400).json({ message: '新增项须选择产品或专家并填写正金额' });
+        const lookup = { _id: item.id, tenantId: req.feeScope.tenantId };
+        if (item.type === 'productUse' && Number.isSafeInteger(item.quantity) && item.quantity > 0) {
+          const product = await require('../models/Product').findOne({ ...lookup, status: 'on' }).select('name').lean();
+          if (!product) return res.status(400).json({ message: '所选产品已不可用' });
+          added.push({ businessType: item.type, childProductId: product._id, productName: product.name, quantity: item.quantity });
+        } else if (item.type === 'expertCollaboration' && typeof item.collaboration === 'string' && item.collaboration.trim() && item.collaboration.length <= 160) {
+          const expert = await require('../models/MedicalExpert').findOne({ ...lookup, status: 'active' }).select('name linkedStaffId').lean();
+          if (!expert) return res.status(400).json({ message: '所选专家已不可用' });
+          const staff = expert.linkedStaffId && await activePromoter(expert.linkedStaffId, lookup.tenantId);
+          added.push({ businessType: item.type, expertId: expert._id, expertName: expert.name, collaboration: item.collaboration.trim(),
+            ...(staff && { staffId: staff._id, staffName: staff.name }) });
+        } else return res.status(400).json({ message: '请核对产品数量或专家协同事项' });
+      }
+      const allRows = [...rows, ...added];
+      const changes = allRows.flatMap((row, i) => row.amountFen === amounts[i] ? [] : [{
+        at, actorId: req.staff._id, actorName: req.staff.name, label: (i >= rows.length ? '新增 · ' : '') + attributionLabel(row),
+        toName: recipientLabel(row),
+        previousFen: row.amountFen ?? 0, amountFen: amounts[i], reason: reason.trim(),
       }]);
       if (!changes.length) return res.status(400).json({ message: '请先修改分摊金额' });
-      const revised = rows.map((row, i) => ({ ...row, amountFen: amounts[i], shareBps: undefined }));
+      const revised = allRows.map((row, i) => ({ ...row, amountFen: amounts[i], shareBps: undefined }));
       const saved = await Fee.findOneAndUpdate({ ...scope, handoffRevision: revision || { $in: [null, 0] } }, {
         $set: { businessAllocations: revised, allocations: personalTotals(fee, revised), handoffRevision: revision + 1,
           originalAttribution: fee.originalAttribution || { businessAllocations: fee.businessAllocations, allocations: fee.allocations } },

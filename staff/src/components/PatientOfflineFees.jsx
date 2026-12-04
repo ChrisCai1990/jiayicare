@@ -50,18 +50,39 @@ function CorrectPromoter({ patientId, fee, onSaved, onCancel }) {
 
 function FeeAmounts({ patientId, fee, onSaved, onCancel }) {
   const [values, setValues] = useState(() => fee.recorderShares.map(row => (row.amountFen / 100).toFixed(2)))
+  const [additions, setAdditions] = useState([])
+  const [options, setOptions] = useState(null)
+  const [loadError, setLoadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const needsOptions = additions.length > 0
+  useEffect(() => {
+    if (!needsOptions || options) return
+    let active = true
+    setLoadError('')
+    staffAPI.getFeeAllocationOptions(patientId).then(res => { if (active) setOptions(res.data) })
+      .catch(err => { if (active) setLoadError(err.message) })
+    return () => { active = false }
+  }, [needsOptions, options, patientId, attempt])
+  function add(type) {
+    setAdditions(previous => [...previous, { key: crypto.randomUUID(), type, id: '', amount: '', quantity: '1', collaboration: '' }])
+  }
+  function update(key, fields) {
+    setAdditions(previous => previous.map(row => row.key === key ? { ...row, ...fields } : row))
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const amounts = values.map(value => Math.round(Number(value) * 100))
+  const amounts = [...values, ...additions.map(row => row.amount)].map(value => Math.round(Number(value) * 100))
   const difference = fee.amountFen - amounts.reduce((sum, n) => sum + n, 0)
-  const changed = amounts.some((n, i) => n !== fee.recorderShares[i].amountFen)
+  const changed = additions.length > 0 || amounts.some((n, i) => n !== fee.recorderShares[i].amountFen)
   async function save(event) {
     event.preventDefault()
     if (busy || difference || !changed) return
     const reason = new FormData(event.currentTarget).get('reason')
     setBusy(true)
     try {
-      const result = await staffAPI.adjustFeeAmounts(patientId, fee._id, { amounts, reason, revision: fee.handoffRevision })
+      const result = await staffAPI.adjustFeeAmounts(patientId, fee._id, { amounts, reason, revision: fee.handoffRevision,
+        additions: additions.map(({ type, id, quantity, collaboration }) => type === 'productUse'
+          ? { type, id, quantity: Number(quantity) } : { type, id, collaboration }) })
       onSaved(result.data)
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
@@ -69,11 +90,29 @@ function FeeAmounts({ patientId, fee, onSaved, onCancel }) {
     <fieldset disabled={busy} className="offline-fees__fields">{fee.recorderShares.map((share, i) =>
       <label key={i}>{share.label} · {share.recipient}（元）<input className="form-input" type="number" step="0.01" min="0" max={fee.amountFen / 100} required
         value={values[i]} onChange={e => setValues(values.map((value, j) => j === i ? e.target.value : value))} /></label>)}
-      <label className="reason-field">调整原因<input className="form-input" name="reason" required maxLength={300} /></label>
+    </fieldset>
+    <div className="offline-fees__actions"><button type="button" disabled={busy} className="btn btn-secondary btn-sm" onClick={() => add('productUse')}>＋ 产品使用</button>
+      <button type="button" disabled={busy} className="btn btn-secondary btn-sm" onClick={() => add('expertCollaboration')}>＋ 专家协同</button></div>
+    {needsOptions && !options && (loadError ? <p role="alert">{loadError} <button type="button" onClick={() => setAttempt(n => n + 1)}>重试</button></p> : <p role="status">正在加载产品和专家…</p>)}
+    {additions.map(row => {
+      const product = row.type === 'productUse'
+      return <fieldset key={row.key} disabled={busy} className="offline-fees__fields offline-fees__new-share">
+        <legend>{product ? '产品使用' : '专家协同'}</legend>
+        <SearchableStaffSelect label={product ? '使用产品' : '协同专家'} required disabled={busy || !options}
+          people={(product ? options?.products : options?.experts) || []} value={row.id} onChange={id => update(row.key, { id })}
+          getLabel={item => [item.name, product ? item.subtitle : item.title, item.organizationName].filter(Boolean).join(' · ')}
+          placeholder={product ? '搜索产品名称' : '搜索专家姓名或机构'} emptyMessage={product ? '暂无匹配产品' : '暂无匹配专家'} />
+        {product ? <label>数量<input className="form-input" type="number" min="1" step="1" required value={row.quantity} onChange={e => update(row.key, { quantity: e.target.value })} /></label> :
+          <label>协同事项<input className="form-input" maxLength={160} required value={row.collaboration} onChange={e => update(row.key, { collaboration: e.target.value })} /></label>}
+        <label>分摊金额（元）<input className="form-input" type="number" min="0.01" step="0.01" max={fee.amountFen / 100} required value={row.amount} onChange={e => update(row.key, { amount: e.target.value })} /></label>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAdditions(previous => previous.filter(item => item.key !== row.key))}>移除此项</button>
+      </fieldset>
+    })}
+    <fieldset disabled={busy} className="offline-fees__fields"><label className="reason-field">调整原因<input className="form-input" name="reason" required maxLength={300} /></label>
     </fieldset>
     <p aria-live="polite">实收 ¥{(fee.amountFen / 100).toFixed(2)} · {difference === 0 ? '已全部分摊' : (difference > 0 ? '待分摊 ¥' : '超出 ¥') + (Math.abs(difference) / 100).toFixed(2)}</p>
     {error && <p role="alert">{error}</p>}
-    <div className="offline-fees__actions"><button className="btn btn-primary btn-sm" disabled={busy || difference !== 0 || !changed}>保存金额调整</button>
+    <div className="offline-fees__actions"><button className="btn btn-primary btn-sm" disabled={busy || difference !== 0 || !changed || additions.some(row => !row.id)}>保存金额调整</button>
       <button className="btn btn-secondary btn-sm" type="button" disabled={busy} onClick={onCancel}>取消</button></div>
   </form>
 }
@@ -127,7 +166,7 @@ function FeeAdjustmentPanel({ patientId, fee, initialMode, onCancel, onSaved }) 
   const props = { patientId, fee, onCancel, onSaved }
   return <section className="offline-fees__adjust-panel" aria-label="收费归属调整">
     <div className="offline-fees__adjust-tabs" role="group" aria-label="调整项目">
-      {[['promotion', '市场推广', true], ['amounts', '分摊金额', shares.length > 0], ['people', '业务归属人员', index >= 0]].map(([key, label, available]) =>
+      {[['promotion', '市场推广', true], ['amounts', '分摊金额', Array.isArray(fee.recorderShares)], ['people', '业务归属人员', index >= 0]].map(([key, label, available]) =>
         available && <button key={key} type="button" aria-pressed={key === mode} onClick={() => setMode(key)}>{label}</button>)}
     </div>
     {mode === 'promotion' && <CorrectPromoter {...props} />}
