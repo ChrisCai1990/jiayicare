@@ -79,7 +79,9 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
     intake: ['健管专员', selected.managerId, '收集资料并提交健康顾问；顾问已备好转介信时，也可审核后直接推送给专家。'],
     advisor: ['健康顾问', selected.advisorId, '审核资料和转介信，确认专家后直接推送。'],
     planner: selected.expertsConfirmedAt ? ['健管专员', selected.managerId, '将已审核的转介信推送给已确认的专家。'] : ['健康顾问', selected.advisorId, '确认转介信和专家名单后直接推送。'],
-    expert: ['参会专家', null, '查看转介资料，并提交明确的书面意见和下一步建议。'],
+    expert: selected.correspondence?.some(item => !item.answers?.length)
+      ? ['健康顾问', selected.advisorId, '查看专家的补件要求，选择新增资料或填写说明后回复。']
+      : ['参会专家', null, '查看转介资料，并提交明确的书面意见和下一步建议。'],
     reconcile: ['健康顾问', selected.advisorId, '审核专家回复及自动生成的随访草稿，确认复查日期和项目后发布。'],
     followup: ['健管专员', selected.managerId, '根据专家回复和顾问结论拟定随访计划。'],
     final_review: ['健康顾问', selected.advisorId, '审核随访计划，确认后结束本次服务。'],

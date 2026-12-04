@@ -125,10 +125,25 @@ test('paid single consultation runs from customer request through booked schedul
     await mongoose.connection.db.collection('medicalreports').insertOne({ _id: supplementId, user: patientId, tenantId,
       title: '复查报告', audit_status: 'audited', documentCategory: 'lab_report', reportItems: [{ name: '测试指标', value: '3' }] });
     const consultRequest = staffId => ({ params: { id: String(caseId) }, staff: { _id: staffId } });
+    const orderReport = oid(), automaticReport = oid(), screeningReport = oid(), sourceOrderId = oid();
+    await mongoose.connection.db.collection('medicalreports').insertMany([
+      { _id: orderReport, documentCategory: 'prescription_order', sourceOrderId },
+      { _id: automaticReport, documentCategory: 'lab_report', sourceOrderId },
+      { _id: screeningReport, documentCategory: 'lab_report' },
+    ].map(report => ({ ...report, user: patientId, tenantId, audit_status: 'audited', title: '复查报告' })));
+    await Case.updateOne({ _id: caseId }, { $addToSet: { materialReportIds: orderReport } });
+    await Referral.updateOne({ _id: replacementReferral._id }, { $set: { attachedHealthInfo: { screeningRecords: [{ 来源报告编号: String(screeningReport) }] } } });
     const options = await call('get', '/staff/:id/supplement-options', consultRequest(advisorId));
     assert.ok(options.body.data.some(report => String(report._id) === String(supplementId)));
+    for (const included of [orderReport, automaticReport, screeningReport]) {
+      assert.ok(!options.body.data.some(report => String(report._id) === String(included)));
+      assert.equal((await step('correspondence', advisorId, { requestId, reportIds: [String(included)] })).statusCode, 409);
+    }
     assert.equal((await call('get', '/staff/:id/supplement-options', consultRequest(expertStaffId))).statusCode, 403);
     assert.equal((await step('correspondence', advisorId, { requestId, reportIds: [String(supplementId)] })).statusCode, 200);
+    const remaining = await call('get', '/staff/:id/supplement-options', consultRequest(advisorId));
+    assert.ok(!remaining.body.data.some(report => String(report._id) === String(supplementId)));
+    assert.equal((await step('correspondence', advisorId, { requestId, reportIds: [String(supplementId)] })).statusCode, 409);
     const shared = await call('get', '/staff/:id/materials', consultRequest(expertStaffId));
     assert.equal(shared.body.data.find(report => String(report._id) === String(supplementId)).reportItems[0].value, '3');
     assert.equal((await step('correspondence', advisorId, { requestId, content: '补充：已与客户再次确认' })).statusCode, 200);

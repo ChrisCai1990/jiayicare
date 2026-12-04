@@ -18,12 +18,18 @@ function ReportPicker({ caseId, selected, onChange }) {
       .finally(() => { if (current) setLoading(false) })
     return () => { current = false }
   }, [caseId, revision])
+  useEffect(() => {
+    if (loading || error) return
+    const available = new Set(options.filter(report => report.audit_status === 'audited').map(report => report._id))
+    const remaining = selected.filter(id => available.has(id))
+    if (remaining.length !== selected.length) onChange(remaining)
+  }, [loading, error, options, selected, onChange])
   const matches = options.filter(report => [report.title, report.checkDate].join(' ').includes(query.trim()))
   return <fieldset style={{border:'1px solid #DDE8E1', borderRadius:8, minWidth:0, margin:'12px 0', padding:12}}>
     <legend>选择会员资料（已选 {selected.length} 份）</legend>
     <input className="form-input" aria-label="搜索会员资料" placeholder="搜索报告名称或检查日期" value={query} onChange={e => setQuery(e.target.value)} />
     <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={() => refresh(value => value + 1)}>刷新资料</button>
-    <div style={{maxHeight:240,overflowY:'auto'}}>{loading ? '正在读取资料…' : error || (!matches.length ? (query ? '没有匹配的资料' : '暂无检查资料，客户上传后可刷新。') : matches.map(report =>
+    <div style={{maxHeight:240,overflowY:'auto'}}>{loading ? '正在读取资料…' : error || (!matches.length ? (query ? '没有匹配的资料' : '暂无可补充的新资料。客户上传新报告后可刷新。') : matches.map(report =>
       <label key={report._id} style={{display:'block',padding:'5px 0'}}>
         <input type="checkbox" checked={selected.includes(report._id)} disabled={report.audit_status !== 'audited' || (!selected.includes(report._id) && selected.length >= 30)}
           onChange={e => onChange(e.target.checked ? [...selected, report._id] : selected.filter(id => id !== report._id))} /> {report.title || '未命名报告'} · {report.checkDate || new Date(report.createdAt).toLocaleDateString('zh-CN') + ' 上传'}{report.audit_status !== 'audited' && ' · 待审核'}
@@ -48,7 +54,7 @@ export default function ConsultationCorrespondence({ consultation, advisor = fal
       <p style={{ whiteSpace: 'pre-wrap' }}>{item.question}</p>
       {item.answers?.map(answer => <div key={answer._id} style={{ background: '#F0F7F3', padding: 12, marginTop: 8 }}><b>{answer.actorName || '健康顾问'} · {time(answer.at)}</b>{answer.content && <p style={{ whiteSpace: 'pre-wrap' }}>{answer.content}</p>}{answer.reports?.map(attachment => <AnswerReport key={attachment.reportId} attachment={attachment} caseId={consultation._id} report={reports.find(report => report._id === attachment.reportId)} />)}</div>)}
       {advisor && consultation.status === 'expert' && <div>
-        <ReportPicker caseId={consultation._id} selected={selections[item._id] || []} onChange={ids => onSelect(item._id, ids)} />
+        <ReportPicker key={consultation.correspondence.reduce((count, request) => count + (request.answers?.length || 0), 0)} caseId={consultation._id} selected={selections[item._id] || []} onChange={ids => onSelect(item._id, ids)} />
         <label>补充说明（选填）<textarea className="form-input" rows={4} style={{ width: '100%', fontSize: 16 }} value={drafts[item._id] || ''} onChange={e => onDraft(item._id, e.target.value)} placeholder="可补充说明，或告知专家资料准备进度" /></label>
         <button className="btn btn-primary" disabled={busy || (!selections[item._id]?.length && !drafts[item._id]?.trim())} onClick={() => onReply(item._id, drafts[item._id], selections[item._id] || [])}>回复专家并留档</button>
       </div>}
