@@ -55,6 +55,7 @@ import MetabolicPilotPage from './pages/MetabolicPilotPage'
 import ForcePasswordChangePage from './pages/ForcePasswordChangePage'
 import ServiceAssistantPage from './pages/ServiceAssistantPage'
 import InAppServiceGroupsPage from './pages/InAppServiceGroupsPage'
+import FrontierMedicinePage from './pages/FrontierMedicinePage'
 import AiWorkspacePage from './pages/AiWorkspacePage'
 import ContentReviewsPage from './pages/ContentReviewsPage'
 import ContentReviewHistoryPage from './pages/ContentReviewHistoryPage'
@@ -231,6 +232,7 @@ export default function App() {
               <Route path="home" element={<HomePage />} />
               <Route path="service-assistant" element={<ErrorBoundary><ServiceAssistantPage /></ErrorBoundary>} />
               <Route path="in-app-service-groups" element={<ErrorBoundary><InAppServiceGroupsPage /></ErrorBoundary>} />
+              <Route path="frontier-medicine" element={<ErrorBoundary><FrontierMedicinePage /></ErrorBoundary>} />
               <Route path="ai-workspace" element={<ErrorBoundary><AiWorkspacePage /></ErrorBoundary>} />
               <Route path="patients" element={<PatientsPage />} />
               <Route path="patients/card-custody" element={<CustodyLedger />} />
