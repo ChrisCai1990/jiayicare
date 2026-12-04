@@ -11,6 +11,7 @@ const MedicalExpert = require('../models/MedicalExpert');
 const StaffAvailability = require('../models/StaffAvailability');
 const MedicalReport = require('../models/MedicalReport');
 const Referral = require('../models/Referral');
+const reportPreviewUrls = require('../utils/reportPreviewUrls');
 const { signStoredUrl } = require('../utils/oss');
 
 const id = value => String(value?._id || value || '');
@@ -19,7 +20,7 @@ const fail = (res, code, message) => res.status(code).json({ success: false, mes
 const valid = value => mongoose.isValidObjectId(value);
 const materialIds = value => Array.isArray(value) ? [...new Set(value.map(id))] : [];
 const materialSelectionValid = ids => ids.length <= 30 && ids.every(valid);
-const materialFields = '_id title checkDate documentCategory audit_status sourceOrderId fileUrl fileUrls ossKey ossKeys createdAt';
+const materialFields = '_id title checkDate documentCategory audit_status sourceOrderId fileUrl fileUrls ossKey ossKeys mimeType createdAt';
 const materialCategories = ['prescription_order', 'lab_report', 'exam_report', 'physical_exam', null];
 const paid = order => order?.paymentStatus === 'paid' && ['paid', 'fulfilling', 'completed', 'partially_refunded'].includes(order.tradeStatus);
 const serviceType = order => ({ expert_consultation: 'single', mdt_consultation: 'mdt' })[order?.serviceWorkflowSnapshot?.key];
@@ -254,6 +255,7 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
     const keys = report.ossKeys?.length ? report.ossKeys : (report.ossKey ? [report.ossKey] : []);
     const { fileUrl, fileUrls, ossKey, ossKeys, ...details } = report;
     return { ...details, shared: sharedIds.has(id(report)), automaticallyIncluded: !row.materialReportIds.some(value => id(value) === id(report)) && sharedIds.has(id(report)),
+      previewUrls: sharedIds.has(id(report)) ? reportPreviewUrls(report) : [],
       files: sharedIds.has(id(report)) ? urls.map((url, index) => signStoredUrl(url, keys[index] || '')) : [] };
   }) });
 });

@@ -254,6 +254,8 @@ function withSignedMessageMedia(message) {
   return obj;
 }
 
+const reportPreviewUrls = require('../utils/reportPreviewUrls');
+
 function withSignedReportFiles(report) {
   // Mongoose Map defaults to serializing as an empty object. Page-level dates
   // are stored in a Map, so flatten it before every report response.
@@ -264,14 +266,7 @@ function withSignedReportFiles(report) {
   obj.fileUrls = signedUrls;
   obj.fileUrl = signedUrls[0] || '';
   // PDF 在 OSS 侧可能按附件下载；预览地址由 API 以 inline 响应转发，且仅对当前报告、当前文件短时有效。
-  obj.previewUrls = urls.map((url, index) => {
-    const key = keys[index] || urlToKey(url || '');
-    if (!key || !obj._id || !process.env.JWT_SECRET) return '';
-    const token = jwt.sign({ scope: 'report-preview', reportId: String(obj._id), fileIndex: index }, process.env.JWT_SECRET, { expiresIn: '30m' });
-    // 前端对以 / 开头的资源统一拼接 API_ORIGIN（不含 /api），故此处必须保留 /api 前缀；
-    // 否则会被错误路由到用户端 SPA，最终在审核窗口显示登录页而非 PDF。
-    return `/api/staff/medical-reports/${obj._id}/preview/${index}?token=${encodeURIComponent(token)}`;
-  });
+  obj.previewUrls = reportPreviewUrls(obj);
   obj.previewUrl = obj.previewUrls[0] || '';
   return obj;
 }

@@ -43,3 +43,9 @@
   .consultation-row-main {grid-column:1/-1}
   .consultation-row-stage {font-size:13px}
 }
+.consultation-original {width:min(950px,95vw);max-width:95vw;max-height:92dvh;padding:0;border:0;border-radius:12px;color:#213a30}
+.consultation-original::backdrop {background:rgb(18 32 25 / 65%)}
+.consultation-original > header {display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;position:sticky;top:0;background:white;z-index:1}
+.consultation-original-body {background:#f2f6f3;padding:12px;text-align:center}
+.consultation-original-body img,.consultation-original-body canvas {display:block;margin:auto;max-width:100%;height:auto}
+.consultation-original-body nav {margin-bottom:12px}
