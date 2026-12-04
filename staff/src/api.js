@@ -147,6 +147,7 @@ export const staffAPI = {
   expertConsultationMaterialOptions: patientId => req(`/expert-consultations/staff/material-options/${patientId}`),
   expertConsultationExperts: () => req('/expert-consultations/staff/experts'),
   expertConsultationCaseExperts: id => req(`/expert-consultations/staff/${id}/experts`),
+  expertConsultationSupplementOptions: id => req(`/expert-consultations/staff/${id}/supplement-options`),
   expertConsultationMaterials: id => req(`/expert-consultations/staff/${id}/materials`),
   expertConsultationReferrals: id => req(`/expert-consultations/staff/${id}/referrals`),
   expertConsultationReferralDetail: id => req(`/expert-consultations/staff/${id}/referral-detail`),

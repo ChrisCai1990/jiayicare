@@ -72,3 +72,31 @@ test('staff consultation shares selected check order and brings its reviewed rep
     MedicalReport.find = original.reports; Case.create = original.create; Case.findById = original.case;
   }
 });
+
+test('advisor can answer the open request with only this patient’s reviewed report', async t => {
+  const patientId = oid(), advisorId = oid(), expertId = oid(), requestId = oid(), reportId = oid();
+  const row = new Case({ _id: oid(), patientId, advisorId, status: 'expert', members: [{ staffId: expertId }],
+    correspondence: [{ _id: requestId, question: '请补检查报告' }] });
+  t.mock.method(Case, 'findById', async () => row);
+  t.mock.method(row, 'save', async () => row);
+  t.mock.method(require('../src/models/Referral'), 'findOne', () => ({ select: async () => null }));
+  t.mock.method(MedicalReport, 'find', filter => {
+    assert.equal(String(filter.user), String(patientId));
+    assert.equal(filter.audit_status, 'audited');
+    return { select: () => ({ lean: async () => filter._id.$in.includes(String(reportId)) ? [{ _id: reportId, title: '甲功五项' }] : [] }) };
+  });
+  const reply = async (staffId, reportIds) => {
+    const res = response();
+    await handler('post', '/staff/:id/correspondence')({ params: { id: String(row._id) }, staff: { _id: staffId },
+      body: { requestId: String(requestId), reportIds } }, res);
+    return res.statusCode;
+  };
+  assert.equal(await reply(expertId, [String(reportId)]), 403);
+  assert.equal(await reply(advisorId, []), 400);
+  assert.equal(await reply(advisorId, [String(oid())]), 400);
+  assert.equal(row.correspondence[0].answers.length, 0);
+  assert.equal(await reply(advisorId, [String(reportId)]), 200);
+  assert.equal(row.status, 'expert');
+  assert.equal(row.correspondence[0].answers[0].reports[0].title, '甲功五项');
+});
+

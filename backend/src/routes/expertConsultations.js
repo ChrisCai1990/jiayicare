@@ -230,6 +230,17 @@ router.post('/staff/:id/referral-viewed', staffAuth, async (req, res) => {
   res.json({ success: true, data: { viewedAt } });
 });
 
+const supplementFilter = row => ({ user: row.patientId, documentCategory: { $in: materialCategories } });
+router.get('/staff/:id/supplement-options', staffAuth, async (req, res) => {
+  const row = valid(req.params.id) && await Case.findById(req.params.id);
+  if (!row) return fail(res, 404, '咨询服务不存在');
+  if (!assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健康顾问可选择补充资料');
+  if (row.status !== 'expert') return fail(res, 409, '当前阶段不能补充资料');
+  const reports = await MedicalReport.find(supplementFilter(row)).select('title checkDate createdAt audit_status')
+    .sort({ createdAt: -1 }).lean();
+  res.json({ success: true, data: reports });
+});
+
 router.get('/staff/:id/materials', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
   if (!row) return fail(res, 404, '咨询服务不存在');
@@ -241,7 +252,12 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
   const related = orderIds.length ? await MedicalReport.find({ user: row.patientId,
     sourceOrderId: { $in: orderIds }, documentCategory: { $in: ['lab_report', 'exam_report', 'physical_exam'] }, audit_status: 'audited' })
     .select(materialFields).sort({ createdAt: -1 }).limit(100).lean() : [];
-  const sharedIds = new Set([...selected, ...related].map(report => id(report)));
+  const supplementIds = (row.correspondence || []).flatMap(item => item.answers.flatMap(answer => (answer.reports || []).map(report => report.reportId)));
+  const supplements = supplementIds.length ? await MedicalReport.find({ user: row.patientId, _id: { $in: supplementIds } })
+    .select(materialFields + ' reportItems.name reportItems.value reportItems.unit reportItems.referenceRange reportItems.findings reportItems.diagnosis reportItems.conclusion').lean() : [];
+  const sharedIds = new Set([...selected, ...related, ...supplements].map(id));
+  const automaticIds = new Set(related.map(id));
+  const explicitIds = new Set([...selected, ...supplements].map(id));
   const reportFilter = { user: row.patientId };
   if (!assigned(row, req.staff, 'managerId')) reportFilter._id = { $in: [...sharedIds] };
   const reports = await MedicalReport.find(reportFilter).select(materialFields).sort({ createdAt: -1 }).limit(100).lean();
@@ -250,11 +266,12 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
     clientRequest: row.clientRequest, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
     referralPurpose: row.referralPurpose, referralQuestions: row.referralQuestions, referralContext: row.referralContext,
   } : undefined;
-  res.json({ success: true, consultation, data: reports.map(report => {
+  const visible = new Map([...reports, ...selected, ...related, ...supplements].map(report => [id(report), report]));
+  res.json({ success: true, consultation, data: [...visible.values()].map(report => {
     const urls = report.fileUrls?.length ? report.fileUrls : (report.fileUrl ? [report.fileUrl] : []);
     const keys = report.ossKeys?.length ? report.ossKeys : (report.ossKey ? [report.ossKey] : []);
     const { fileUrl, fileUrls, ossKey, ossKeys, ...details } = report;
-    return { ...details, shared: sharedIds.has(id(report)), automaticallyIncluded: !row.materialReportIds.some(value => id(value) === id(report)) && sharedIds.has(id(report)),
+    return { ...details, shared: sharedIds.has(id(report)), automaticallyIncluded: automaticIds.has(id(report)) && !explicitIds.has(id(report)),
       previewUrls: sharedIds.has(id(report)) ? reportPreviewUrls(report) : [],
       files: sharedIds.has(id(report)) ? urls.map((url, index) => signStoredUrl(url, keys[index] || '')) : [] };
   }) });
@@ -556,19 +573,26 @@ router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
   if (!row) return fail(res, 404, '咨询服务不存在');
   if (row.status !== 'expert') return fail(res, 409, '当前阶段不能发起或回复补充资料要求');
   const content = text(req.body?.content);
-  if (!content) return fail(res, 400, '请填写具体内容');
   const requestId = req.body?.requestId;
   if (requestId) {
     if (!valid(requestId)) return fail(res, 400, '补充资料要求编号无效');
     if (!assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健康顾问可回复');
     const item = row.correspondence.id(requestId);
     if (!item) return fail(res, 404, '补充资料要求不存在');
+    const rawIds = req.body.reportIds ?? [];
+    const ids = materialIds(rawIds);
+    if (!Array.isArray(rawIds) || !rawIds.every(value => typeof value === 'string') || !materialSelectionValid(ids)) return fail(res, 400, '每次最多可选择30份有效资料');
+    if (!content && !ids.length) return fail(res, 400, '请选择资料或填写补充说明');
+    const reports = ids.length ? await MedicalReport.find({ ...supplementFilter(row), _id: { $in: ids }, audit_status: 'audited' })
+      .select('title checkDate').lean() : [];
+    if (reports.length !== ids.length) return fail(res, 400, '所选资料已变化，请刷新并选择本会员已审核的资料');
     const referral = await Referral.findOne({ _id: row.referralId, patientId: row.patientId }).select('contentVersion');
-    item.answers.push({ actorId: req.staff._id, actorName: req.staff.name || '健康顾问', content, at: new Date(), referralVersion: referral?.contentVersion || 0 });
+    item.answers.push({ actorId: req.staff._id, actorName: req.staff.name || '健康顾问', content, reports: reports.map(report => ({ reportId: report._id, title: report.title, checkDate: report.checkDate })), at: new Date(), referralVersion: referral?.contentVersion || 0 });
     event(row, 'supplement_answered', req.staff._id);
   } else {
     const member = row.members.find(x => id(x.staffId) === id(req.staff._id));
     if (!member || member.repliedAt) return fail(res, 403, '仅尚未提交正式回复的获派发专家可提出补充要求');
+    if (!content) return fail(res, 400, '请填写具体内容');
     row.correspondence.push({ expertStaffId: req.staff._id, expertName: req.staff.name || '参会专家', question: content, requestedAt: new Date(), answers: [] });
     event(row, 'supplement_requested', req.staff._id);
   }

@@ -121,7 +121,16 @@ test('paid single consultation runs from customer request through booked schedul
     assert.ok(consultationTodos([projected()], { _id: advisorId }).some(x => x.label === '专家要求补充资料待回复'));
     assert.equal((await step('reply', expertStaffId, { opinion: '意见', nextStep: '建议' })).statusCode, 409);
     assert.equal((await step('correspondence', managerId, { requestId, content: '越权回复' })).statusCode, 403);
-    assert.equal((await step('correspondence', advisorId, { requestId, content: '客户暂无更近期报告，已附现有资料' })).statusCode, 200);
+    const supplementId = oid();
+    await mongoose.connection.db.collection('medicalreports').insertOne({ _id: supplementId, user: patientId, tenantId,
+      title: '复查报告', audit_status: 'audited', documentCategory: 'lab_report', reportItems: [{ name: '测试指标', value: '3' }] });
+    const consultRequest = staffId => ({ params: { id: String(caseId) }, staff: { _id: staffId } });
+    const options = await call('get', '/staff/:id/supplement-options', consultRequest(advisorId));
+    assert.ok(options.body.data.some(report => String(report._id) === String(supplementId)));
+    assert.equal((await call('get', '/staff/:id/supplement-options', consultRequest(expertStaffId))).statusCode, 403);
+    assert.equal((await step('correspondence', advisorId, { requestId, reportIds: [String(supplementId)] })).statusCode, 200);
+    const shared = await call('get', '/staff/:id/materials', consultRequest(expertStaffId));
+    assert.equal(shared.body.data.find(report => String(report._id) === String(supplementId)).reportItems[0].value, '3');
     assert.equal((await step('correspondence', advisorId, { requestId, content: '补充：已与客户再次确认' })).statusCode, 200);
     communicationCase = await Case.findById(caseId).lean();
     assert.equal(communicationCase.correspondence[0].answers.length, 2, '往来追加保存，不能覆盖旧回复');
