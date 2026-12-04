@@ -142,7 +142,7 @@ export const staffAPI = {
   aiWorkspaceChat: (mode, messages, webSearch = false, attachment = null) => req('/staff/ai-workspace/chat', { method: 'POST', body: JSON.stringify({ mode, messages, webSearch, attachment }) }),
   getAssignedFeedback: (params = {}) => req('/feedback/assigned?' + new URLSearchParams(params)),
   submitFeedbackResult: (id, data) => req(`/feedback/${id}/result`, { method: 'POST', body: JSON.stringify(data) }),
-  expertConsultationCases: () => req('/expert-consultations/staff'),
+  expertConsultationCases: (filters = {}) => req('/expert-consultations/staff?' + new URLSearchParams(filters)),
   createExpertConsultation: data => req('/expert-consultations/staff', { method: 'POST', body: JSON.stringify(data) }),
   expertConsultationMaterialOptions: patientId => req(`/expert-consultations/staff/material-options/${patientId}`),
   expertConsultationExperts: () => req('/expert-consultations/staff/experts'),

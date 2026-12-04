@@ -26,6 +26,7 @@ const member = new Schema({
 const schema = new Schema({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
   orderId: { type: Schema.Types.ObjectId, ref: 'Order', default: null },
+  deletedAt: Date,
   initiationSource: { type: String, enum: ['customer_order', 'staff'], default: 'customer_order' },
   initiatedByStaff: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
   patientId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },

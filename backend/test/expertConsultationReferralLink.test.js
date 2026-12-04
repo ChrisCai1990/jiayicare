@@ -12,6 +12,38 @@ const oid = () => new mongoose.Types.ObjectId();
 const handler = action => router.stack.find(layer => layer.route?.path === `/staff/:id/${action}` && layer.route.methods.post).route.stack.at(-1).handle;
 const response = () => ({ statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
 
+test('initiator edits the same consultation and removes it only before dispatch and outside an order', async t => {
+  const actor = oid(), patientId = oid(), diseaseId = oid();
+  const row = new Case({ tenantId: oid(), patientId, type: 'single', status: 'intake', initiationSource: 'staff',
+    initiatedByStaff: actor, clientRequest: '旧问题', __v: 3 });
+  t.mock.method(Case, 'findById', async () => row);
+  t.mock.method(row, 'save', () => row.validate());
+  t.mock.method(require('../src/models/User'), 'findOne', () => ({ select: async () => ({
+    _id: patientId, diseaseRecords: [{ _id: diseaseId, name: '测试专病' }],
+  }) }));
+  const call = async (name, who, body) => {
+    const res = response();
+    await handler(name)({ params: { id: row.id }, staff: { _id: who }, body }, res);
+    return res.statusCode;
+  };
+  const change = { expectedVersion: 3, type: 'mdt', expertCount: 2, request: '新问题', reportIds: [], linkedDiseaseRecordIds: [String(diseaseId)] };
+  assert.equal(await call('edit', actor, change), 200);
+  assert.equal(row.clientRequest, '新问题');
+  assert.equal(row.type, 'mdt');
+  assert.equal(String(row.linkedDiseases[0].recordId), String(diseaseId));
+  assert.equal(await call('delete', oid(), change), 403);
+  assert.equal(await call('delete', actor, {expectedVersion: 2}), 409);
+  row.orderId = oid();
+  assert.equal(await call('delete', actor, change), 409);
+  row.orderId = null; row.status = 'expert';
+  assert.equal(await call('delete', actor, change), 409);
+  row.status = 'advisor';
+  assert.equal(await call('delete', actor, change), 200);
+  assert.ok(row.deletedAt);
+  assert.equal(row.status, 'cancelled');
+  assert.equal(await call('delete', actor, change), 404);
+});
+
 for (const [type, stage] of [['single', 'intake'], ['mdt', 'advisor'], ['single', 'planner']]) {
   test(`dispatch without availability: ${type} from ${stage}`, async t => {
     const managerId = oid(), advisorId = oid();

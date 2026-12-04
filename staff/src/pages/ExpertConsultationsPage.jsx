@@ -11,7 +11,6 @@ import ConsultationReferralDetail from '../components/ConsultationReferralDetail
 import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
 import { useStaff } from '../App'
-import PatientPicker from '../components/PatientPicker'
 
 const id = value => String(value?._id || value || '')
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '待安排'
@@ -37,7 +36,6 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [draft, setDraft] = useState({ patientId: '', type: 'single', expertCount: 2, request: '' })
   const [filter, setFilter] = useEntryView('consultation.filter', '')
   const [mineOnly, setMineOnly] = useEntryView('consultation.mineOnly', false)
   const needsMe = row => {
@@ -50,16 +48,21 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
     if (row.status === 'expert' && id(row.advisorId) === self && row.correspondence?.some(item => !item.answers?.length)) return true
     return row.status === 'expert' && row.members?.some(member => id(member.staffId) === self && !member.repliedAt)
   }
-  async function create(event) {
-    event.preventDefault(); setBusy(true); setError('')
-    try { await staffAPI.createExpertConsultation(draft); setCreating(false); setDraft({ patientId: '', type: 'single', expertCount: 2, request: '' }); await load() }
-    catch (e) { setError(e.message) } finally { setBusy(false) }
-  }
   const selected = rows.find(row => id(row) === selectedId)
   const planner = selected && (id(selected.plannerId) === self || staff?.role === 'superadmin'
     || (selected.status === 'team_assignment' && !selected.plannerId && staff?.role === 'healthPlanner'))
   const advisor = selected && (id(selected.advisorId) === self || staff?.role === 'superadmin')
   const manager = selected && (id(selected.managerId) === self || staff?.role === 'superadmin')
+  const canManage = selected && (manager || advisor || (selected.initiationSource === 'staff' && id(selected.initiatedByStaff) === self)) && ['team_assignment','intake','advisor','planner'].includes(selected.status)
+  const canDelete = canManage && selected.initiationSource === 'staff' && !selected.orderId && !selected.members?.length
+  async function removeSelected() {
+    if (!window.confirm('删除这笔咨询？客户专病档案和原始报告会保留。')) return
+    setBusy(true); setError('')
+    try {
+      await staffAPI.expertConsultationAction(selectedId, 'delete', { expectedVersion:selected.__v })
+      setSelectedId(''); setListOpen(true); await load(); window.dispatchEvent(new Event('notif-refresh'))
+    } catch (e) { setError(e.message) } finally { setBusy(false) }
+  }
   const assignedExpert = selected?.members?.some(member => id(member.staffId) === self)
   const stageInfo = selected && ({
     team_assignment: ['健康规划师', selected.plannerId, '将本次服务派给客户的健管专员。'],
@@ -77,8 +80,14 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
 
   async function load() {
     const result = await staffAPI.expertConsultationCases()
-    setRows(result.data || [])
-    return result.data || []
+    const items = result.data || []
+    const requestedId = new URLSearchParams(window.location.search).get('caseId')
+    if (requestedId && !items.some(item => id(item) === requestedId)) {
+      const requested = await staffAPI.expertConsultationCases({ caseId:requestedId })
+      items.push(...(requested.data || []))
+    }
+    setRows(items)
+    return items
   }
   useEffect(() => {
     load().then(items => {
@@ -147,14 +156,7 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
       <select className="form-input" aria-label="咨询类型" value={filter} onChange={e => setFilter(e.target.value)}><option value="">全部咨询</option><option value="single">专家咨询</option><option value="mdt">MDT</option></select>
       {!hideCreate && ['healthManager', 'familyDoctor', 'healthPlanner', 'superadmin'].includes(staff?.role) && <button className="btn btn-primary" onClick={() => setCreating(!creating)}>＋ 医护端发起</button>}
     </div>
-    {creating && <form className="card" style={{ padding: 20, marginBottom: 20 }} onSubmit={create}>
-      <h3>发起专家咨询 / MDT</h3><PatientPicker value={draft.patientId} onChange={patientId => setDraft({ ...draft, patientId })} />
-      <label>咨询类型<select className="form-input" value={draft.type} onChange={e => setDraft({ ...draft, type: e.target.value })}><option value="single">单次专家咨询</option><option value="mdt">MDT 多学科咨询</option></select></label>
-      {draft.type === 'mdt' && <label>专家人数<select className="form-input" value={draft.expertCount} onChange={e => setDraft({ ...draft, expertCount: Number(e.target.value) })}><option value={2}>2 位</option><option value={3}>3 位</option></select></label>}
-      {textField('本次咨询问题', draft.request, request => setDraft({ ...draft, request }))}
-      <p>医护端发起直接由客户所属健管专员收集资料，不再经过首次派单；不自动产生收费订单。</p>
-      <button className="btn btn-primary" disabled={busy || !draft.patientId || !draft.request.trim()}>提交发起</button>
-    </form>}
+    {creating && <ConsultationCreatePanel initialType="single" onClose={() => setCreating(false)} />}
     {selected && <div className="consultation-selection">
       <button type="button" className="btn btn-secondary" aria-expanded={listOpen} aria-controls="consultation-case-list" onClick={() => setListOpen(value => !value)}>{listOpen ? '收起咨询列表' : `切换咨询（${rows.length} 条）`}</button>
       <strong>{selected.patientId?.name || '客户'} · {selected.type === 'mdt' ? 'MDT 多学科咨询' : '单次专家咨询'}</strong>
@@ -179,8 +181,9 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
           <ConsultationReadStatus consultation={selected} referral={selected.referralId} />
           {selected.referralId && <ConsultationReferralDetail key={selectedId} caseId={selectedId} isExpert={!!assignedExpert} onViewed={() => load().catch(e => setError(e.message))} />}
           {!!selected.linkedDiseases?.length && <p>关联专病档案：{selected.linkedDiseases.map(item => item.name).join('、')}</p>}
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}><p style={{ flex: 1 }}>客户需求：{selected.clientRequest}</p>{(manager || advisor) && ['team_assignment', 'intake', 'advisor', 'planner'].includes(selected.status) && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editingRequest} aria-controls="consultation-request-editor" onClick={() => { setRequestDraft(selected.clientRequest || ''); setEditingRequest(value => !value) }}>{editingRequest ? '收起修改' : '修改需求'}</button>}</div>
-          {editingRequest && <div id="consultation-request-editor" style={{ padding: 12, border: '1px solid #DDE8E1', borderRadius: 8, marginBottom: 12, background: '#F5F8F6' }}><b>修改本次咨询问题</b>{textField('本次咨询问题', requestDraft, setRequestDraft)}<button type="button" className="btn btn-primary btn-sm" disabled={busy || !requestDraft.trim()} onClick={async () => { setBusy(true); setError(''); try { await staffAPI.expertConsultationAction(selectedId, 'edit', { request: requestDraft }); setEditingRequest(false); const items = await load(); const updated = items.find(row => id(row) === selectedId); if (updated) await choose(updated) } catch (e) { setError(e.message) } finally { setBusy(false) } }}>保存修改</button></div>}
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}><p style={{ flex: 1 }}>客户需求：{selected.clientRequest}</p>{canDelete && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={removeSelected}>删除咨询</button>}{canManage && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editingRequest} aria-controls="consultation-request-editor" onClick={() => { setRequestDraft(selected.clientRequest || ''); setEditingRequest(value => !value) }}>{editingRequest ? '收起修改' : canDelete && !selected.referralId ? '编辑咨询' : '修改需求'}</button>}</div>
+          {editingRequest && canDelete && !selected.referralId && <ConsultationCreatePanel editingCase={selected} fixedPatient={selected.patientId} initialType={selected.type} initialRequest={selected.clientRequest} initialDiseaseIds={(selected.linkedDiseases || []).map(item => id(item.recordId))} onClose={() => setEditingRequest(false)} onCreated={async () => { setEditingRequest(false); const items = await load(); const updated = items.find(item => id(item) === selectedId); if (updated) await choose(updated) }} />}
+          {editingRequest && (!canDelete || selected.referralId) && <div id="consultation-request-editor" style={{ padding: 12, border: '1px solid #DDE8E1', borderRadius: 8, marginBottom: 12, background: '#F5F8F6' }}><b>修改本次咨询问题</b>{textField('本次咨询问题', requestDraft, setRequestDraft)}<button type="button" className="btn btn-primary btn-sm" disabled={busy || !requestDraft.trim()} onClick={async () => { setBusy(true); setError(''); try { await staffAPI.expertConsultationAction(selectedId, 'edit', { request: requestDraft }); setEditingRequest(false); const items = await load(); const updated = items.find(row => id(row) === selectedId); if (updated) await choose(updated) } catch (e) { setError(e.message) } finally { setBusy(false) } }}>保存修改</button></div>}
           {selected.status === 'team_assignment' && planner && <div id="consultation-team-actions"><h4>首次派单给健管专员</h4>{[['managerId', 'healthManager', '健管专员']].map(([field, role, label]) => <label key={field} style={{ display: 'block', margin: '10px 0' }}>{label}<select className="form-input" value={form[field] || id(selected[field])} onChange={e => set(field)(e.target.value)}><option value="">请选择</option>{team.filter(person => person.role === role).map(person => <option key={id(person)} value={id(person)}>{person.name}</option>)}</select></label>)}<button className="btn btn-primary" disabled={busy} onClick={() => action('team', form)}>确认派单，由专员开始收集资料</button></div>}
 
           {selected.status === 'intake' && manager && <div id="consultation-intake-actions"><h4>收集资料</h4>{textField('已核实资料及待补事项', form.summary || '', set('summary'))}<b>关联客户已有报告</b>{reports.map(report => <label key={id(report)} style={{ display: 'block', margin: '6px 0' }}><input type="checkbox" checked={(form.reportIds || []).includes(id(report))} onChange={e => set('reportIds')(e.target.checked ? [...(form.reportIds || []), id(report)] : (form.reportIds || []).filter(value => value !== id(report)))} /> {report.title || '未命名报告'} {report.checkDate ? time(report.checkDate) : ''}</label>)}<button className="btn btn-primary" disabled={busy} onClick={() => action('intake', { summary: form.summary, reportIds: form.reportIds || [] })}>提交给健康顾问</button></div>}
@@ -230,7 +233,7 @@ export default function ExpertConsultationsPage({ embedded = false }) {
   return <div className="consultation-hub">
     <header className="hub-header"><div><span className="hub-eyebrow">专业协作</span><h1>专家咨询与 MDT</h1><p>发起咨询、查看进展与持续跟进，在这里完成。</p></div>{canCreate && <button className="btn btn-primary" onClick={() => setCreating(true)}>＋ 发起服务</button>}</header>
     {canPsychology && !psychologist && <div className="hub-tabs" role="tablist" aria-label="咨询服务类型"><button role="tab" aria-selected={!psychology} onClick={() => setParams({})}>专家咨询 / MDT</button><button role="tab" aria-selected={psychology} onClick={() => setParams({ view:'psychology' })}>长期心理咨询</button></div>}
-    {creating && <ConsultationCreatePanel initialType={psychology ? 'psychology' : 'single'} onClose={() => setCreating(false)} onCreated={(type, record) => { setCreating(false); setParams(type === 'psychology' ? { view:'psychology', careId:record._id || record.id } : { caseId:record._id || record.id }) }} />}
+    {creating && <ConsultationCreatePanel initialType={psychology ? 'psychology' : 'single'} onClose={() => setCreating(false)} />}
     {psychology ? <PsychologyPage key={params.get('careId') || 'list'} embedded /> : <StandardExpertConsultationsPage key={params.get('caseId') || 'list'} embedded hideCreate />}
   </div>
 }

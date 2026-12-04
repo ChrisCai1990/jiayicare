@@ -1,4 +1,4 @@
-import ConsultationCreatePanel from '../components/ConsultationCreatePanel'
+import ConsultationCreatePanel, { canStartPatientConsultation } from '../components/ConsultationCreatePanel'
 import MonitoringHistory from '../components/MonitoringHistory'
 import { useEntryView } from '../../../shared/useEntryView'
 import { returnToEntry } from '../../../shared/returnNavigation.mjs'
@@ -918,13 +918,9 @@ function buildDiseaseArchive(user, serviceRecords) {
 
 function DiseaseArchivePanel({ patientId, user, archive, onSaved, onOpenReports, onViewReport, onRevokeReport, toast }) {
   const { staff } = useStaff()
+  const navigate = useNavigate()
   const [creatingConsultation, setCreatingConsultation] = useState(false)
-  const staffId = staff?._id || staff?.id
-  const canStartConsultation = staff?.role === 'superadmin' || (
-    ['healthManager', 'familyDoctor', 'healthPlanner'].includes(staff?.role) && staffId &&
-    [user.assignedHealthManager, user.assignedFamilyDoctor, user.assignedHealthPlanner]
-      .some(owner => String(owner?._id || owner || '') === String(staffId))
-  )
+  const canStartConsultation = canStartPatientConsultation(staff, user)
   const [generatingSummary, setGeneratingSummary] = useState(false)
   const [summaryCoverage, setSummaryCoverage] = useState(null)
   const [summaryError, setSummaryError] = useState('')
@@ -1039,12 +1035,7 @@ function DiseaseArchivePanel({ patientId, user, archive, onSaved, onOpenReports,
   const summaryRows = [['主诉/主要健康诉求', dossier.summary?.chiefComplaint], ['首次发病及建档时病情', dossier.summary?.presentIllness], ['医疗机构检查信息', dossier.summary?.physicalExam], ['相关接触/流行病学信息', dossier.summary?.epidemiologicalHistory], ['医疗机构诊断归档', dossier.summary?.initialDiagnosis], ['医疗机构治疗及用药信息', dossier.summary?.currentMedication]]
   return <>
     {creatingConsultation && <ConsultationCreatePanel initialType="single" fixedPatient={user} fixedDisease={dossier}
-      onClose={() => setCreatingConsultation(false)} onCreated={() => {
-        setCreatingConsultation(false)
-        setView('consultations')
-        toast('咨询已发起，已关联当前专病档案')
-        onSaved()
-      }} />}
+      onClose={() => setCreatingConsultation(false)} />}
     <div className="card disease-workspace" style={{ marginBottom: 16 }}>
       <div className="card-header disease-header"><div><div className="card-title" style={{ color: '#0077B6' }}>专病健康档案</div><div style={{ marginTop: 4, color: '#65776F', fontSize: 12 }}>从首次记录到后续诊疗，持续记录专病管理过程。</div></div><button className="btn btn-secondary btn-sm" onClick={openNewDisease}>＋ 新建专病档案</button></div>
       {names.length === 0 ? <div style={{ padding: 24, textAlign: 'center', color: '#8AA89C' }}>暂无专病健康档案。建立后可持续归档专病健康信息及重要变化。</div> : <div className="card-body">
@@ -1058,7 +1049,7 @@ function DiseaseArchivePanel({ patientId, user, archive, onSaved, onOpenReports,
           {!dossier.consultations?.length && <p>暂无关联的专家咨询。</p>}
           {dossier.consultations?.map(row => <article key={row._id} className="disease-event-card" style={{marginBottom:12, whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>
             <h4>{row.type === 'mdt' ? 'MDT 多学科咨询' : '专家咨询'} · {new Date(row.createdAt).toLocaleDateString('zh-CN')} · {row.status === 'cancelled' ? '已取消' : row.status === 'completed' ? '已完成' : '进行中'}</h4>
-            <p><b>咨询问题　</b>{row.request}</p>
+            <p><b>咨询问题　</b>{row.request}</p><button className="btn btn-secondary btn-sm" onClick={() => navigate('/expert-consultations?caseId=' + row._id)}>打开咨询事项</button>
             {row.replies.map((reply,index) => <div key={index}><b>{reply.expertName || '专家'} · {new Date(reply.at).toLocaleDateString('zh-CN')}</b>
               <p>专家意见　{reply.opinion}</p><p>下一步建议　{reply.nextStep}</p></div>)}
             {!row.replies.length && row.status !== 'cancelled' && <p>尚无专家回复。</p>}
@@ -11716,6 +11707,7 @@ export default function PatientDetailPage() {
         const activeCats = CATS.filter(c => grouped[c].length > 0)
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <MemberConsultations key={id} patient={user} />
             {patientReferrals.length === 0 && (
               <div className="card" style={{ padding: 40, textAlign: 'center', color: '#aaa' }}>暂无转介记录</div>
             )}
@@ -11740,8 +11732,9 @@ export default function PatientDetailPage() {
                       {r.questionList && <div style={{ fontSize:12, color:'#65776F', marginBottom:6 }}>需解决问题：{r.questionList}</div>}
                       {r.expertConsultationCaseId && <ConsultationCorrespondence consultation={r.expertConsultationCaseId} />}
                       {r.expertConsultationCaseId && <ConsultationReadStatus consultation={r.expertConsultationCaseId} referral={r} />}
-                      {r.expertConsultationCaseId && <div style={{ fontSize:12, marginBottom:6 }}><a href={`/expert-consultations?caseId=${r.expertConsultationCaseId?._id || r.expertConsultationCaseId}`} style={{ color:'#176B4D', fontWeight:700 }}>在专家咨询中查看派发、回复与随访进度 →</a></div>}
-                      {['pending', 'rejected'].includes(r.status) && String(r.fromStaffId?._id || r.fromStaffId) === String(staff?._id) && <button className="btn btn-secondary btn-sm" style={{ marginBottom:8 }} onClick={() => { setEditingReferral(r); setShowReferralModal(true) }}>修改／补充资料</button>}
+                      {r.expertConsultationCaseId?.deletedAt && <p>关联咨询已删除</p>}
+                      {r.expertConsultationCaseId && !r.expertConsultationCaseId.deletedAt && <div style={{ fontSize:12, marginBottom:6 }}><a href={`/expert-consultations?caseId=${r.expertConsultationCaseId?._id || r.expertConsultationCaseId}`} style={{ color:'#176B4D', fontWeight:700 }}>在专家咨询中查看派发、回复与随访进度 →</a></div>}
+                      {!r.expertConsultationCaseId?.deletedAt && ['pending', 'rejected'].includes(r.status) && String(r.fromStaffId?._id || r.fromStaffId) === String(staff?._id) && <button className="btn btn-secondary btn-sm" style={{ marginBottom:8 }} onClick={() => { setEditingReferral(r); setShowReferralModal(true) }}>修改／补充资料</button>}
                       {(r.linkedDiseaseSnapshots?.length ? r.linkedDiseaseSnapshots : r.linkedDiseaseSnapshot ? [r.linkedDiseaseSnapshot] : []).map((disease, index) => <div key={index}><b>专病档案：{disease.name}</b><AttachedHealthInfoView info={{ diseaseSummary:disease.summary, diseaseCourse:disease.recentCourseEntries }} /></div>)}
                       {r.attachedHealthInfo && <AttachedHealthInfoView info={r.attachedHealthInfo} />}
                       {r.respondedAt && !(r.responseAnalysis || r.responseOpinion || r.response) && (
@@ -16233,6 +16226,26 @@ const ROLE_LABEL_MAP = {
   tcmDoctor:'中医师', specialist:'专科医师', healthPlanner:'健康规划师', superadmin:'超级管理员',
 }
 
+function MemberConsultations({ patient }) {
+  const { staff } = useStaff()
+  const navigate = useNavigate()
+  const [creating, setCreating] = useState(false)
+  const [rows, setRows] = useState([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    staffAPI.expertConsultationCases({ patientId:patient._id }).then(result => { if (active) setRows(result.data || []) })
+      .catch(err => { if (active) setError(err.message) })
+    return () => { active = false }
+  }, [patient._id])
+  return <section className="card" style={{padding:16}}><h3>专家咨询 / MDT</h3>
+    {canStartPatientConsultation(staff, patient) && <button className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>发起专家咨询</button>}
+    {creating && <ConsultationCreatePanel initialType="single" fixedPatient={patient} onClose={() => setCreating(false)} />}
+    {error && <p role="alert">{error}</p>}
+    {rows.map(row => <p key={row._id}><button className="btn btn-secondary btn-sm" onClick={() => navigate('/expert-consultations?caseId=' + row._id)}>打开咨询事项</button> {new Date(row.createdAt).toLocaleDateString('zh-CN')} · {row.clientRequest}</p>)}
+  </section>
+}
+
 function ReferralEntry(props) {
   const { patientId, consultationCaseId, initialReferral, onClose } = props
   const [context, setContext] = useState(null)
@@ -16267,6 +16280,9 @@ function ReferralEntry(props) {
 
 function ReferralModal({ patientId, patientName, patientUser, staffList, initialReferral, consultationCaseId = '', consultationContext, defaultReferralType = 'internal_collaboration', onClose, onSaved }) {
   const toast = useToast()
+  const { staff } = useStaff()
+  const [creatingExpertCase, setCreatingExpertCase] = useState(false)
+  const canLaunchExpert = !initialReferral && !consultationCaseId && canStartPatientConsultation(staff, patientUser)
   const [savedConsultationDraft,setSavedConsultationDraft] = useState(null)
   const diseaseOptions = Array.isArray(patientUser?.diseaseRecords) ? patientUser.diseaseRecords : []
   const [form, setForm] = useState(() => ({ referralType:initialReferral?.referralType || defaultReferralType, toStaffId:initialReferral?.toStaffId?._id || initialReferral?.toStaffId || '', medicalExpertId:initialReferral?.medicalExpertId?._id || initialReferral?.medicalExpertId || '', reason:initialReferral?.reason || '', content:initialReferral?.content || '', urgency:initialReferral?.urgency || 'normal', linkedDiseaseRecordIds: initialReferral?.linkedDiseaseRecordIds?.length ? initialReferral.linkedDiseaseRecordIds : initialReferral?.linkedDiseaseRecordId ? [initialReferral.linkedDiseaseRecordId] : [], linkedDiseaseRecordId:initialReferral?.linkedDiseaseRecordId || '', linkedDiseaseName:initialReferral?.linkedDiseaseName || '', referralPurpose:initialReferral?.referralPurpose || '', questionList:initialReferral?.questionList || '', requiresConclusion:initialReferral?.requiresConclusion !== false, ...consultationContext?.defaults }))
@@ -16487,6 +16503,9 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
     finally { setSaving(false) }
   }
 
+  if (creatingExpertCase) return <ConsultationCreatePanel initialType="single" fixedPatient={patientUser}
+    initialDiseaseIds={form.linkedDiseaseRecordIds} initialRequest={[form.questionList, form.content].filter(Boolean).join('\n\n') || form.reason}
+    onClose={() => setCreatingExpertCase(false)} />
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="modal" style={{ maxWidth: 500 }}>
@@ -16497,7 +16516,14 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
         {error && <div className="login-err" style={{ margin: '0 20px 8px' }}>⚠️ {error}</div>}
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {consultationContext && <section aria-label="本次咨询资料"><b>已带入本次咨询资料</b><p>请核对会诊问题并选择专家。</p>{consultationContext.reports.length > 0 && <details><summary>随咨询共享的检查单与报告（{consultationContext.reports.length}）</summary><ul>{consultationContext.reports.map(report => <li key={report._id}>{report.title || '未命名资料'}</li>)}</ul></details>}</section>}
-          {!consultationCaseId && <div className="form-group" style={{marginBottom:0}}><label className="form-label">转介类型 *</label><div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}><button type="button" className={`btn ${form.referralType==='internal_collaboration'?'btn-primary':'btn-secondary'}`} onClick={()=>setForm(f=>({...f,referralType:'internal_collaboration',medicalExpertId:''}))}>内部专业协作</button><button type="button" className={`btn ${form.referralType==='external_medical'?'btn-primary':'btn-secondary'}`} onClick={()=>setForm(f=>({...f,referralType:'external_medical',toStaffId:''}))}>外部医疗转介</button></div><div style={{fontSize:11,color:'#8AA89C',marginTop:4}}>{form.referralType==='internal_collaboration'?'选择系统员工，任务由其在线接收和反馈。':'选择医院资源库中的专家；未绑定账号的专家由健康管理人员线下联络并归档结果。'}</div></div>}
+          {!consultationCaseId && <div className="form-group">
+            <label className="form-label">转介类型 *</label>
+            <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
+              <button type="button" className={`btn ${form.referralType === 'internal_collaboration' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'internal_collaboration', medicalExpertId:'' }))}>内部专业协作</button>
+              {canLaunchExpert && <button type="button" className="btn btn-secondary" onClick={() => setCreatingExpertCase(true)}>专家咨询 / MDT 转介</button>}
+              <button type="button" className={`btn ${form.referralType === 'external_medical' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'external_medical', toStaffId:'' }))}>{initialReferral ? '外部医疗转介' : '外部机构转诊'}</button>
+            </div>
+          </div>}
           <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">关联专病（可多选）</label><div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>{diseaseOptions.map(item => <label key={item._id}><input type="checkbox" checked={form.linkedDiseaseRecordIds.map(String).includes(String(item._id))} onChange={e => setForm(f => { const ids = e.target.checked ? [...f.linkedDiseaseRecordIds, String(item._id)] : f.linkedDiseaseRecordIds.filter(id => String(id) !== String(item._id)); return { ...f, linkedDiseaseRecordIds: ids, linkedDiseaseRecordId: ids[0] || '', linkedDiseaseName: diseaseOptions.filter(d => ids.includes(String(d._id))).map(d => d.name).join('、') } })} /> {item.name}</label>)}</div>{!form.linkedDiseaseRecordIds.length && <p>未选专病：待明确／新问题</p>}<div style={{ fontSize: 11, color: '#8AA89C', marginTop: 4 }}>接收方仅可查看本次所选专病的摘要及附带资料。</div></div>
           {form.referralType === 'internal_collaboration' ? <div
             className="form-group"

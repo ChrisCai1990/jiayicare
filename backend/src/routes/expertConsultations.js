@@ -81,6 +81,22 @@ router.post('/mine', userAuth, async (req, res) => {
   res.status(201).json({ success: true, data: { id: row._id, status: row.status } });
 });
 
+async function consultationSelections(body, patient) {
+  const selectedIds = body.linkedDiseaseRecordIds ?? [];
+  if (!Array.isArray(selectedIds) || selectedIds.some(value => typeof value !== 'string' || !valid(value)))
+    return { error: '请选择有效的专病档案' };
+  const diseaseIds = new Set(selectedIds);
+  const linkedDiseases = (patient.diseaseRecords || []).filter(record => diseaseIds.has(id(record)))
+    .map(record => ({ recordId: record._id, name: record.name }));
+  if (linkedDiseases.length !== diseaseIds.size) return { error: '所选专病档案不存在或不属于该客户' };
+  const reportIds = materialIds(body.reportIds);
+  if (!materialSelectionValid(reportIds)) return { error: '所选检查单或报告编号无效或数量过多' };
+  if (reportIds.length && await MedicalReport.countDocuments({ _id: { $in: reportIds }, user: patient._id,
+    documentCategory: { $in: materialCategories } }) !== reportIds.length)
+    return { error: '所选检查单或报告不属于该客户' };
+  return { reportIds, linkedDiseases };
+}
+
 router.post('/staff', staffAuth, async (req, res) => {
   if (!['healthManager', 'familyDoctor', 'healthPlanner', 'superadmin'].includes(req.staff.role))
     return fail(res, 403, '仅健管专员、健康顾问或健康规划师可发起咨询');
@@ -97,18 +113,8 @@ router.post('/staff', staffAuth, async (req, res) => {
   if (req.staff.role !== 'superadmin' && ![patient.assignedHealthManager, patient.assignedFamilyDoctor,
     patient.assignedHealthPlanner].some(staffId => id(staffId) === id(req.staff._id)))
     return fail(res, 403, '只能为本人负责的客户发起咨询');
-  const selectedIds = req.body.linkedDiseaseRecordIds ?? [];
-  if (!Array.isArray(selectedIds) || selectedIds.some(value => typeof value !== 'string' || !valid(value)))
-    return fail(res, 400, '请选择有效的专病档案');
-  const diseaseIds = new Set(selectedIds);
-  const linkedDiseases = (patient.diseaseRecords || []).filter(record => diseaseIds.has(id(record)))
-    .map(record => ({ recordId: record._id, name: record.name }));
-  if (linkedDiseases.length !== diseaseIds.size) return fail(res, 400, '所选专病档案不存在或不属于该客户');
-  const reportIds = materialIds(req.body?.reportIds);
-  if (!materialSelectionValid(reportIds)) return fail(res, 400, '所选检查单或报告编号无效或数量过多');
-  if (reportIds.length && await MedicalReport.countDocuments({ _id: { $in: reportIds }, user: patient._id,
-    documentCategory: { $in: materialCategories } }) !== reportIds.length)
-    return fail(res, 400, '所选检查单或报告不属于该客户');
+  const { linkedDiseases, reportIds, error } = await consultationSelections(req.body, patient);
+  if (error) return fail(res, 400, error);
   const managerId = patient.assignedHealthManager;
   if (!managerId || !await Admin.exists({ _id: managerId, tenantId: req.staff.tenantId, role: 'healthManager', staffStatus: 'active' }))
     return fail(res, 409, '客户所属健管专员资料异常，请先修正客户归属后发起');
@@ -147,7 +153,7 @@ router.get('/mine/experts', userAuth, async (req, res) => {
 });
 
 router.get('/mine', userAuth, async (req, res) => {
-  const rows = await Case.find({ patientId: req.user._id }).sort({ createdAt: -1 }).limit(100).lean();
+  const rows = await Case.find({ patientId: req.user._id, deletedAt: null }).sort({ createdAt: -1 }).limit(100).lean();
   res.json({ success: true, data: rows.map(row => ({ id: row._id, orderId: row.orderId, type: row.type, status: effectiveStatus(row),
     clientRequest: row.clientRequest, meetingUrl: row.meetingUrl, scheduledAt: row.members[0]?.startAt || null,
     managementPath: row.status === 'completed' ? row.reconciliation : '', followupPlan: row.status === 'completed' ? row.followupPlan : '' })) });
@@ -159,6 +165,15 @@ router.get('/staff', staffAuth, async (req, res) => {
     { plannerId: req.staff._id }, { 'members.staffId': req.staff._id },
     ...(req.staff.role === 'healthPlanner' ? [{ status: 'team_assignment', plannerId: null, initiationSource: { $ne: 'staff' } }] : []),
   ] };
+  filter.deletedAt = null;
+  if (req.query?.patientId) {
+    if (!valid(req.query.patientId)) return fail(res, 400, '客户编号无效');
+    filter.patientId = req.query.patientId;
+  }
+  if (req.query?.caseId) {
+    if (!valid(req.query.caseId)) return fail(res, 400, '咨询编号无效');
+    filter._id = req.query.caseId;
+  }
   const rows = await Case.find(filter).sort({ createdAt: -1 }).limit(200)
     .populate('patientId', 'name phone').populate('referralId', referralFields)
     .populate('managerId advisorId plannerId', 'name role')
@@ -254,14 +269,45 @@ router.get('/staff/:id/referrals', staffAuth, async (req, res) => {
     (!item.expertConsultationCaseId || id(item.expertConsultationCaseId) === id(row._id)) && eligibleIds.has(id(item.medicalExpertId))) });
 });
 
+const canEditCase = (row, staff) => assigned(row, staff, 'managerId') || assigned(row, staff, 'advisorId')
+  || (row.initiationSource === 'staff' && id(row.initiatedByStaff) === id(staff._id));
+const beforeDispatch = row => ['team_assignment', 'intake', 'advisor', 'planner'].includes(row.status) && !row.members?.length;
+
+router.post('/staff/:id/delete', staffAuth, async (req, res) => {
+  const row = valid(req.params.id) && await Case.findById(req.params.id);
+  if (!row || row.deletedAt) return fail(res, 404, '咨询事项已删除或不存在');
+  if (!canEditCase(row, req.staff)) return fail(res, 403, '仅发起人、负责健管专员或健康顾问可删除咨询');
+  if (row.orderId || row.initiationSource !== 'staff' || !beforeDispatch(row)) return fail(res, 409, '仅可删除尚未推送专家的医护端自建咨询');
+  if (req.body.expectedVersion !== row.__v) return fail(res, 409, '事项已有更新，请刷新核对后删除');
+  row.status = 'cancelled';
+  row.deletedAt = new Date();
+  event(row, 'staff_deleted', req.staff._id);
+  await row.save();
+  res.json({ success: true });
+});
+
 router.post('/staff/:id/edit', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
   if (!row) return fail(res, 404, '咨询服务不存在');
-  if (!assigned(row, req.staff, 'managerId') && !assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健管专员或健康顾问可修改咨询需求');
+  if (!canEditCase(row, req.staff)) return fail(res, 403, '仅发起人、负责健管专员或健康顾问可修改咨询需求');
   if (!['team_assignment', 'intake', 'advisor', 'planner'].includes(row.status)) return fail(res, 409, '专家已派发，不能直接修改客户需求');
   const request = text(req.body?.request, 1500);
   if (!request) return fail(res, 400, '请填写本次咨询问题');
-  if (request !== row.clientRequest) {
+  const editDetails = req.body.type !== undefined;
+  if (editDetails) {
+    if (row.orderId || row.referralId || row.initiationSource !== 'staff' || !beforeDispatch(row)) return fail(res, 409, '当前阶段仅支持修改需求');
+    if (req.body.expectedVersion !== row.__v) return fail(res, 409, '事项已有更新，请刷新后重试');
+    if (!['single','mdt'].includes(req.body.type) || (req.body.type === 'mdt' && ![2,3].includes(Number(req.body.expertCount)))) return fail(res, 400, '咨询类型或专家人数无效');
+    const patient = await User.findOne({ _id: row.patientId, tenantId: row.tenantId, isDeleted: { $ne: true } }).select('diseaseRecords._id diseaseRecords.name');
+    if (!patient) return fail(res, 404, '客户不存在');
+    const selections = await consultationSelections(req.body, patient);
+    if (selections.error) return fail(res, 400, selections.error);
+    row.type = req.body.type;
+    row.specificationLabel = row.type === 'mdt' ? Number(req.body.expertCount) + '位专家' : '';
+    row.linkedDiseases = selections.linkedDiseases;
+    row.materialReportIds = selections.reportIds;
+  }
+  if (editDetails || request !== row.clientRequest) {
     event(row, 'request_updated', req.staff._id, `原需求：${text(row.clientRequest, 220)}；新需求：${text(request, 220)}`);
     row.clientRequest = request;
     if (['advisor', 'planner'].includes(row.status)) {
