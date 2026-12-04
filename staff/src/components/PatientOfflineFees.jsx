@@ -110,7 +110,7 @@ function FeeHandoff({ patientId, fee, index, onCancel, onSaved }) {
         <option value="">{people === null ? '正在加载…' : people.length ? '请选择接手人' : '暂无其他在岗同岗位员工'}</option>
         {(people || []).map(person => <option key={person._id} value={person._id}>{person.name}</option>)}
       </select></label>
-      <label>转交金额（元）<input className="form-input" name="amount" type="number" required step="0.01" min="0.01" max={share.amountFen / 100} defaultValue={(share.amountFen / 100).toFixed(2)} /></label>
+      <label>转交金额（元）<input className="form-input" name="amount" type="number" required step="0.01" min={share.amountFen ? 0.01 : 0} readOnly={share.amountFen === 0} max={share.amountFen / 100} defaultValue={(share.amountFen / 100).toFixed(2)} /></label>
       <label>调整原因<input className="form-input" name="reason" required maxLength={300} /></label>
     </fieldset>
     <p className="offline-fees__metadata">转交部分金额时，余额保留在原归属项。</p>
@@ -120,8 +120,8 @@ function FeeHandoff({ patientId, fee, index, onCancel, onSaved }) {
   </form>
 }
 
-function FeeAdjustmentPanel({ patientId, fee, onCancel, onSaved }) {
-  const [mode, setMode] = useState('promotion')
+function FeeAdjustmentPanel({ patientId, fee, initialMode, onCancel, onSaved }) {
+  const [mode, setMode] = useState(initialMode)
   const shares = fee.recorderShares || []
   const [index, setIndex] = useState(() => shares.findIndex(row => row.adjustable))
   const props = { patientId, fee, onCancel, onSaved }
@@ -286,20 +286,23 @@ export default function PatientOfflineFees({ patientId, onTotal }) {
         <div className="offline-fees__row"><strong>{[row.item, row.specificationLabel].filter(Boolean).join(' · ')}</strong><span className="offline-fees__amount">实收 ¥{(row.amountFen / 100).toFixed(2)}</span></div>
         <div className="offline-fees__metadata"><span>{row.paidOn}</span><span>{row.method}</span></div>
         <div className="offline-fees__attribution"><b>推广金额归属</b><span>{personLabel({ name: row.promoterName || row.recorderName || '姓名未记录', role: row.promoterRole })}</span><strong>¥{(row.amountFen / 100).toFixed(2)}</strong>
-          {row.promoterId && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editing === row._id}
-            onClick={() => setEditing(row._id)}>调整收费归属</button>}
+          {row.promoterId && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editing?.id === row._id}
+            onClick={() => setEditing({ id: row._id, mode: 'promotion' })}>调整收费归属</button>}
         </div>
-        {editing === row._id && <FeeAdjustmentPanel key={row._id} patientId={patientId} fee={row} onCancel={() => setEditing(null)} onSaved={updated => {
-          setRows(previous => previous.map(old => old._id === updated._id ? updated : old))
-          setEditing(null)
-        }} />}
         {row.recorderShares?.length > 0 ? <div className="offline-fees__split-table"><table>
-          <caption>整笔收费归属明细</caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th></tr></thead>
+          <caption><span className="offline-fees__caption-actions">整笔收费归属明细
+            <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editing?.id === row._id}
+              onClick={() => setEditing({ id: row._id, mode: 'amounts' })}>编辑业务归属</button>
+          </span></caption><thead><tr><th>业务归属</th><th>归属人／单位</th><th>比例</th><th>分摊金额</th></tr></thead>
           <tbody>{row.recorderShares.map((share, index) => <tr key={index}><td>{share.label}</td><td>{share.recipient}</td>
             <td>{share.percent.toFixed(2)}%</td><td>¥{(share.amountFen / 100).toFixed(2)}</td></tr>)}</tbody>
         </table></div> : <div className="offline-fees__attribution"><b>业务归属</b>
           {row.attributionLabels?.length ? row.attributionLabels.map(label => <span key={label}>{label}</span>) : '暂无归属记录'}
         </div>}
+        {editing?.id === row._id && <FeeAdjustmentPanel key={editing.mode} initialMode={editing.mode} patientId={patientId} fee={row} onCancel={() => setEditing(null)} onSaved={updated => {
+          setRows(previous => previous.map(old => old._id === updated._id ? updated : old))
+          setEditing(null)
+        }} />}
         {!!row.promotionHistory?.length && <details className="offline-fees__detail"><summary>推广更正记录（{row.promotionHistory.length}）</summary>
           {[...row.promotionHistory].reverse().map((log, index) => <p key={index}>{new Date(log.at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })} · {personLabel({ name: log.fromName || '姓名未记录', role: log.fromRole })} → {personLabel({ name: log.toName || '姓名未记录', role: log.toRole })}<br />{log.reason} · 操作人 {log.actorName || '姓名未记录'}</p>)}
         </details>}

@@ -204,7 +204,7 @@ test('recorder can hand off part then all of a personal share with conflict prot
   t.mock.method(require('../src/models/Admin'), 'findOne', query => {
     assert.equal(query.role, 'nutritionist');
     assert.deepEqual(query.tenantId, tenantId);
-    return { select: () => ({ lean: async () => ({ _id: nextId, role: 'nutritionist', name: '接手人' }) }) };
+    return { select: () => ({ lean: async () => ({ _id: query._id, role: 'nutritionist', name: String(query._id) === String(nextId) ? '接手人' : '原负责人' }) }) };
   });
   t.mock.method(Fee, 'findOneAndUpdate', (query, update) => ({ lean: async () => {
     assert.deepEqual(query.handoffRevision, fee.handoffRevision || { $in: [null, 0] });
@@ -212,9 +212,9 @@ test('recorder can hand off part then all of a personal share with conflict prot
     return fee;
   } }));
   const route = build({ getVisiblePlanPatientIds: async () => [patientId] }).stack.find(layer => layer.route.methods.post && layer.route.path.endsWith('/handoff')).route;
-  async function move(amountFen, revision, actor = recorder) {
+  async function move(amountFen, revision, actor = recorder, toId = nextId) {
     const req = { staff: { _id: actor, tenantId, name: '经办人' }, params: { id: String(patientId), feeId: 'receipt', index: '0' },
-      body: { amountFen, revision, toId: String(nextId), reason: '服务交接' } };
+      body: { amountFen, revision, toId: String(toId), reason: '服务交接' } };
     const res = { code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
     for (const entry of route.stack.slice(2)) {
       let advance = false;
@@ -224,6 +224,7 @@ test('recorder can hand off part then all of a personal share with conflict prot
     return res;
   }
   assert.equal((await move(100000, 0, old)).code, 403);
+  assert.equal((await move(0, 0)).code, 400);
   assert.equal((await move(100000, 0)).code, 200);
   assert.deepEqual(fee.allocations.map(a => a.amountFen), [340000, 100000]);
   assert.equal((await move(100000, 0)).code, 409);
@@ -249,5 +250,12 @@ test('recorder can hand off part then all of a personal share with conflict prot
   assert.equal((await adjust([0, 100000, 580000], 2)).code, 200);
   assert.deepEqual(fee.businessAllocations.map(r => r.amountFen), [0, 100000, 580000]);
   assert.deepEqual(fee.allocations.map(a => [String(a.staffId), a.amountFen]), [[String(nextId), 100000]]);
+  assert.equal((await move(0, 3, recorder, old)).code, 200);
+  assert.deepEqual(fee.businessAllocations.map(r => r.amountFen), [0, 100000, 580000]);
+  assert.equal(String(fee.businessAllocations[0].staffId), String(old));
+  const audit = fee.handoffs.at(-1);
+  assert.deepEqual([audit.fromName, audit.toName, audit.amountFen, audit.reason, audit.actorName],
+    ['接手人', '原负责人', 0, '服务交接', '经办人']);
+  assert.ok(audit.at instanceof Date);
 
 });

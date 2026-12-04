@@ -64,3 +64,4 @@
 .offline-fees__adjust-tabs button[aria-pressed=true] { background: #1e6b50; color: white; }
 .offline-fees__adjust-panel .offline-fees__form { padding: 0; border: 0; }
 .offline-fees__share-picker { display: grid; gap: 4px; max-width: 420px; font-size: 13px; }
+.offline-fees__caption-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }

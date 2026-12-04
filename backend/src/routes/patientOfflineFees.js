@@ -267,7 +267,7 @@ module.exports = ({ getVisiblePlanPatientIds }) => {
       const { toId, amountFen, reason, revision } = req.body || {};
       if (revision !== (fee.handoffRevision || 0)) return res.status(409).json({ message: '归属已更新，请刷新后重试' });
       if (!mongoose.isObjectIdOrHexString(toId) || String(toId) === String(row.staffId) || !Number.isSafeInteger(amountFen)
-          || amountFen <= 0 || amountFen > row.amountFen || typeof reason !== 'string' || !reason.trim() || reason.length > 300)
+          || amountFen < (row.amountFen === 0 ? 0 : 1) || amountFen > row.amountFen || typeof reason !== 'string' || !reason.trim() || reason.length > 300)
         return res.status(400).json({ message: '请核对接手人、转交金额和原因' });
       const person = await require('../models/Admin').findOne({ ...candidateFilter(req), _id: toId }).select('name role').lean();
       if (!person) return res.status(400).json({ message: '请选择本机构在岗的同岗位员工' });
