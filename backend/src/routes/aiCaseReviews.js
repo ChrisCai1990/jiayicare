@@ -992,13 +992,15 @@ router.patch('/patients/:patientId/ai-case-reviews/:topicId/conclusion', staffAu
     const targetLogic = require('../utils/caseReviewManagementTargets');
     try { managementTargets = targetLogic.normalizeTargets(req.body.managementTargets ?? topic.conclusion?.managementTargets ?? []); }
     catch (error) { return res.status(400).json({ success: false, message: error.message }); }
-    if (topic.annualPlanYear) {
+    const skipAnnualTargets = topic.annualPlanYear && !managementTargets.length
+      && !require('../../../shared/annualGoalRequirement.cjs').requiresAnnualGoals(user);
+    if (topic.annualPlanYear && !skipAnnualTargets) {
       try { targetLogic.validateAnnualTargets(topic.concerns, managementTargets); }
       catch (error) { return res.status(409).json({ success: false, message: error.message }); }
     }
     // The current issue discussion and individually confirmed targets are enough
     // to build a fresh summary; an older or absent summary must not block approval.
-    const content = annualConclusionStale ? targetLogic.conclusionFromTargets(managementTargets)
+    const content = annualConclusionStale && !skipAnnualTargets ? targetLogic.conclusionFromTargets(managementTargets)
       : suppliedContent || targetLogic.conclusionFromTargets(managementTargets);
     if (!content) return res.status(400).json({ success: false, message: '请填写阶段性结论，或至少一条完整的管理目标与干预重点' });
     const structured = toStructuredAssessment(content, topic.title);

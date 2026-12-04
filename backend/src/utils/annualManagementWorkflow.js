@@ -1,3 +1,4 @@
+const { requiresAnnualGoals } = require('../../../shared/annualGoalRequirement.cjs');
 const User = require('../models/User');
 const AnnualPlan = require('../models/AnnualPlan');
 const ServicePackage = require('../models/ServicePackage');
@@ -53,14 +54,15 @@ function project(patient, year, plans, reports, now = new Date(), aiReviews = []
     || require('./annualStandardGoals').fromPlan(plan).length);
   const goalRows = require('../../../shared/annualGoalSchedule.cjs').annualGoals(plan?.moduleData);
   const incomplete = goalRows.filter(row => !String(row.goal || '').trim() || !row.date);
-  const missingPilotGoals = planConfirmed && require('./annualFlowPilot').enabledForPlan(plan) && (!hasGoals || incomplete.some(row => row.issueId && !row.issueId.startsWith('visit:')));
-  const draftWithoutGoals = plan && !planReleased && (!hasGoals || incomplete.length > 0);
+  const goalsRequired = requiresAnnualGoals(patient);
+  const missingPilotGoals = goalsRequired && planConfirmed && require('./annualFlowPilot').enabledForPlan(plan) && (!hasGoals || incomplete.some(row => row.issueId && !row.issueId.startsWith('visit:')));
+  const draftWithoutGoals = goalsRequired && plan && !planReleased && (!hasGoals || incomplete.length > 0);
   const step = pending.length ? 'interpretation' : !hasCurrentExam && !planReleased ? 'preparation'
     : missingPilotGoals ? 'goals' : planReleased ? 'execution' : plan ? (draftWithoutGoals ? 'goals' : 'plan')
-      : screeningConfirmed ? 'goals' : 'screening';
+      : screeningConfirmed ? (goalsRequired ? 'goals' : 'plan') : 'screening';
   const label = { preparation: '年度资料待准备', interpretation: '年度报告待解读', screening: '当前筛查待核对',
     goals: '年度目标待确认', plan: plan?.pushedAt ? '年度方案待确认' : '年度方案待审核', execution: '年度管理执行与随访' }[step];
-  const details = steps.map(item => ({ key: item[0], label: item[1], link: stepLink(id, year, item),
+  const details = steps.filter(item => goalsRequired || item[0] !== 'goals').map(item => ({ key: item[0], label: item[1], link: stepLink(id, year, item),
     status: item[0] === 'preparation' ? hasCurrentExam ? 'complete' : step === 'preparation' ? 'active' : 'waiting'
       : item[0] === 'interpretation' ? pending.length ? 'pending' : currentReports.length ? 'complete' : 'waiting'
       : item[0] === 'screening' ? screeningConfirmed ? 'complete' : step === 'screening' ? 'active' : 'available'
@@ -95,7 +97,7 @@ async function load(staff, now = new Date(), deps = {}, onlyPatientId = '', incl
     ...(staff.role === 'healthManager' ? { assignedHealthManager: staff._id } : {}),
     ...(staff.tenantId ? { tenantId: staff.tenantId } : {}) };
   const users = await (deps.User || User).find(filter)
-    .select('_id name membershipTier servicePackage clientBrand enterpriseId serviceStartDate serviceExpiry createdAt tenantId assignedFamilyDoctor aiHealthSummary').lean();
+    .select('_id name memberType membershipTier servicePackage clientBrand enterpriseId serviceStartDate serviceExpiry createdAt tenantId assignedFamilyDoctor aiHealthSummary').lean();
   if (!users.length) return [];
   const [plans, packages] = await Promise.all([
     (deps.AnnualPlan || AnnualPlan).find({ patientId: { $in: users.map(user => user._id) } })

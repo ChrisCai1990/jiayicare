@@ -158,7 +158,9 @@ function StageWorkflow({ assessment }) {
   </div>
 }
 
-export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all', onNavigate }) {
+import goalRequirement from '../../../shared/annualGoalRequirement.cjs'
+
+export default function AiCaseReviewPanel({ patient, patientId, staff, toast, mode = 'all', onNavigate }) {
   const [cyclePilot,setCyclePilot]=useState(false)
   const [cycleRestored,setCycleRestored]=useState(false)
   useEffect(()=>{setCyclePilot(false);setCycleRestored(false);managementReviewAPI.get(patientId).then(r=>{setCyclePilot(r.enabled===true);setCycleRestored(r.restored===true)}).catch(()=>{})},[patientId])
@@ -200,7 +202,8 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
   const includedAnnualConcerns = active?.annualPlanYear ? (active.concerns || []).filter(row => isActiveAnnualConcern(row) && !isEvidenceConcern(row) && row.status === 'included') : []
   const completeManagementTargets = managementTargets.length > 0 && managementTargets.every(row => row.goal?.trim() && row.focus?.trim())
     && (!active?.annualPlanYear || (managementTargets.length === includedAnnualConcerns.length && includedAnnualConcerns.every(concern => managementTargets.filter(row => row.issueId === concern.id).length === 1)))
-  const annualTargetsReady = !active?.annualPlanYear || (includedAnnualConcerns.length === 0 ? managementTargets.length === 0 : completeManagementTargets)
+  const optionalAnnualTargets = active?.annualPlanYear && !goalRequirement.requiresAnnualGoals(patient)
+  const annualTargetsReady = (optionalAnnualTargets && !managementTargets.length) || !active?.annualPlanYear || (includedAnnualConcerns.length === 0 ? managementTargets.length === 0 : completeManagementTargets)
   const lastAnnualAiAt = active?.annualPlanYear ? (active.messages || []).filter(message => message.role === 'ai').at(-1)?.createdAt : null
   const annualDiscussionStale = !!active?.annualPlanYear && !!active.concernsUpdatedAt && (!lastAnnualAiAt || new Date(lastAnnualAiAt) <= new Date(active.concernsUpdatedAt))
   const annualConclusionStale = !!active?.annualPlanYear && !!active.concernsUpdatedAt && (!active.conclusion?.generatedAt || new Date(active.conclusion.generatedAt) < new Date(active.concernsUpdatedAt))
@@ -273,7 +276,7 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
     if (active?.annualPlanYear) setHeaderExpanded(true)
     const savedTargets = active?.conclusion?.managementTargets || []
     const included = active?.annualPlanYear ? (active.concerns || []).filter(row => isActiveAnnualConcern(row) && !isEvidenceConcern(row) && row.status === 'included') : []
-    setManagementTargets(active?.annualPlanYear && (savedTargets.length !== included.length || included.some(concern => !savedTargets.some(row => row.issueId === concern.id)))
+    setManagementTargets(active?.annualPlanYear && !optionalAnnualTargets && (savedTargets.length !== included.length || included.some(concern => !savedTargets.some(row => row.issueId === concern.id)))
       ? included.map(concern => {
         const saved = savedTargets.find(row => String(row.issueId) === String(concern.id))
         return { issueId: concern.id, goal: saved?.goal || '', focus: saved?.focus || '', nutritionRelevant: saved?.nutritionRelevant === true || ['nutrition', 'both'].includes(concern.pathway) }
@@ -281,7 +284,7 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
       : savedTargets)
     setTargetChangeNote('')
     setTimeout(() => { if (chatRef.current) chatRef.current.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' }) }, 30)
-  }, [active?._id, active?.messages?.length, active?.concernsUpdatedAt, active?.conclusion?.generatedAt])
+  }, [active?._id, active?.messages?.length, active?.concernsUpdatedAt, active?.conclusion?.generatedAt, optionalAnnualTargets])
 
   const createTopic = async () => {
     if (!form.title.trim()) return toast('请输入研判主题', 'error')
@@ -679,11 +682,12 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
 
       {!!active.messages?.length && <div className="card"><div className="card-header"><div className="card-title">{active.annualPlanYear ? '年度管理项目（来自已纳入的问题）' : '阶段性结论（当前有效信息）'}</div><button className="btn btn-secondary btn-sm" disabled={busy} onClick={generateConclusion}>{active.annualPlanYear ? 'AI起草并标准化目标' : 'AI整理结论'}</button></div><div className="card-body">
         {(annualConclusionStale || annualDiscussionStale) && <div role="alert" style={{ padding: 10, marginBottom: 10, borderRadius: 8, background: '#FFF4E5', color: '#8A5414' }}>{annualDiscussionStale ? '问题去向已调整，请先在上方按当前问题更新完整年度研判，再整理目标。' : '阶段性结论尚未按当前问题生成；可核对下方逐项目标后直接确认，系统将据此整理结论摘要。'}</div>}
-        {active.annualPlanYear ? <details style={{ marginBottom: 12 }}><summary style={{ cursor: 'pointer', color: '#52685D' }}>查看阶段性讨论摘要与完整结论</summary><div style={{ marginTop: 10 }}><StructuredAssessment data={active.conclusion?.structured} /><textarea className="form-input" rows={10} value={conclusionText} onChange={e => setConclusionText(e.target.value)} placeholder="AI整理后由健康顾问复核确认" /></div></details> : <><StructuredAssessment data={active.conclusion?.structured} /><textarea className="form-input" rows={10} value={conclusionText} onChange={e => setConclusionText(e.target.value)} placeholder="AI整理后由健康顾问复核确认；只有已确认结论会进入管理方案上下文。" /></>}
+        {active.annualPlanYear && !optionalAnnualTargets ? <details style={{ marginBottom: 12 }}><summary style={{ cursor: 'pointer', color: '#52685D' }}>查看阶段性讨论摘要与完整结论</summary><div style={{ marginTop: 10 }}><StructuredAssessment data={active.conclusion?.structured} /><textarea className="form-input" rows={10} value={conclusionText} onChange={e => setConclusionText(e.target.value)} placeholder="AI整理后由健康顾问复核确认" /></div></details> : <><StructuredAssessment data={active.conclusion?.structured} /><textarea className="form-input" rows={10} value={conclusionText} onChange={e => setConclusionText(e.target.value)} placeholder="AI整理后由健康顾问复核确认；只有已确认结论会进入管理方案上下文。" /></>}
         {!isStageAssessmentTopic && <div style={{ marginTop: 14, padding: 12, background: '#F4F8F5', borderRadius: 8 }}>
           <div style={{ fontWeight: 700 }}>{active.annualPlanYear ? `已纳入年度管理的项目（${includedAnnualConcerns.length}项）` : '管理目标与干预重点'}</div>
           <div style={{ fontSize: 12, color: '#62776A', margin: '4px 0 10px' }}>{active.annualPlanYear ? 'AI按已纳入问题和讨论内容逐项起草；健康顾问核对修改后确认，只有确认版本进入年度方案。' : '逐条确认后带入对应方案；勾选“营养相关”的条目也会带给营养师。数值尚未核实时可写方向，由对应专业人员核实基线和阶段目标。'}</div>
           {active.conclusion?.targetChangeNote && <div style={{ fontSize: 12, color: '#52685D', marginBottom: 8 }}>本版调整说明：{active.conclusion.targetChangeNote}</div>}
+          {optionalAnnualTargets && <p>本会员可只确认研判结论。{managementTargets.length > 0 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setManagementTargets([])}>本次跳过管理目标</button>}</p>}
           {managementTargets.map((row, index) => <div key={row.issueId || index} style={{ marginBottom: 10 }}>
             {active.annualPlanYear && <div style={{ fontWeight: 600, marginBottom: 5 }}>{includedAnnualConcerns.find(item => item.id === row.issueId)?.title || '请重新整理：目标未关联已纳入的问题'}</div>}
             <div style={{ display: 'grid', gridTemplateColumns: active.annualPlanYear ? '1fr 1fr auto' : '1fr 1fr auto auto', gap: 8, alignItems: 'start' }}>
@@ -699,7 +703,7 @@ export default function AiCaseReviewPanel({ patientId, staff, toast, mode = 'all
         </div>}
         {!!pendingAnnualConcerns.length && <div role="alert" style={{ marginTop: 10, padding: 10, borderRadius: 8, background: '#FFF4E5', color: '#8A5414', fontSize: 13 }}>确认前还有 {pendingAnnualConcerns.length} 项年度问题待核实。<button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 8 }} onClick={() => { const first = document.getElementById(`annual-concern-${pendingAnnualConcerns[0].id}`); if (first) { first.open = true; first.scrollIntoView({ behavior: 'smooth', block: 'center' }) } }}>查看第一项</button></div>}
         {!!incompleteAnnualTargets.length && <div role="alert" style={{ marginTop: 10, color: '#8A5414', fontSize: 13 }}>还需补齐 {incompleteAnnualTargets.length} 项的目标或干预重点：{incompleteAnnualTargets.map(row => includedAnnualConcerns.find(item => item.id === row.issueId)?.title || '未关联问题').join('、')}。</div>}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}><span style={{ fontSize: 12, color: active.conclusion?.status === 'confirmed' ? '#16845B' : '#8AA89C' }}>{isStageAssessmentTopic ? '研判结论仅供参考；正式阶段评估必须使用上方专业审核流程' : active.conclusion?.status === 'confirmed' ? `已由${active.conclusion.confirmedByName || '健康顾问'}确认` : '草稿不会进入任何正式方案'}{!conclusionText.trim() && completeManagementTargets ? '；将根据已填目标生成结论摘要' : ''}</span>{!isStageAssessmentTopic && ['familyDoctor', 'superadmin'].includes(staff?.role) && <button className="btn btn-primary btn-sm" disabled={busy || !annualTargetsReady || (!conclusionText.trim() && !completeManagementTargets)} onClick={confirmConclusion}>{active.annualPlanYear ? '确认年度管理项目与目标' : `确认并用于${active.templateSnapshot?.target || '对应方案'}`}</button>}</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}><span style={{ fontSize: 12, color: active.conclusion?.status === 'confirmed' ? '#16845B' : '#8AA89C' }}>{isStageAssessmentTopic ? '研判结论仅供参考；正式阶段评估必须使用上方专业审核流程' : active.conclusion?.status === 'confirmed' ? `已由${active.conclusion.confirmedByName || '健康顾问'}确认` : '草稿不会进入任何正式方案'}{!conclusionText.trim() && completeManagementTargets ? '；将根据已填目标生成结论摘要' : ''}</span>{!isStageAssessmentTopic && ['familyDoctor', 'superadmin'].includes(staff?.role) && <button className="btn btn-primary btn-sm" disabled={busy || !annualTargetsReady || (!conclusionText.trim() && !completeManagementTargets)} onClick={confirmConclusion}>{optionalAnnualTargets ? '确认年度研判结论' : active.annualPlanYear ? '确认年度管理项目与目标' : `确认并用于${active.templateSnapshot?.target || '对应方案'}`}</button>}</div>
       </div></div>}
     </div> : <div className="card"><div className="card-body" style={{ padding: 60, textAlign: 'center', color: '#8AA89C' }}>请先新建一个研判主题</div></div>}
     </>}

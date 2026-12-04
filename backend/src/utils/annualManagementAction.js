@@ -41,10 +41,10 @@ function normalizeTiming(timing = {}, direction = '') {
     frequency: mode === 'rolling' ? frequency : '', ...(intervalBased ? { dateBasis: 'interval', anchorDate, intervalMonths } : {}) };
 }
 
-function normalizeAction(input = {}, reviewPlan = { kind: 'none' }) {
+function normalizeAction(input = {}, reviewPlan = { kind: 'none' }, goalsRequired = true) {
   const goal = String(input.goal || '').trim();
   const action = String(input.action || '').trim();
-  if (!goal || goal.length > 240) fail('请填写240字以内的管理目标');
+  if ((goalsRequired && !goal) || goal.length > 240) fail('请填写240字以内的管理目标');
   if (action.length > 400) fail('下一步行动不能超过400字');
   const directions = input.directions || [input.direction].filter(Boolean);
   if (input.directionTimings !== undefined) {

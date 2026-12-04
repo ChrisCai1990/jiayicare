@@ -1,4 +1,5 @@
 import nutritionMetricRules from '../../../shared/nutritionComparisonMetrics.cjs'
+import goalRequirement from '../../../shared/annualGoalRequirement.cjs'
 import SpecialtyConcernButton from '../components/SpecialtyConcernButton'
 import ProfessionalAssessmentFields from '../components/ProfessionalAssessmentFields'
 import DateField from '../../../shared/DateField.jsx'
@@ -1133,6 +1134,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
     if (!data || data.enabled === false) return false
     return entry.def.multi ? (data.records || []).length > 0 : data.enabled !== false && (data.enabled === true || entry.def.fields.some(field => data[field.key] !== undefined && data[field.key] !== '' && data[field.key] !== false))
   })
+  const goalsRequired = goalRequirement.requiresAnnualGoals(patient)
   const managementTargets = moduleData.management_targets?.records || []
   const nutritionScreeningIssues = managementTargets.filter(row => row.sourceGoals?.includes('营养评估') || row.sourceGoal === '营养评估')
   const nutritionSummary = nutritionMetricRules.nutritionSummary({ moduleData })
@@ -1168,7 +1170,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
       {action.key === 'annual_checkup' ? <>体检机构：{action.record.institution || '待确认'} · 服务方式：{{ reminder: '仅提醒', single: '方案定制＋机构安排', managed: '体检一站式服务' }[action.record.serviceMode || 'reminder']}</> : <>{action.record.hospital && `医院：${action.record.hospital} · `}{action.record.department && `科室：${action.record.department} · `}{action.record.reviewItems?.length ? `检查：${action.record.reviewItems.join('、')}` : action.record.items || action.record.reason || '安排待核对'}</>}
     </div>
     if (annualPilot && pushedAt && canEdit && ['medical_treatment', 'specialist_collab', 'checkup_completion', 'abnormal_followup', 'vaccine', 'nutrition_assessment', 'annual_checkup'].includes(action.key) && plansByType[planType])
-      return <AnnualPlanRevision key={`${action.key}:${action.index}`} pilot inlineItem={{ key: action.key, target: action.index }} defaultGoal={goalForAction(action)} patientId={id} plan={plansByType[planType]} staffList={staffList} assignedManagerId={patient?.assignedHealthManager?._id || patient?.assignedHealthManager || ''} toast={toast} onSaved={saved => { setPlansByType(prev => ({ ...prev, [planType]: saved })); setModuleData(saved.moduleData || {}); setRemotePlanChanged(false) }} />
+      return <AnnualPlanRevision goalsRequired={goalsRequired} key={`${action.key}:${action.index}`} pilot inlineItem={{ key: action.key, target: action.index }} defaultGoal={goalForAction(action)} patientId={id} plan={plansByType[planType]} staffList={staffList} assignedManagerId={patient?.assignedHealthManager?._id || patient?.assignedHealthManager || ''} toast={toast} onSaved={saved => { setPlansByType(prev => ({ ...prev, [planType]: saved })); setModuleData(saved.moduleData || {}); setRemotePlanChanged(false) }} />
     if (annualPilot && pushedAt) return <div key={`${action.key}:${action.index}`} style={{ display: 'grid', gap: 5, paddingTop: 8, fontSize: 13, color: '#52675D' }}>
       {action.key === 'health_consensus' && <>
         <div>本次主题：{action.record.question || action.record.topicPath?.[0] || '待确认'}</div>
@@ -1575,7 +1577,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
       {generationError && <div id="annual-generation-error" role="alert" style={{ padding: 16, marginBottom: 16, background: '#FFF1F2', color: '#9F1239', borderRadius: 10 }}>生成未完成：{generationError.message}。已有方案未被本次生成替换。
         {correction && <div style={{ marginTop: 8 }}>
           {correction.sourceSnapshot?.reportTitle || '原管理决定'} · {correction.title}　
-          <SpecialtyConcernButton key={correction._id} correctionId={correction._id} correctionField={generationError.field} correctionMessage={generationError.message} patientId={id} year={year} staff={staff} toast={toast}
+          <SpecialtyConcernButton patient={patient} key={correction._id} correctionId={correction._id} correctionField={generationError.field} correctionMessage={generationError.message} patientId={id} year={year} staff={staff} toast={toast}
             source={{ kind: correction.sourceKey.split(':')[0], reportId: correction.reportId, itemId: correction.itemId, recordId: correction.symptomRecordId }}
             sourceLabel={correction.sourceSnapshot?.reportTitle} onSaved={() => { setGenerationError(''); toast('管理决定已更新，可重新生成方案') }} />
         </div>}
@@ -1815,7 +1817,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
               })}
             </section>)}
             {unresolvedSymptoms.length > 0 && <div role="alert" style={{ fontSize: 12, color: '#9A5B13', background: '#FFF5E8', borderRadius: 8, padding: 10, marginBottom: 10 }}>截至本方案年度有尚未处理的不适主诉（展示最近 {unresolvedSymptoms.length} 条），请先核对是否需要立即就医及是否进入年度管理：{unresolvedSymptoms.map(row => row.value).join('、')}。<Link to={`/patients/${id}?tab=symptoms`} style={{ marginLeft: 6 }}>查看并处理主诉</Link></div>}
-            {!moduleData.management_targets?.records?.length && <div style={{ fontSize: 12, color: '#62776A', marginTop: 8 }}>暂无逐条管理目标。可在专项筛查选择“纳入管理”，或在AI健康信息整理中核对待完善检查。</div>}
+            {!moduleData.management_targets?.records?.length && <div style={{ fontSize: 12, color: '#62776A', marginTop: 8 }}>{goalsRequired ? '暂无逐条管理目标。可在专项筛查选择“纳入管理”，或在AI健康信息整理中核对待完善检查。' : '本会员无需制定年度管理目标，可继续办理方案。'}</div>}
             <details open={scheduledGoals.some(goal => !goal.date || !goal.goal) || undefined}><summary>补充目标与查看来源</summary>
             {managementTargetGroups.map(group => <div key={group.ids[0]} style={{ background: '#fff', border: '1px solid #B9D8C8', borderRadius: 12, padding: 16, marginBottom: 10 }}>
               {group.entries.length > 1 && <div style={{ fontSize: 13, fontWeight: 700, color: '#1E6B50', marginBottom: 8 }}>{groupHeading(group)}</div>}
@@ -1937,7 +1939,7 @@ export default function AnnualMgmtPlanPage({ patientMode = false }) {
             <summary style={{ cursor: 'pointer', fontWeight: 700 }}>查看本年度管理目标</summary>
             {displayedGoals.length ? displayedGoals.map(row => <div key={row.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 220px) 1fr', gap: 10, paddingTop: 9, marginTop: 9, borderTop: '1px solid #E2EDE6', fontSize: 13 }}>
               <b>{row.title}</b><span>{row.goal}</span>
-            </div>) : <p style={{ margin: '8px 0 0', fontSize: 13, color: '#9A5B13' }}>尚无管理目标，请先确认需要纳入的年度事项。</p>}
+            </div>) : <p style={{ margin: '8px 0 0', fontSize: 13, color: '#9A5B13' }}>{goalsRequired ? '尚无管理目标，请先确认需要纳入的年度事项。' : '本会员无需制定年度管理目标。'}</p>}
           </details>}
 
     </div>

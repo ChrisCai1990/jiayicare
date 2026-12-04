@@ -19,7 +19,7 @@ const hepatitisAllNegative = reports => hepatitisMarkers.every(pattern => {
   return latest && /阴性|negative|未检出|^\s*[-－]\s*$/i.test(String(latest.value || ''))
 })
 
-export default function CurrentScreeningChecklist({ patientId, year, reports = [], staff, toast, onOpenReport, focusCheckupText = '', openCheckupReview = false }) {
+export default function CurrentScreeningChecklist({ patient, patientId, year, reports = [], staff, toast, onOpenReport, focusCheckupText = '', openCheckupReview = false }) {
   const [state, setState] = useState({ loading: true, error: '', decisions: [], checkup: null, plan: null })
   const [editing, setEditing] = useState(null)
   const [form, setForm] = useState({})
@@ -122,7 +122,7 @@ export default function CurrentScreeningChecklist({ patientId, year, reports = [
           <div><b>{item.name || '检查项目'}</b> · {report.checkDate || report.date || '日期待核对'} · {report.title || '报告'}</div>
           <div style={{ fontSize: 12, color: '#52675D' }}>{String(item.conclusion || item.value || item.findings || '').slice(0, 240)}</div>
           <div style={{ display: 'flex', gap: 7, marginTop: 5, alignItems: 'center', flexWrap: 'wrap' }}><button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpenReport?.(report)}>查看原件</button>
-            <SpecialtyConcernButton patientId={patientId} year={year} staff={staff} toast={toast} onSaved={refresh} source={{ kind: item.screeningKey || item.screeningKeys?.length ? 'screening' : 'report_item', reportId: report._id, itemId: item.itemId || item.name }} suggestedIssue={item.name} sourceLabel={`${report.title || '已审核报告'} · ${item.name || '检查项目'}`} />
+            <SpecialtyConcernButton patient={patient} patientId={patientId} year={year} staff={staff} toast={toast} onSaved={refresh} source={{ kind: item.screeningKey || item.screeningKeys?.length ? 'screening' : 'report_item', reportId: report._id, itemId: item.itemId || item.name }} suggestedIssue={item.name} sourceLabel={`${report.title || '已审核报告'} · ${item.name || '检查项目'}`} />
           </div>
         </div>)}
         {findingsOpen && findingPages > 1 && <div className="report-table-pager" style={{ marginTop: 8 }}><button type="button" disabled={currentFindingPage <= 1} onClick={() => setFindingPage(currentFindingPage - 1)}>上一页</button><span>第 {currentFindingPage} / {findingPages} 页</span><button type="button" disabled={currentFindingPage >= findingPages} onClick={() => setFindingPage(currentFindingPage + 1)}>下一页</button></div>}

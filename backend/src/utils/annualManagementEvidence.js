@@ -219,8 +219,9 @@ const DEFAULT_MANAGEMENT_GOALS = {
   monitoring: '按计划监测，及时识别异常变化',
   ongoing_management: '持续跟进变化，按评估结果调整管理措施', nutrition_assessment: '完成营养评估，由营养师确认干预重点',
 };
-function managementTargets(evidence = [], pilot = true) {
-  return evidence.slice(0, 32).map(item => {
+function managementTargets(evidence = [], pilot = true, goalsRequired = true) {
+  const targetEvidence = goalsRequired ? evidence : evidence.filter(item => item.content.goal?.trim());
+  return targetEvidence.slice(0, 32).map(item => {
     const { problem, direction, reportTitle, advisorNote, goal, action, actionTiming, directionTimings, source } = item.content;
     const selected = directionsOf(item.content);
     const directionLabels = selected.map(value => DIRECTION_LABELS[value] || '持续管理');
@@ -302,7 +303,7 @@ function draftPlanActions(evidence = []) {
   return actions;
 }
 
-function* planCoverageIssues(moduleData = {}, evidence = []) {
+function* planCoverageIssues(moduleData = {}, evidence = [], goalsRequired = true) {
   const { isExcluded } = require('../../../shared/annualReviewExclusion.cjs');
   const excludedIds = new Set(require('./annualReviewPlan').reviewGroups(evidence)
     .filter(group => isExcluded(moduleData.abnormal_followup, { sourceIds: group.sourceIds, reviewItems: group.items, time: group.dueDate }))
@@ -333,7 +334,7 @@ function* planCoverageIssues(moduleData = {}, evidence = []) {
     if (direction === 'nutrition_assessment') {
       const goals = moduleData.management_targets?.records || [];
       if (moduleData.nutrition_assessment?.enabled === false || !moduleData.nutrition_assessment
-        || !goals.some(row => row.issueId === source.id && row.nutritionRelevant === true))
+        || goalsRequired && !goals.some(row => row.issueId === source.id && row.nutritionRelevant === true))
         yield { key: 'nutrition_assessment', message: `“${source.content.problem}”尚未进入营养评估与对应管理目标，请核对方案` };
       continue;
     }

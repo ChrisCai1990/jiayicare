@@ -5515,9 +5515,9 @@ export default function PatientDetailPage() {
       {['records','symptoms','medications'].includes(tab) && <InitialArchiveReview user={user} onSaved={load} canEdit={['healthManager','familyDoctor','medicalAssistant','superadmin','platformSuper'].includes(staff?.role)} onNavigate={(target,section) => { setTab(target); if(target==='records') setHealthBaseView('profile'); requestAnimationFrame(() => document.getElementById(section === 'routine' ? 'basic-profile' : `core-${section}`)?.scrollIntoView({behavior:'smooth',block:'start'})) }} />}
 
       {tab === 'aiReview' && <div id="annual-workflow-assessment">{user.phaseAssessmentEnabled === true
-        ? <AiCaseReviewPanel patientId={id} staff={staff} toast={toast} mode="assessment" onNavigate={setTab} />
+        ? <AiCaseReviewPanel patient={user} patientId={id} staff={staff} toast={toast} mode="assessment" onNavigate={setTab} />
         : <div className="card" style={{ padding: 20 }}>阶段性评估与复盘须有有效服务权益及已分配的健康顾问。</div>}</div>}
-      {tab === 'aiCase' && <AiCaseReviewPanel patientId={id} staff={staff} toast={toast} mode="specialty" onNavigate={target => { if (target === 'screening') { setTab('ai'); setScreeningWorkspaceView('screening'); requestAnimationFrame(() => document.getElementById('annual-review-communication')?.scrollIntoView({ behavior: 'smooth', block: 'start' })) } else setTab(target) }} />}
+      {tab === 'aiCase' && <AiCaseReviewPanel patient={user} patientId={id} staff={staff} toast={toast} mode="specialty" onNavigate={target => { if (target === 'screening') { setTab('ai'); setScreeningWorkspaceView('screening'); requestAnimationFrame(() => document.getElementById('annual-review-communication')?.scrollIntoView({ behavior: 'smooth', block: 'start' })) } else setTab(target) }} />}
       {tab === 'mdt' && <MdtPacketPanel patientId={id} user={user} reports={reports} medications={medications} staff={staff} toast={toast} />}
 
       {/* ── Info Tab ── */}
@@ -7044,7 +7044,7 @@ export default function PatientDetailPage() {
                     ? ['familyDoctor', 'superadmin'].includes(staff?.role) && <LabManagementSummary key={`${id}:${screeningSummaryYear}:${r._id}`} record={r} patientId={id}
                         year={Number(screeningSummaryYear)} staff={staff} toast={toast} expanded={isExpanded}
                         onExpand={() => setExpandedRecords(prev => new Set([...prev, r._id]))} />
-                    : <SpecialtyConcernButton patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
+                    : <SpecialtyConcernButton patient={user} patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
                     source={r.isAI && r._sourceItems?.[0]?.itemId
                       ? { kind: 'screening', reportId: r._sourceItems[0].reportId, itemId: r._sourceItems[0].itemId }
                       : { kind: 'screening_report', reportId: (r._sourceItems || [])[0]?.reportId || r._id }}
@@ -7107,7 +7107,7 @@ export default function PatientDetailPage() {
                             </td>
                             <td style={{ padding: '4px 8px', color: '#8AA89C' }}>{item.referenceRange || '-'}</td>
                             <td style={{ padding: '4px 8px', color: STATUS_COLOR_MAP[item.status] || '#8AA89C' }}>{STATUS_TEXT[item.status] || '-'}</td>
-                            <td style={{ padding: '4px 8px' }}><SpecialtyConcernButton patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
+                            <td style={{ padding: '4px 8px' }}><SpecialtyConcernButton patient={user} patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
                               source={labManagementSource(r, item)}
                               suggestedIssue={screeningItemIssueTitle(item)}
                               sourceText={[item.name, item.conclusion, item.diagnosis, item.findings].filter(Boolean).join('；')}
@@ -7157,7 +7157,7 @@ export default function PatientDetailPage() {
                                 {item.bodyPart && <span style={{ fontSize: 11, color: '#3B82F6' }}>· {item.bodyPart}</span>}
                                 {(item.examDate || r.checkDate) && <span style={{ fontSize: 11, color: '#93C5FD', marginLeft: 'auto' }}>{item.examDate || r.checkDate}</span>}
                                 {sourcePages.length > 1 && <span style={{ fontSize: 11, color: '#3B82F6' }}>{sourceReportCount > 1 ? '多份原件，来源页见下' : `来源第${sourcePages.join('、')}页`}</span>}
-                                <SpecialtyConcernButton patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast}
+                                <SpecialtyConcernButton patient={user} patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast}
                                   source={{ kind: 'screening', reportId: item.reportId || (r._sourceItems || [])[0]?.reportId || r._id, itemId: item.itemId, itemName: item.name }}
                                   suggestedIssue={screeningItemIssueTitle(item)}
                                   sourceText={[item.name, item.conclusion, item.diagnosis, item.findings].filter(Boolean).join('；')}
@@ -7230,7 +7230,7 @@ export default function PatientDetailPage() {
                           <div key={j} style={{ display: 'flex', gap: 12, fontSize: 12, padding: '3px 0', borderBottom: '1px solid #f0ece4' }}>
                             <span style={{ color: '#1A2B24', flex: 1 }}>{item.name}</span>
                             <span style={{ color: '#4A6558' }}>{item.value || '-'}</span>
-                            <SpecialtyConcernButton patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast}
+                            <SpecialtyConcernButton patient={user} patientId={id} year={Number(screeningSummaryYear)} staff={staff} toast={toast}
                               source={{ kind: 'screening', reportId: (r._sourceItems || [])[0]?.reportId || r._id, itemId: item.itemId, itemName: item.name }}
                               suggestedIssue={screeningItemIssueTitle(item)}
                               sourceText={[item.name, item.value, item.conclusion].filter(Boolean).join('；')}
@@ -7290,7 +7290,7 @@ export default function PatientDetailPage() {
                 </div>
               </div>
               <AnnualReviewCommunicationPanel patientId={id} year={screeningSummaryYear} staff={staff} toast={toast} onOpenReview={openSpecialtyReview} />
-              <CurrentScreeningChecklist patientId={id} year={Number(screeningSummaryYear)} reports={screeningReports} staff={staff} toast={toast} onOpenReport={openReportDetail} focusCheckupText={checkupReviewYear === Number(screeningSummaryYear) ? checkupReviewText : ''} openCheckupReview={!!checkupReviewYear} />
+              <CurrentScreeningChecklist patient={user} patientId={id} year={Number(screeningSummaryYear)} reports={screeningReports} staff={staff} toast={toast} onOpenReport={openReportDetail} focusCheckupText={checkupReviewYear === Number(screeningSummaryYear) ? checkupReviewText : ''} openCheckupReview={!!checkupReviewYear} />
               {(() => {
                 // 2026-07-02：体检方案里已开具但客户还未做/未上传报告的检验检查项目，在这里做一条轻量提示——
                 // 不把方案项目直接并入下面的三层筛查树渲染（那块逻辑已经很复杂，硬塞进去容易出连锁问题），
@@ -8889,7 +8889,7 @@ export default function PatientDetailPage() {
                     {item.nextAction && <div style={{ color: isAttention ? '#B91C1C' : accent }}><b>下一步：</b>{item.nextAction}</div>}
                     {!item.trend && item.note && <div style={{ color: '#64748B' }}>{item.note}</div>}
                     {sectionKey && <button className="btn btn-secondary btn-sm" onClick={() => openItemSources(item, sectionKey)}>🔗 按年份查看对应材料</button>}
-                    {sectionKey && <SpecialtyConcernButton patientId={id} year={Number(curYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
+                    {sectionKey && <SpecialtyConcernButton patient={user} patientId={id} year={Number(curYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
                       source={{ kind: 'ai_health', year: Number(curYear), sectionKey, itemName: item.name }} suggestedIssue={item.name}
                       sourceLabel={`${curYear}年度已审核健康趋势 · ${item.name}`} />}
                     {sectionKey && <button className="btn btn-secondary btn-sm" disabled={aiSummaryLoading} onClick={() => handleRegenerateAISummaryItem(sectionKey, item.name, { year: curYear, recordIndex: doctorRecord._recordIndex, expectedRecordToken: doctorRecord._reviewToken })}>✎ 录入问题并单项重新生成</button>}
@@ -9456,7 +9456,7 @@ export default function PatientDetailPage() {
                                   {cancer.nextAction && <div style={{ color: meta.color }}><b>下一步：</b>{cancer.nextAction}</div>}
                                   {cancer.riskBasis && cancer.status === 'unknown' && <div><b style={{ color: '#64748B' }}>待核对：</b>{cancer.riskBasis}</div>}
                                   <button className="btn btn-secondary btn-sm" onClick={() => openItemSources(cancer, 'tumor_risk')}>🔗 按年份查看对应材料</button>
-                                  <SpecialtyConcernButton patientId={id} year={Number(curYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
+                                  <SpecialtyConcernButton patient={user} patientId={id} year={Number(curYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
                                     source={{ kind: 'ai_health', year: Number(curYear), sectionKey: 'tumor_risk', itemName: cancer.name }}
                                     sourceText={[cancer.latest, cancer.trend, ...(cancer.keyChanges || [])].filter(Boolean).join('；')}
                                     sourceLabel={`${curYear}年度肿瘤筛查 · ${cancer.name}`} />
@@ -9552,7 +9552,7 @@ export default function PatientDetailPage() {
                                 <button className="btn btn-secondary btn-sm" style={{ marginTop: 5 }}
                                   onClick={() => openAIAnalysisSource(item.sourceReportId)}>🔗 查看分析依据</button>
                               )}
-                              <SpecialtyConcernButton patientId={id} year={Number(curYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
+                              <SpecialtyConcernButton patient={user} patientId={id} year={Number(curYear)} staff={staff} toast={toast} onOpenReview={openSpecialtyReview}
                                 source={{ kind: 'ai_health', year: Number(curYear), sectionKey: 'chronic_disease', itemName: item.name }} suggestedIssue={item.name}
                                 sourceLabel={`${curYear}年度已审核健康信息整理 · ${item.name}`} />
                             </div>
@@ -11165,7 +11165,7 @@ export default function PatientDetailPage() {
                               <button className="btn btn-primary btn-sm" onClick={() => referSymptomToDoctor(record)}>转健康顾问</button>
                             </>}
                             {['familyDoctor', 'superadmin'].includes(staff?.role) && workflow.status === 'pending_doctor' && !!workflow.verifiedAt && <button className="btn btn-primary btn-sm" onClick={() => handleDoctorSymptom(record)}>处理</button>}
-                            {['familyDoctor', 'superadmin'].includes(staff?.role) && year === new Date().getFullYear() && ['referred', 'manager_followup'].includes(workflow.status) && !!workflow.decidedAt && <SpecialtyConcernButton patientId={id} year={year} source={{ kind:'symptom', recordId:record._id }} sourceLabel="健康顾问已处理的不适主诉" sourceText={`${record.value || ''} ${workflow.decisionNote || ''}`} suggestedIssue={String(record.value || '').slice(0, 80)} staff={staff} toast={toast} />}
+                            {['familyDoctor', 'superadmin'].includes(staff?.role) && year === new Date().getFullYear() && ['referred', 'manager_followup'].includes(workflow.status) && !!workflow.decidedAt && <SpecialtyConcernButton patient={user} patientId={id} year={year} source={{ kind:'symptom', recordId:record._id }} sourceLabel="健康顾问已处理的不适主诉" sourceText={`${record.value || ''} ${workflow.decisionNote || ''}`} suggestedIssue={String(record.value || '').slice(0, 80)} staff={staff} toast={toast} />}
                             {['healthManager', 'superadmin'].includes(staff?.role) && <button className="btn btn-sm" style={{ color: '#B42318', background: '#FFF', border: '1px solid #FDA29B' }} onClick={() => deleteSymptomRecord(record)}>删除</button>}
                           </div>
                         </div>
@@ -13249,7 +13249,7 @@ export default function PatientDetailPage() {
                     <div style={{ fontSize: 12, color: '#60756B', margin: '5px 0 8px' }}>逐项核对原报告，再确定目标、行动和时间；已归入专项筛查的项目沿专项筛查入口处理。</div>
                     {items.map(item => <div key={item.itemId || item.name} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', borderTop: '1px solid #DCEBE3' }}>
                       <span style={{ flex: 1, fontSize: 12 }}>{item.name || '检查项目'}：{String(item.findings || item.value || item.conclusion || item.diagnosis || '结果待核对').slice(0, 100)}</span>
-                      <SpecialtyConcernButton patientId={id} year={new Date().getFullYear()} source={{ kind: 'report_item', reportId: showReportDetail._id, itemId: item.itemId || item.name }} sourceLabel="已解读检查报告项目" sourceText={[item.name, item.value, item.findings, item.conclusion].filter(Boolean).join(' ')} suggestedIssue={String(item.name || '').slice(0, 80)} staff={staff} toast={toast} />
+                      <SpecialtyConcernButton patient={user} patientId={id} year={new Date().getFullYear()} source={{ kind: 'report_item', reportId: showReportDetail._id, itemId: item.itemId || item.name }} sourceLabel="已解读检查报告项目" sourceText={[item.name, item.value, item.findings, item.conclusion].filter(Boolean).join(' ')} suggestedIssue={String(item.name || '').slice(0, 80)} staff={staff} toast={toast} />
                     </div>)}
                   </div> : null
                 })()}

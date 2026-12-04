@@ -43,12 +43,15 @@ export function LabManagementSummary({ record, patientId, year, staff, toast, ex
     </span>)}
   </>
 }
-export default function SpecialtyConcernButton({ patientId, year, source, sourceLabel, sourceText = '', suggestedIssue = '', staff, toast, onSaved, correctionId, correctionMessage, correctionField }) {
+import goalRequirement from '../../../shared/annualGoalRequirement.cjs'
+
+export default function SpecialtyConcernButton({ patient, patientId, year, source, sourceLabel, sourceText = '', suggestedIssue = '', staff, toast, onSaved, correctionId, correctionMessage, correctionField }) {
   const trigger = useRef(null)
   const correctionPanel = useRef(null)
   const openedCorrection = useRef(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [drafting, setDrafting] = useState(false)
   const [title, setTitle] = useState(''), [directions, setDirections] = useState([]), [note, setNote] = useState('')
+  const goalsRequired = goalRequirement.requiresAnnualGoals(patient)
   const [goal, setGoal] = useState('')
   const [directionTimings, setDirectionTimings] = useState({})
   const [monitoringItems, setMonitoringItems] = useState([])
@@ -105,14 +108,14 @@ export default function SpecialtyConcernButton({ patientId, year, source, source
   }, [open, correctionId])
   if (!['familyDoctor', 'superadmin'].includes(staff?.role) || (!reportSource && !symptomSource)) return null
   const submit = async () => {
-    if (title.trim().length < 2 || !directions.length || !goal.trim() && !(directions.length === 1 && hasDirection('monitoring'))) { setError('请填写具体问题、管理方向和整体目标'); return }
+    if (title.trim().length < 2 || !directions.length || goalsRequired && !goal.trim() && !(directions.length === 1 && hasDirection('monitoring'))) { setError('请填写具体问题、管理方向和整体目标'); return }
     if (hasDirection('monitoring') && (!monitoringItems.length || monitoringItems.some(item => MONITORING_PERIODS[item.type] && !item.time.trim() || !item.frequency?.trim()))) { setError('请勾选监测项目，为每项选择监测周期，并填写血压、血糖或体重的监测时间'); return }
     setBusy(true); setError('')
     try {
       const replaces = priorDecisions.find(item => item._id === replacesId)
       const result = await staffAPI.saveAnnualManagementDecision(patientId, { year, source, title: title.trim(), direction, directions, note: note.trim(),
         ...(replaces ? { replacesDecisionId: replaces._id, replacesUpdatedAt: replaces.updatedAt } : {}),
-        goal: goal.trim() || '按选定项目与时间完成日常监测', action: '', directionTimings: Object.fromEntries(directions
+        goal: goal.trim() || (goalsRequired ? '按选定项目与时间完成日常监测' : ''), action: '', directionTimings: Object.fromEntries(directions
           .filter(value => !(reviewKind === 'recheck' && ['abnormal_followup', 'ongoing_management'].includes(value)))
           .map(value => { if (value === 'monitoring') return [value, { mode: 'pending', items: monitoringItems.map(item => ({ type: item.type, time: item.time.trim(), frequency: item.frequency.trim() })) }]; const timing = timingFor(value); return [value, { mode: timing.mode || 'pending',
             firstDueDate: supportsInterval(value) && timing.mode !== 'pending' && timing.dateBasis === 'interval' ? '' : timing.firstDueDate || '',
@@ -183,7 +186,7 @@ export default function SpecialtyConcernButton({ patientId, year, source, source
         <label className="form-label" style={{ marginTop: 12 }}>管理方向</label>
         {correctionMessage && <div role="alert" style={{ color: '#9F1239', marginBottom: 8 }}>{correctionMessage}</div>}
         <div ref={correctionField === 'direction' ? correctionPanel : undefined} tabIndex={-1} role="group" aria-label="管理方向（可多选）" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>{DIRECTIONS.filter(([value]) => (value !== 'ongoing_management' || savedDirections.includes(value)) && (!symptomSource || ['medical_treatment', 'ongoing_management', 'nutrition_assessment'].includes(value))).map(([value, label]) => <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '10px 8px', border: `1px solid ${hasDirection(value) ? '#17694D' : '#DDE6E0'}`, borderRadius: 7, cursor: 'pointer', background: hasDirection(value) ? '#F1F8F3' : '#FFF' }}><input type="checkbox" checked={hasDirection(value)} disabled={drafting} onChange={() => toggleDirection(value)} />{label}</label>)}</div>
-        {!(directions.length === 1 && hasDirection('monitoring')) && <><label className="form-label" style={{ marginTop: 12 }}>管理目标</label>
+        {!(directions.length === 1 && hasDirection('monitoring')) && <><label className="form-label" style={{ marginTop: 12 }}>管理目标{goalsRequired ? '' : '（选填）'}</label>
         <textarea className="form-input" rows={2} maxLength={240} value={goal} onChange={e => setGoal(e.target.value)} placeholder="写出本年度要达到或明确的可核对结果；缺少基线时先以建立基线为目标" />
         <button type="button" className="btn btn-secondary btn-sm" disabled={drafting || busy || !direction || !title.trim()} onClick={draft} style={{ marginTop: 8 }}>
           {drafting ? 'AI 起草中…' : 'AI 起草空白目标'}

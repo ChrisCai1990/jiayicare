@@ -37,6 +37,7 @@ const Admin = require('../models/Admin');
 const Tenant = require('../models/Tenant');
 const { hasTenantChannel } = require('../utils/tenantChannel');
 const User = require('../models/User');
+const { requiresAnnualGoals } = require('../../../shared/annualGoalRequirement.cjs');
 const PointsLog = require('../models/PointsLog');
 const ChatLog = require('../models/ChatLog');
 const FollowUp = require('../models/FollowUp');
@@ -10509,6 +10510,8 @@ router.put('/patients/:id/annual-management-decisions', staffAuth, async (req, r
     if (source?.kind !== 'symptom' && (!['screening', 'screening_report', 'report_item'].includes(source?.kind) || !mongoose.isValidObjectId(source.reportId))) return res.status(400).json({ success: false, message: '仅可引用已审核检查项目或已处理的不适主诉' });
     const title = String(req.body.title || '').trim(), note = String(req.body.note || '').trim();
     if (title.length < 2 || title.length > 80 || note.length > 1000) return res.status(400).json({ success: false, message: '请填写有效的问题名称及说明' });
+    const goalsRequired = !annualPilot || requiresAnnualGoals(
+      await User.findById(req.params.id).select('servicePackage membershipTier memberType').lean());
     if (source.kind === 'symptom') {
       if (!mongoose.isValidObjectId(source.recordId) || directions.some(value => !['medical_treatment', 'ongoing_management', 'nutrition_assessment'].includes(value))) return res.status(400).json({ success: false, message: '已处理主诉仅可安排就医、营养评估或持续管理' });
       const symptom = await HealthRecord.findOne({ _id: source.recordId, user: req.params.id, type: 'symptom',
@@ -10518,7 +10521,7 @@ router.put('/patients/:id/annual-management-decisions', staffAuth, async (req, r
       const formal = await AnnualPlan.exists({ patientId: req.params.id, year: Number(year), $or: [{ pushedAt: { $ne: null } }, { confirmedAt: { $ne: null } }] });
       if (formal && !annualPilot) return res.status(409).json({ success: false, message: '本年度方案已发布；新主诉请走原有就医或随访流程' });
       let managementAction;
-      try { managementAction = require('../utils/annualManagementAction').normalizeAction({ ...req.body, directions }, { kind: 'none' }); }
+      try { managementAction = require('../utils/annualManagementAction').normalizeAction({ ...req.body, directions }, { kind: 'none' }, goalsRequired); }
       catch (error) { return res.status(error.statusCode || 400).json({ success: false, message: error.message }); }
       const sourceKey = `symptom:${symptom._id}`;
       const Decision = require('../models/AnnualManagementDecision');
@@ -10590,7 +10593,7 @@ router.put('/patients/:id/annual-management-decisions', staffAuth, async (req, r
       return res.status(400).json({ success: false, message: '复查计划仅适用于“持续管理或观察”或“定期复查”方向；其他方向请单独确认行动' });
     }
     let managementAction;
-    try { managementAction = annualPilot ? require('../utils/annualManagementAction').normalizeAction({ ...req.body, directions }, reviewPlan) : {}; }
+    try { managementAction = annualPilot ? require('../utils/annualManagementAction').normalizeAction({ ...req.body, directions }, reviewPlan, goalsRequired) : {}; }
     catch (error) { return res.status(error.statusCode || 400).json({ success: false, message: error.message }); }
     let replaces = null;
     if (existing && await Decision.exists({ patientId: req.params.id, year: Number(year), supersedes: existing._id }))
@@ -11032,7 +11035,7 @@ router.get('/patients/:id/annual-management-targets', staffAuth, async (req, res
   try {
     const visibleIds = await getVisiblePlanPatientIds(req.staff);
     if (visibleIds && !visibleIds.some(id => String(id) === String(req.params.id))) return res.status(403).json({ success: false, message: '无权查看该会员' });
-    const patient = await User.findById(req.params.id).select('tenantId').lean();
+    const patient = await User.findById(req.params.id).select('tenantId servicePackage membershipTier memberType').lean();
     if (!patient || String(patient.tenantId || '') !== String(req.staff.tenantId || '')) return res.status(403).json({ success: false, message: '无权查看该会员' });
     const year = Number(req.query.year);
     if (!Number.isInteger(year) || year < 2020 || year > 2100) return res.status(400).json({ success: false, message: '年度无效' });
@@ -11045,7 +11048,7 @@ router.get('/patients/:id/annual-management-targets', staffAuth, async (req, res
       const unresolvedSymptoms = await HealthRecord.find({ user: req.params.id, type: 'symptom', 'symptomWorkflow.status': 'pending_doctor',
         recordedAt: { $lt: new Date(`${year + 1}-01-01T00:00:00+08:00`) } })
         .select('_id value recordedAt').sort({ recordedAt: -1 }).limit(20).lean();
-      return res.json({ success: true, data: require('../utils/annualManagementEvidence').managementTargets(management.evidence, await require('../utils/annualFlowPilot').enabledForYear(req.params.id, year)), draftActions: require('../utils/annualManagementEvidence').draftPlanActions(management.evidence), nutritionEvidence: Object.fromEntries(Object.entries(nutritionEvidence)
+      return res.json({ success: true, data: require('../utils/annualManagementEvidence').managementTargets(management.evidence, await require('../utils/annualFlowPilot').enabledForYear(req.params.id, year), requiresAnnualGoals(patient)), draftActions: require('../utils/annualManagementEvidence').draftPlanActions(management.evidence), nutritionEvidence: Object.fromEntries(Object.entries(nutritionEvidence)
         .filter(([, row]) => row.status === 'abnormal' && !row.conflict && row.baseline)
         .map(([metric, row]) => [metric, { baseline: row.baseline, status: row.status, conflict: false }])), stale: management.stale, staleSourceNotes: management.staleSourceNotes, staleDecisionIds: management.staleDecisionIds, unresolved: management.unresolved,
         unresolvedSymptoms: unresolvedSymptoms.map(row => ({ id: row._id, value: String(row.value || '').slice(0, 120), recordedAt: row.recordedAt })) });
@@ -12094,6 +12097,12 @@ async function reviewAnnualDraft(req, res, preview) {
     const issue = require('../utils/annualPlanPublishValidation').validate(plan.moduleData);
     if (preview) problems.push(...require('../utils/annualDraftIssues').draftIssues(plan.moduleData));
     else if (issue) return res.status(400).json({ success:false, message:issue });
+    const goalPatient = await User.findById(plan.patientId).select('servicePackage membershipTier memberType').lean();
+    const goalsRequired = requiresAnnualGoals(goalPatient);
+    const storedGoals = plan.moduleData?.management_targets;
+    const hasGoals = storedGoals?.enabled !== false && storedGoals?.records?.some(row => String(row?.goal || '').trim())
+      || require('../utils/annualStandardGoals').fromPlan(plan).length > 0;
+    if (!plan.pushedAt && goalsRequired && !hasGoals && blocking(409, '请先制定年度管理目标，再推送年度方案')) return;
     const monitoring = plan.moduleData?.monitoring;
     if (monitoring?.enabled !== false && monitoring?.records?.length && !['yes', 'no'].includes(monitoring.clientAppUsage))
       if (blocking(400, '请确认客户是否使用 App／小程序，再推送方案')) return;
@@ -12115,7 +12124,7 @@ async function reviewAnnualDraft(req, res, preview) {
         if (preview) management.unresolved.forEach(title => problems.push({ key: 'ai', title, message: '这项检查待顾问核对' }));
         else return res.status(409).json({ success: false, message: `已审核AI健康信息整理还有待完善检查未由顾问逐项处理：${management.unresolved.join('、')}` });
       }
-      const coverage = require('../utils/annualManagementEvidence').planCoverageIssues(plan.moduleData, management.evidence);
+      const coverage = require('../utils/annualManagementEvidence').planCoverageIssues(plan.moduleData, management.evidence, goalsRequired);
       for (const issue of coverage) {
         if (!preview) return res.status(409).json({ success: false, message: issue.message });
         if (!problems.some(existing => existing.message === issue.message && existing.index === issue.index)) problems.push(issue);
@@ -15825,7 +15834,7 @@ router.post('/patients/:id/ai-annual-plan', staffAuth, async (req, res) => {
       .sort({ 'conclusion.confirmedAt': -1, _id: 1 }).limit(20).select('title reviewType concerns.title conclusion.content conclusion.structured conclusion.managementTargets conclusion.confirmedAt messages.role messages.content').lean();
     if (supplement) confirmedCaseReviews = [...new Map([...confirmedCaseReviews, ...supplement.reviews].map(row => [String(row._id), row])).values()];
     const confirmedManagementTargets = management.evidence.length
-      ? require('../utils/annualManagementEvidence').managementTargets(management.evidence, annualFlowForYear)
+      ? require('../utils/annualManagementEvidence').managementTargets(management.evidence, annualFlowForYear, requiresAnnualGoals(user))
       : require('../utils/caseReviewManagementTargets').fromConfirmedReviews(confirmedCaseReviews).slice(0, 32);
     const confirmedReviewText = confirmedCaseReviews.length
       ? confirmedCaseReviews.map(item => `【${item.title}】${item.conclusion.content}`).join('\n\n').slice(0, 16000)
