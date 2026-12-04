@@ -12,6 +12,41 @@ const oid = () => new mongoose.Types.ObjectId();
 const handler = action => router.stack.find(layer => layer.route?.path === `/staff/:id/${action}` && layer.route.methods.post).route.stack.at(-1).handle;
 const response = () => ({ statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
 
+for (const [type, stage] of [['single', 'intake'], ['mdt', 'advisor'], ['single', 'planner']]) {
+  test(`dispatch without availability: ${type} from ${stage}`, async t => {
+    const managerId = oid(), advisorId = oid();
+    const experts = Array.from({ length: type === 'mdt' ? 2 : 1 }, () => ({
+      _id: oid(), linkedStaffId: oid(), serviceModes: [type === 'mdt' ? 'mdt' : 'single_consultation'],
+    }));
+    const row = new Case({ tenantId: oid(), patientId: oid(), managerId, advisorId, type,
+      status: stage, initiationSource: 'staff', referralId: oid(),
+      confirmedExpertIds: stage === 'planner' ? experts.map(x => x._id) : [],
+      expertsConfirmedAt: stage === 'planner' ? new Date() : null });
+    const referral = { reason: '测试', questionList: '测试问题', medicalExpertId: experts[0]._id };
+    t.mock.method(Case, 'findById', async () => row);
+    t.mock.method(Referral, 'findOne', async () => referral);
+    t.mock.method(Referral, 'findById', async () => referral);
+    t.mock.method(MedicalExpert, 'find', () => ({ lean: async () => experts }));
+    t.mock.method(Admin, 'find', () => ({ select: () => ({ lean: async () => experts.map(x => ({ _id: x.linkedStaffId })) }) }));
+    t.mock.method(row, 'save', () => row.validate());
+    const send = async (actor, reviewed) => {
+      const res = response();
+      await handler('assign')({ params: { id: row.id }, staff: { _id: actor }, body: {
+        withoutSchedule: true, materialsReviewed: reviewed, members: experts.map(x => ({ expertId: x._id })),
+      } }, res);
+      return res;
+    };
+    const reviewed = stage !== 'planner';
+    assert.equal((await send(oid(), reviewed)).statusCode, 403);
+    const actor = reviewed ? advisorId : managerId;
+    assert.equal((await send(actor, reviewed)).statusCode, 200);
+    assert.equal(row.status, 'expert');
+    assert.deepEqual(row.members.map(m => String(m.staffId)), experts.map(x => String(x.linkedStaffId)));
+    assert.ok(row.members.every(m => m.dispatchedAt && m.reminderStatus === 'queued' && !m.startAt && !m.endAt && !m.slotId));
+    assert.equal((await send(actor, reviewed)).statusCode, 409);
+  });
+}
+
 test('consultation links one existing patient referral and rejects duplicate free-text or mismatched experts', async () => {
   const original = { findById: Case.findById, findOneAndUpdate: Referral.findOneAndUpdate,
     findOne: Referral.findOne, updateOne: Referral.updateOne, updateMany: FollowUp.updateMany,
@@ -42,7 +77,7 @@ test('consultation links one existing patient referral and rejects duplicate fre
     const linked = await call('referral', advisorId, { referralId: String(referralId) });
     assert.equal(linked.statusCode, 200);
     assert.equal(String(claimFilter.patientId), String(patientId));
-    assert.equal(String(claimFilter.fromStaffId), String(advisorId));
+    assert.deepEqual(claimFilter.$and, [{ $or: [{ fromStaffId: advisorId }, { expertConsultationCaseId: caseId }] }]);
     assert.deepEqual(claimFilter.expertConsultationCaseId.$in.map(x=>x && String(x)), [null,String(caseId)]);
     assert.equal(String(row.referralId), String(referralId));
     assert.equal(row.status, 'advisor');

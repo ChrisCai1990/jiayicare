@@ -7,7 +7,7 @@ test('confirmed referral reaches only assigned manager; booking removes pending 
   const manager = {_id:'manager',role:'healthManager'};
   const todos = consultationTodos([row],manager);
   assert.equal(todos.length,1);
-  assert.equal(todos[0].label,'专家时间待预约');
+  assert.equal(todos[0].label,'转介信待推送');
   assert.equal(todos[0].link,'/expert-consultations?caseId=case');
   assert.equal(visibleTodo(todos[0],manager,()=>false),true);
   assert.equal(consultationTodos([row],{_id:'other',role:'healthManager'}).length,0);

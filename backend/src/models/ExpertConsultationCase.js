@@ -4,9 +4,9 @@ const { Schema } = mongoose;
 const member = new Schema({
   expertId: { type: Schema.Types.ObjectId, ref: 'MedicalExpert', required: true },
   staffId: { type: Schema.Types.ObjectId, ref: 'Admin', required: true },
-  slotId: { type: Schema.Types.ObjectId, ref: 'StaffAvailability', required: true },
-  startAt: { type: Date, required: true },
-  endAt: { type: Date, required: true },
+  slotId: { type: Schema.Types.ObjectId, ref: 'StaffAvailability' },
+  startAt: Date,
+  endAt: Date,
   changeRequests: [{ reason: String, actorId: Schema.Types.ObjectId, at: Date, resolvedAt: Date }],
   reviewMode: { type: String, enum: ['needed', 'not_needed', 'to_confirm', ''], default: '' },
   reviewNote: { type: String, default: '' },

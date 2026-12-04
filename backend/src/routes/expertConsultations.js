@@ -30,7 +30,8 @@ const staffCanRead = (row, staff) => staff.role === 'superadmin'
   || (staff.role === 'healthPlanner' && row.initiationSource !== 'staff' && row.status === 'team_assignment' && !row.plannerId)
   || [row.initiatedByStaff, row.managerId, row.advisorId, row.plannerId, ...row.members.map(x => x.staffId)].some(x => id(x) === id(staff._id));
 const assigned = (row, staff, field) => staff.role === 'superadmin' || id(row[field]) === id(staff._id);
-const availableReferral = row => ({ patientId: row.patientId, fromStaffId: row.advisorId,
+const availableReferral = row => ({ patientId: row.patientId,
+  $and: [{ $or: [{ fromStaffId: row.advisorId }, { expertConsultationCaseId: row._id }] }],
   referralType: 'external_medical', status: { $in: ['pending', 'accepted'] },
   $or: [{ sourceOrderId: null }, ...(row.orderId ? [{ sourceOrderId: row.orderId }] : [])] });
 const referralFields = 'reason content referralPurpose questionList medicalExpertId medicalExpertSnapshot expertConsultationCaseId status createdAt contentVersion';
@@ -38,7 +39,7 @@ async function eligibleExpertRows(row) {
   const fee = row.type === 'mdt' ? 'mdtFee' : 'singleConsultationFee';
   const mode = row.type === 'mdt' ? 'mdt' : 'single_consultation';
   const experts = await MedicalExpert.find({ status: 'active', teamEligible: true, linkedStaffId: { $ne: null },
-    serviceModes: mode, [fee]: { $lte: 200 } }).select('_id name title linkedStaffId serviceModes singleConsultationFee mdtFee').lean();
+    serviceModes: mode, [fee]: { $lte: 200 } }).select('_id name title organizationName specialty campus expertise diseaseTags institutionId departmentId linkedStaffId serviceModes singleConsultationFee mdtFee').lean();
   const active = await Admin.find({ _id: { $in: experts.map(item => item.linkedStaffId) },
     tenantId: row.tenantId, staffStatus: 'active' }).select('_id').lean();
   const activeIds = new Set(active.map(item => id(item._id)));
@@ -386,11 +387,12 @@ router.post('/staff/:id/request-expert-change', staffAuth, async (req, res) => {
 router.post('/staff/:id/assign', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
   if (!row) return fail(res, 404, '咨询服务不存在');
-  const direct = req.body.directConfirmed === true;
+  const unscheduled = req.body.withoutSchedule === true;
+  const direct = req.body.directConfirmed === true || (unscheduled && req.body.materialsReviewed === true);
   if (direct) {
     if (!assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健康顾问可直接确认预约');
     if (!['intake', 'advisor', 'planner'].includes(effectiveStatus(row))) return fail(res, 409, '当前阶段不能重复预约或推送');
-    if (req.body.materialsReviewed !== true || req.body.partiesConfirmed !== true) return fail(res, 400, '请确认已审核资料，并已与客户及专家确认具体时间');
+    if (req.body.materialsReviewed !== true || (!unscheduled && req.body.partiesConfirmed !== true)) return fail(res, 400, '请确认已审核资料，并已与客户及专家确认具体时间');
     if (!Array.isArray(req.body.members) || req.body.members.some(x => !x || !valid(x.expertId))) return fail(res, 400, '请选择有效的专家和时间');
     row.confirmedExpertIds = req.body.members.map(x => x.expertId);
     row.expertsConfirmedAt = new Date();
@@ -411,12 +413,13 @@ router.post('/staff/:id/assign', staffAuth, async (req, res) => {
   const order = row.initiationSource === 'staff' ? null : await Order.findById(row.orderId);
   if (row.initiationSource !== 'staff' && !activeOrder(order)) return fail(res, 409, '订单已进入退款或取消流程，不能派单');
   const choices = Array.isArray(req.body?.members) ? req.body.members : [];
+  if (choices.some(member => !member || !valid(member.expertId))) return fail(res, 400, '请选择有效的专家');
   if (choices.length !== row.confirmedExpertIds.length || choices.some(x => !row.confirmedExpertIds.some(confirmed => id(confirmed) === id(x.expertId))))
     return fail(res, 409, '只能预约健康顾问已确认的专家，需要更换时请退回顾问确认');
   const requestedExpertCount = row.type === 'mdt' ? Number(/^([2-8])位专家/.exec(row.specificationLabel || order?.specificationLabel || '')?.[1] || 2) : 1;
   if (choices.length !== requestedExpertCount)
     return fail(res, 400, '请按咨询类型选择专家人数');
-  if (choices.some(x => !valid(x.expertId) || !valid(x.slotId)) || new Set(choices.map(x => id(x.expertId))).size !== choices.length)
+  if ((!unscheduled && choices.some(x => !valid(x.slotId))) || new Set(choices.map(x => id(x.expertId))).size !== choices.length)
     return fail(res, 400, '专家或空档时间重复、无效');
   const experts = await MedicalExpert.find({ _id: { $in: choices.map(x => x.expertId) }, status: 'active', teamEligible: true, linkedStaffId: { $ne: null },
     [row.type === 'mdt' ? 'mdtFee' : 'singleConsultationFee']: { $lte: 200 } }).lean();
@@ -429,19 +432,23 @@ router.post('/staff/:id/assign', staffAuth, async (req, res) => {
   for (const choice of choices) {
     const expert = expertMap.get(id(choice.expertId));
     if (!expert?.serviceModes?.includes(row.type === 'mdt' ? 'mdt' : 'single_consultation')) return fail(res, 409, '专家未开通该咨询服务');
+    if (unscheduled) {
+      selected.push({ expertId: expert._id, staffId: expert.linkedStaffId });
+      continue;
+    }
     const slot = await StaffAvailability.findOne({ _id: choice.slotId, staffId: expert.linkedStaffId, status: 'available' }).lean();
     if (!slot || slot.startAt < new Date() || slot.endAt - slot.startAt < 15 * 60000 || slot.endAt - slot.startAt > 30 * 60000) return fail(res, 409, '专家空档不存在或时长不适合本次咨询');
     selected.push({ expertId: expert._id, staffId: expert.linkedStaffId, slotId: slot._id, startAt: slot.startAt, endAt: slot.endAt });
   }
-  selected.sort((a, b) => a.startAt - b.startAt);
-  if (row.type === 'mdt' && selected.some((item, index) => index && item.startAt < selected[index - 1].endAt))
+  if (!unscheduled) selected.sort((a, b) => a.startAt - b.startAt);
+  if (!unscheduled && row.type === 'mdt' && selected.some((item, index) => index && item.startAt < selected[index - 1].endAt))
     return fail(res, 409, 'MDT 专家时段须依次安排，不能重叠');
-  if (row.type === 'mdt') {
+  if (!unscheduled && row.type === 'mdt') {
     const advisorSlot = valid(req.body?.advisorSlotId) && await StaffAvailability.findOne({ _id: req.body.advisorSlotId, staffId: row.advisorId, status: 'available' }).lean();
     const start = new Date(Math.min(...selected.map(x => +x.startAt))), end = new Date(Math.max(...selected.map(x => +x.endAt)));
     if (!advisorSlot || advisorSlot.startAt > start || advisorSlot.endAt < end) return fail(res, 409, 'MDT 须安排健康顾问覆盖全部专家时段');
     row.advisorSlotId = advisorSlot._id;
-  } else if (!direct) {
+  } else if (!unscheduled && !direct) {
     const managerSlot = valid(req.body?.managerSlotId) && await StaffAvailability.findOne({ _id: req.body.managerSlotId, staffId: row.managerId, status: 'available' }).lean();
     if (!managerSlot || managerSlot.startAt > selected[0].startAt || managerSlot.endAt < selected[0].endAt)
       return fail(res, 409, '单次咨询须安排健管专员覆盖专家时段');
@@ -454,7 +461,7 @@ router.post('/staff/:id/assign', staffAuth, async (req, res) => {
   const reserved = [];
   let caseSaved = false;
   try {
-    for (const slotId of [...selected.map(x => x.slotId), ...(row.advisorSlotId ? [row.advisorSlotId] : []), ...(row.managerSlotId ? [row.managerSlotId] : [])]) {
+    for (const slotId of unscheduled ? [] : [...selected.map(x => x.slotId), ...(row.advisorSlotId ? [row.advisorSlotId] : []), ...(row.managerSlotId ? [row.managerSlotId] : [])]) {
       const updated = await StaffAvailability.findOneAndUpdate({ _id: slotId, status: 'available' }, { $set: { status: 'booked', bookingId: row._id, source: 'consultation', updatedBy: req.staff._id } });
       if (!updated) throw new Error('预约时段已被占用');
       reserved.push(slotId);
@@ -464,14 +471,15 @@ router.post('/staff/:id/assign', staffAuth, async (req, res) => {
     await row.save();
     caseSaved = true;
     if (order) {
-      order.tradeStatus = 'fulfilling'; order.status = 'scheduled'; order.scheduledAt = selected[0].startAt;
+      order.tradeStatus = 'fulfilling';
+      if (!unscheduled) { order.status = 'scheduled'; order.scheduledAt = selected[0].startAt; }
       order.currentStage = 'expert'; order.currentAssignee = selected[0].staffId;
       order.supervisorId = row.plannerId; order.supervisionStatus = 'in_progress';
       await order.save();
     }
   } catch (error) {
     if (caseSaved) return fail(res, 503, '专家已派发，订单同步暂未完成，请联系管理员处理');
-    await StaffAvailability.updateMany({ _id: { $in: reserved }, bookingId: row._id }, { $set: { status: 'available', bookingId: null, source: 'self' } });
+    if (reserved.length) await StaffAvailability.updateMany({ _id: { $in: reserved }, bookingId: row._id }, { $set: { status: 'available', bookingId: null, source: 'self' } });
     return fail(res, 409, error.message || '预约失败，请刷新排班');
   }
   res.json({ success: true, data: row });

@@ -9247,7 +9247,8 @@ router.post('/referrals', staffAuth, async (req, res) => {
   if (req.body.consultationCaseId) {
     consultationDraft = await require('../models/ExpertConsultationCase').findOne({ _id:req.body.consultationCaseId, patientId });
     if (!consultationDraft || (req.staff.role !== 'superadmin' && String(consultationDraft.advisorId) !== String(req.staff._id))) return res.status(403).json({ success:false, message:'仅本次健康顾问可准备咨询转介信' });
-    if (!['intake','advisor','planner'].includes(consultationDraft.status) || referralType !== 'external_medical') return res.status(409).json({ success:false,message:'当前咨询阶段不可准备转介信' });
+    const stage = consultationDraft.initiationSource === 'staff' && consultationDraft.status === 'team_assignment' && consultationDraft.managerId ? 'intake' : consultationDraft.status;
+    if (!['intake','advisor','planner'].includes(stage) || referralType !== 'external_medical') return res.status(409).json({ success:false,message:'当前咨询阶段不可准备转介信' });
   }
   if (!consultationDraft && referralType === 'external_medical') {
     const issue = await require('../utils/consultationMaterialGate')({ patientId }, { attachedHealthInfo });

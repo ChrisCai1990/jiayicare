@@ -4,7 +4,7 @@ import Taro, { useDidShow, useRouter } from '@tarojs/taro';
 import { expertConsultationsAPI } from '../../../services/api';
 
 const green = '#246B50';
-const stages = { team_assignment: '健康规划师首次派单', intake: '健管专员整理资料', advisor: '健康顾问审核并确认专家', planner: '健管专员安排预约', expert: '等待专家咨询及书面回复', reconcile: '健康顾问协调专家意见', followup: '健管专员拟随访计划', final_review: '健康顾问审核计划', completed: '服务完成', cancelled: '已取消' };
+const stages = { team_assignment: '健康规划师首次派单', intake: '健管专员整理资料', advisor: '健康顾问审核并确认专家', planner: '转介信待推送', expert: '等待专家咨询及书面回复', reconcile: '健康顾问协调专家意见', followup: '健管专员拟随访计划', final_review: '健康顾问审核计划', completed: '服务完成', cancelled: '已取消' };
 const line = { marginTop: '12px', lineHeight: 1.6, color: '#344E44', fontSize: '14px' };
 
 export default function ConsultationOrderPage() {

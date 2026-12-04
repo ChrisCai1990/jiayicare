@@ -16311,7 +16311,22 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
       })
     })
   }, [patientId])
-  useEffect(() => { staffAPI.getMedicalResources().then(r=>setMedicalResources(r.data || { institutions:[],departments:[],experts:[] })).catch(()=>{}) }, [])
+  useEffect(() => {
+    let active = true
+    async function loadExperts() {
+      if (consultationCaseId) {
+        const result = await staffAPI.expertConsultationCaseExperts(consultationCaseId)
+        if (!active) return
+        setMedicalResources({ experts: result.data || [] })
+        if (!result.data?.length) setError('暂无可承接本次咨询的专家，请联系管理员核对专家的服务类型、报价及绑定账号。')
+      } else {
+        const result = await staffAPI.getMedicalResources()
+        if (active) setMedicalResources(result.data || {})
+      }
+    }
+    loadExperts().catch(err => { if (active) setError(err.message || '专家列表加载失败，请重新打开转介信') })
+    return () => { active = false }
+  }, [consultationCaseId])
 
   const REASON_PRESETS = ['需要就医协助', '营养干预评估', '心理咨询介入', '运动康复指导', '中医体质评估', '专科会诊', '专项筛查评估', '健康方案制定', '体检报告解读']
 
@@ -16408,6 +16423,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   }
 
   const handleSubmit = async () => {
+    if (consultationCaseId && (!form.reason.trim() || !form.questionList.trim())) { setError('请填写转介原因和需要专家解决的问题'); return }
     if (consultationCaseId && consultationType !== 'mdt' && !materialsReviewed) { setError('请确认已审核本次转介资料与会诊诉求'); return }
     if (selectedHealthSections.includes('diseaseHistory') && !selectedDiseaseHistory.length && !initialReferral?.attachedHealthInfo?.diseaseHistory) { setError('请选择需要附带的疾病史条目；暂无资料时可取消该项'); return }
     if (attachmentLoading || attachmentError) { setError(attachmentError || '附带资料正在加载，请稍候'); return }
@@ -16451,7 +16467,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
         </div>
         {error && <div className="login-err" style={{ margin: '0 20px 8px' }}>⚠️ {error}</div>}
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="form-group" style={{marginBottom:0}}><label className="form-label">转介类型 *</label><div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}><button type="button" className={`btn ${form.referralType==='internal_collaboration'?'btn-primary':'btn-secondary'}`} onClick={()=>setForm(f=>({...f,referralType:'internal_collaboration',medicalExpertId:''}))}>内部专业协作</button><button type="button" className={`btn ${form.referralType==='external_medical'?'btn-primary':'btn-secondary'}`} onClick={()=>setForm(f=>({...f,referralType:'external_medical',toStaffId:''}))}>外部医疗转介</button></div><div style={{fontSize:11,color:'#8AA89C',marginTop:4}}>{form.referralType==='internal_collaboration'?'选择系统员工，任务由其在线接收和反馈。':'选择医院资源库中的专家；未绑定账号的专家由健康管理人员线下联络并归档结果。'}</div></div>
+          {!consultationCaseId && <div className="form-group" style={{marginBottom:0}}><label className="form-label">转介类型 *</label><div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8}}><button type="button" className={`btn ${form.referralType==='internal_collaboration'?'btn-primary':'btn-secondary'}`} onClick={()=>setForm(f=>({...f,referralType:'internal_collaboration',medicalExpertId:''}))}>内部专业协作</button><button type="button" className={`btn ${form.referralType==='external_medical'?'btn-primary':'btn-secondary'}`} onClick={()=>setForm(f=>({...f,referralType:'external_medical',toStaffId:''}))}>外部医疗转介</button></div><div style={{fontSize:11,color:'#8AA89C',marginTop:4}}>{form.referralType==='internal_collaboration'?'选择系统员工，任务由其在线接收和反馈。':'选择医院资源库中的专家；未绑定账号的专家由健康管理人员线下联络并归档结果。'}</div></div>}
           <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">关联专病（可多选）</label><div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>{diseaseOptions.map(item => <label key={item._id}><input type="checkbox" checked={form.linkedDiseaseRecordIds.map(String).includes(String(item._id))} onChange={e => setForm(f => { const ids = e.target.checked ? [...f.linkedDiseaseRecordIds, String(item._id)] : f.linkedDiseaseRecordIds.filter(id => String(id) !== String(item._id)); return { ...f, linkedDiseaseRecordIds: ids, linkedDiseaseRecordId: ids[0] || '', linkedDiseaseName: diseaseOptions.filter(d => ids.includes(String(d._id))).map(d => d.name).join('、') } })} /> {item.name}</label>)}</div>{!form.linkedDiseaseRecordIds.length && <p>未选专病：待明确／新问题</p>}<div style={{ fontSize: 11, color: '#8AA89C', marginTop: 4 }}>接收方仅可查看本次所选专病的摘要及附带资料。</div></div>
           {form.referralType === 'internal_collaboration' ? <div
             className="form-group"
@@ -16593,7 +16609,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
             </div>
             <input className="form-input" placeholder="或手动输入原因..." value={form.reason} onChange={set('reason')} />
           </div>
-          <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">需要接收方解决的问题</label><textarea className="form-input" rows={2} value={form.questionList} onChange={set('questionList')} placeholder="请列出希望会诊明确的问题" /></div>
+          <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">需要接收方解决的问题{consultationCaseId && ' *'}</label><textarea className="form-input" rows={2} value={form.questionList} onChange={set('questionList')} placeholder="请列出希望会诊明确的问题" /></div>
           <label style={{ display:'flex', alignItems:'center', gap:7, fontSize:13 }}><input type="checkbox" checked={form.requiresConclusion} onChange={e => setForm(f => ({...f, requiresConclusion:e.target.checked}))} />要求接收方提交正式协作反馈</label>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -16670,7 +16686,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
           <button className="btn btn-secondary" onClick={onClose}>取消</button>
           {consultationCaseId && consultationType !== 'mdt' && <label><input type="checkbox" checked={materialsReviewed} onChange={e=>setMaterialsReviewed(e.target.checked)} /> 已审核资料及会诊诉求</label>}
           {selectedRecipient?.role === 'psychologist' && form.referralType === 'internal_collaboration' && <p style={{ fontSize:12 }}>首次转介建立长期服务关系；后续在“专家咨询”中继续跟进。正式咨询资料仅负责顾问与咨询师可见。</p>}
-          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>{saving ? '发送中...' : selectedRecipient?.role === 'psychologist' && form.referralType === 'internal_collaboration' ? '发起长期心理咨询' : initialReferral ? '保存修改并提交' : consultationCaseId ? '保存转介信并确认预约安排' : '发送转介'}</button>
+          <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>{saving ? '发送中...' : selectedRecipient?.role === 'psychologist' && form.referralType === 'internal_collaboration' ? '发起长期心理咨询' : initialReferral ? '保存修改并提交' : consultationCaseId ? '保存转介信并返回确认推送' : '发送转介'}</button>
         </div>
       </div>
     </div>

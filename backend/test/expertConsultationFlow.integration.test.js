@@ -318,7 +318,7 @@ test('paid single consultation runs from customer request through booked schedul
     const after=await Case.findById(caseId).populate('patientId','name').lean();
     assert.equal(after.status,'planner');assert.ok(after.expertsConfirmedAt);
     const todos=require('../src/utils/consultationTodos').consultationTodos([after],{_id:managerId,role:'healthManager'});
-    assert.equal(todos.length,1);assert.equal(todos[0].label,'专家时间待预约');
+    assert.equal(todos.length,1);assert.equal(todos[0].label,'转介信待推送');
     assert.equal((await step('referral',advisorId,payload)).statusCode,200,'repeat submission does not create another case');
     assert.equal(await Case.countDocuments({_id:caseId}),1);
 
