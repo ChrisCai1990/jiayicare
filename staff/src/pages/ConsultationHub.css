@@ -22,3 +22,24 @@
 .consultation-shared-materials h4 { margin: 0 0 8px; }
 .consultation-shared-materials > div { margin: 8px 0; }
 .consultation-shared-materials a { margin-left: 12px; }
+
+.consultation-register {padding:0 20px}
+.consultation-register > header,.consultation-record > header {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 0}
+.consultation-register h2,.consultation-record h2 {margin:0;font-size:20px}
+.consultation-register > header > span,.consultation-row-meta {color:#51695e;font-size:13px}
+.consultation-register-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(110px,165px) auto;align-items:center;gap:16px;border-top:1px solid #dce7df;padding:14px 0}
+.consultation-row-main {min-width:0}
+.consultation-row-main strong,.consultation-row-meta {display:block}
+.consultation-row-meta {margin-top:4px}
+.consultation-row-main p {margin:4px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#465b50;font-size:14px}
+.consultation-row-stage {display:grid;gap:3px;font-size:14px}
+.consultation-row-stage small {color:#176c50}
+.consultation-row-actions {display:flex;align-items:center;gap:10px}
+.consultation-delete {background:white;border:1px solid #e3bab5;color:#9c332a;border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}
+.consultation-record {margin-top:12px}
+@media(max-width:700px){
+  .consultation-register {padding:0 12px}
+  .consultation-register-row {grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .consultation-row-main {grid-column:1/-1}
+  .consultation-row-stage {font-size:13px}
+}

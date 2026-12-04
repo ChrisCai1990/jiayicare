@@ -15,6 +15,9 @@ import { useStaff } from '../App'
 const id = value => String(value?._id || value || '')
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '待安排'
 const stages = { team_assignment: '规划师首次派单', intake: '健管收集资料', advisor: '顾问审核并确认专家', planner: '转介信待推送', expert: '专家咨询及书面回复', reconcile: '顾问审核意见与随访', followup: '健管拟随访计划', final_review: '顾问审核随访', completed: '已完成', cancelled: '已取消' }
+const caseNumber = row => id(row).slice(-8).toUpperCase()
+const caseTitle = row => (row.patientId?.name || '客户') + ' · ' + (row.type === 'mdt' ? 'MDT 多学科咨询' : '单次专家咨询')
+const issuedTime = row => row.createdAt ? time(row.createdAt) : '发起时间未记录'
 const input = { width: '100%', boxSizing: 'border-box' }
 const textField = (label, value, onChange, rows = 3) => <label style={{ display: 'block', margin: '10px 0' }}><b>{label}</b><textarea className="form-input" style={input} rows={rows} value={value} onChange={e => onChange(e.target.value)}/></label>
 
@@ -23,7 +26,6 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
   const self = id(staff)
   const [rows, setRows] = useState([])
   const [selectedId, setSelectedId] = useEntryView('consultation.selectedId', '')
-  const [listOpen, setListOpen] = useEntryView('consultation.listOpen', true)
   const [experts, setExperts] = useState([])
   const [reports, setReports] = useState([])
   const [referrals, setReferrals] = useState([])
@@ -53,14 +55,21 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
     || (selected.status === 'team_assignment' && !selected.plannerId && staff?.role === 'healthPlanner'))
   const advisor = selected && (id(selected.advisorId) === self || staff?.role === 'superadmin')
   const manager = selected && (id(selected.managerId) === self || staff?.role === 'superadmin')
-  const canManage = selected && (manager || advisor || (selected.initiationSource === 'staff' && id(selected.initiatedByStaff) === self)) && ['team_assignment','intake','advisor','planner'].includes(selected.status)
-  const canDelete = canManage && selected.initiationSource === 'staff' && !selected.orderId && !selected.members?.length
-  async function removeSelected() {
-    if (!window.confirm('删除这笔咨询？客户专病档案和原始报告会保留。')) return
+  const editable = row => row && ['team_assignment','intake','advisor','planner'].includes(row.status)
+    && (staff?.role === 'superadmin' || [row.managerId, row.advisorId].some(owner => owner && id(owner) === self)
+      || (row.initiationSource === 'staff' && row.initiatedByStaff && id(row.initiatedByStaff) === self))
+  const deletable = row => editable(row) && row.initiationSource === 'staff' && !row.orderId && !row.members?.length
+  const canManage = editable(selected)
+  const canDelete = deletable(selected)
+  const visibleRows = rows.filter(row => (!filter || row.type === filter) && (!mineOnly || needsMe(row)))
+  async function removeCase(row) {
+    if (busy || !deletable(row)) return
+    const details = [caseTitle(row), '编号 ' + caseNumber(row), issuedTime(row) + ' 发起', '当前阶段：' + stages[row.status], (row.clientRequest || '').slice(0, 100)]
+    if (!window.confirm(['确认删除这条咨询？', ...details, '会员的专病档案和原始报告会保留。'].filter(Boolean).join('\n'))) return
     setBusy(true); setError('')
     try {
-      await staffAPI.expertConsultationAction(selectedId, 'delete', { expectedVersion:selected.__v })
-      setSelectedId(''); setListOpen(true); await load(); window.dispatchEvent(new Event('notif-refresh'))
+      await staffAPI.expertConsultationAction(id(row), 'delete', { expectedVersion:row.__v })
+      setRows(current => current.filter(item => id(item) !== id(row))); setSelectedId(''); await load(); window.dispatchEvent(new Event('notif-refresh'))
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   const assignedExpert = selected?.members?.some(member => id(member.staffId) === self)
@@ -93,11 +102,11 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
     load().then(items => {
       const requestedId = new URLSearchParams(window.location.search).get('caseId') || selectedId
       const requested = items.find(item => id(item) === requestedId)
-      if (requested) choose(requested, selectedId ? listOpen : false)
+      if (requested) choose(requested)
     }).catch(e => setError(e.message))
   }, [])
-  async function choose(row, showList = false) {
-    setListOpen(showList); setSelectedId(id(row)); setError(''); setEditingRequest(false); setRequestDraft(row.clientRequest || ''); setShowReferralChange(false)
+  async function choose(row) {
+    setSelectedId(id(row)); setError(''); setEditingRequest(false); setRequestDraft(row.clientRequest || ''); setShowReferralChange(false)
     setForm({ ...(row.status === 'team_assignment' && !row.plannerId ? { plannerId: self } : {}),
       ...(row.referralId ? { referralId: id(row.referralId) } : {}), reportIds: (row.materialReportIds || []).map(id) })
     setReferrals([]); setExperts([])
@@ -150,27 +159,32 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
   </div>
   return <div className="page-container consultation-workspace">
     {!embedded && <h1>专家咨询与 MDT</h1>}
-    <p>办理专家咨询与 MDT，查看当前负责人及服务进度。</p>
+
     {error && <p role="alert" style={{ color: '#B42318' }}>{error}</p>}
-    <div className="consultation-toolbar"><label><input type="checkbox" checked={mineOnly} onChange={e => setMineOnly(e.target.checked)}/> 只看待我处理</label>
+    {!selected && <div className="consultation-toolbar"><label><input type="checkbox" checked={mineOnly} onChange={e => setMineOnly(e.target.checked)}/> 只看待我处理</label>
       <select className="form-input" aria-label="咨询类型" value={filter} onChange={e => setFilter(e.target.value)}><option value="">全部咨询</option><option value="single">专家咨询</option><option value="mdt">MDT</option></select>
       {!hideCreate && ['healthManager', 'familyDoctor', 'healthPlanner', 'superadmin'].includes(staff?.role) && <button className="btn btn-primary" onClick={() => setCreating(!creating)}>＋ 医护端发起</button>}
-    </div>
-    {creating && <ConsultationCreatePanel initialType="single" onClose={() => setCreating(false)} />}
-    {selected && <div className="consultation-selection">
-      <button type="button" className="btn btn-secondary" aria-expanded={listOpen} aria-controls="consultation-case-list" onClick={() => setListOpen(value => !value)}>{listOpen ? '收起咨询列表' : `切换咨询（${rows.length} 条）`}</button>
-      <strong>{selected.patientId?.name || '客户'} · {selected.type === 'mdt' ? 'MDT 多学科咨询' : '单次专家咨询'}</strong>
     </div>}
-    <div className={`consultation-layout${selected && !listOpen ? ' reading' : ''}`}>
-      <div id="consultation-case-list" className="card consultation-case-list" hidden={!!selected && !listOpen}><h3>咨询事项</h3>
-        {rows.length === 0 && <p>暂无待处理咨询</p>}
-        {rows.filter(row => (!filter || row.type === filter) && (!mineOnly || needsMe(row))).map(row => <button key={id(row)} onClick={() => choose(row)} style={{ display: 'block', width: '100%', textAlign: 'left', padding: 10, marginBottom: 8, background: id(row) === selectedId ? '#EFF7F2' : 'white', border: '1px solid #DDE8E1', borderRadius: 8, cursor: 'pointer' }}>
-          {needsMe(row) && <small style={{ color: '#176C50' }}>待我处理 · </small>}<b>{row.patientId?.name || '客户'} · {row.type === 'mdt' ? 'MDT 多学科' : '单次专家'}咨询</b> · {stages[row.status]}<br/><small>{row.initiationSource === 'staff' ? '医护端发起' : `线上订单 ${id(row.orderId).slice(-8)}`}</small>{row.clientRequest && <div>{row.clientRequest}</div>}<small>{row.createdAt && time(row.createdAt)} · {needsMe(row) ? '进入办理' : '查看事项'}</small>
-        </button>)}
-      </div>
-      <div className="card consultation-detail">
-        {!selected ? <p>选择一笔服务查看进度并办理转介。</p> : <>
-          <h3>{selected.type === 'mdt' ? 'MDT 多学科' : '单次专家'}咨询 · {stages[selected.status]}</h3>
+    {creating && <ConsultationCreatePanel initialType="single" onClose={() => setCreating(false)} />}
+    {!selected && <section className="card consultation-register" aria-label="咨询事项列表">
+      <header><h2>咨询事项</h2><span>{filter || mineOnly ? `筛选结果 ${visibleRows.length} 条 / 当前列表 ${rows.length} 条` : `当前列表 ${rows.length} 条`}</span></header>
+      {!visibleRows.length && <p>{rows.length ? '没有符合筛选条件的咨询' : '暂无咨询事项'}</p>}
+      {visibleRows.map(row => <article className="consultation-register-row" key={id(row)}>
+        <div className="consultation-row-main">
+          <strong>{caseTitle(row)}</strong>
+          <span className="consultation-row-meta">编号 {caseNumber(row)} · {issuedTime(row)} · {row.initiationSource === 'staff' ? '医护端发起' : '线上订单'}</span>
+          <p>{row.clientRequest || '暂无需求说明'}</p>
+        </div>
+        <div className="consultation-row-stage"><span>{stages[row.status]}</span>{needsMe(row) && <small>待我处理</small>}</div>
+        <div className="consultation-row-actions"><button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => choose(row)}>查看详情</button>
+          {deletable(row) && <button type="button" className="consultation-delete" disabled={busy} aria-label={`删除咨询 ${caseNumber(row)}`} onClick={() => removeCase(row)}>删除</button>}</div>
+      </article>)}
+    </section>}
+    {selected && <div>
+      <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setSelectedId('')}>← 返回咨询列表（{visibleRows.length} 条）</button>
+      <div className="card consultation-detail consultation-record">
+          <header><div><h2>{caseTitle(selected)}</h2><span className="consultation-row-meta">编号 {caseNumber(selected)} · {issuedTime(selected)} 发起 · {stages[selected.status]}</span></div>
+            {canDelete && <button className="consultation-delete" disabled={busy} onClick={() => removeCase(selected)}>删除此条咨询</button>}</header>
           <section aria-label="当前办理进度" style={{ background: '#EFF7F2', padding: 16, borderRadius: 10, margin: '12px 0' }}>
             <div><b>当前处理：{stageInfo[0]}{stageInfo[1]?.name ? ` · ${stageInfo[1].name}` : ''}</b>{needsMe(selected) && <span style={{ marginLeft: 12, color: '#176C50' }}>待我处理</span>}</div>
             <p style={{ margin: '8px 0' }}>下一步：{stageInfo[2]}</p>
@@ -181,7 +195,7 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
           <ConsultationReadStatus consultation={selected} referral={selected.referralId} />
           {selected.referralId && <ConsultationReferralDetail key={selectedId} caseId={selectedId} isExpert={!!assignedExpert} onViewed={() => load().catch(e => setError(e.message))} />}
           {!!selected.linkedDiseases?.length && <p>关联专病档案：{selected.linkedDiseases.map(item => item.name).join('、')}</p>}
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}><p style={{ flex: 1 }}>客户需求：{selected.clientRequest}</p>{canDelete && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={removeSelected}>删除咨询</button>}{canManage && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editingRequest} aria-controls="consultation-request-editor" onClick={() => { setRequestDraft(selected.clientRequest || ''); setEditingRequest(value => !value) }}>{editingRequest ? '收起修改' : canDelete && !selected.referralId ? '编辑咨询' : '修改需求'}</button>}</div>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}><p style={{ flex: 1 }}>客户需求：{selected.clientRequest}</p>{canManage && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={editingRequest} aria-controls="consultation-request-editor" onClick={() => { setRequestDraft(selected.clientRequest || ''); setEditingRequest(value => !value) }}>{editingRequest ? '收起修改' : canDelete && !selected.referralId ? '编辑咨询' : '修改需求'}</button>}</div>
           {editingRequest && canDelete && !selected.referralId && <ConsultationCreatePanel editingCase={selected} fixedPatient={selected.patientId} initialType={selected.type} initialRequest={selected.clientRequest} initialDiseaseIds={(selected.linkedDiseases || []).map(item => id(item.recordId))} onClose={() => setEditingRequest(false)} onCreated={async () => { setEditingRequest(false); const items = await load(); const updated = items.find(item => id(item) === selectedId); if (updated) await choose(updated) }} />}
           {editingRequest && (!canDelete || selected.referralId) && <div id="consultation-request-editor" style={{ padding: 12, border: '1px solid #DDE8E1', borderRadius: 8, marginBottom: 12, background: '#F5F8F6' }}><b>修改本次咨询问题</b>{textField('本次咨询问题', requestDraft, setRequestDraft)}<button type="button" className="btn btn-primary btn-sm" disabled={busy || !requestDraft.trim()} onClick={async () => { setBusy(true); setError(''); try { await staffAPI.expertConsultationAction(selectedId, 'edit', { request: requestDraft }); setEditingRequest(false); const items = await load(); const updated = items.find(row => id(row) === selectedId); if (updated) await choose(updated) } catch (e) { setError(e.message) } finally { setBusy(false) } }}>保存修改</button></div>}
           {selected.status === 'team_assignment' && planner && <div id="consultation-team-actions"><h4>首次派单给健管专员</h4>{[['managerId', 'healthManager', '健管专员']].map(([field, role, label]) => <label key={field} style={{ display: 'block', margin: '10px 0' }}>{label}<select className="form-input" value={form[field] || id(selected[field])} onChange={e => set(field)(e.target.value)}><option value="">请选择</option>{team.filter(person => person.role === role).map(person => <option key={id(person)} value={id(person)}>{person.name}</option>)}</select></label>)}<button className="btn btn-primary" disabled={busy} onClick={() => action('team', form)}>确认派单，由专员开始收集资料</button></div>}
@@ -215,9 +229,8 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
           {selected.followupPlan && <p>随访计划：{selected.followupPlan}</p>}
 
           </details>
-        </>}
       </div>
-    </div>
+    </div>}
   </div>
 }
 
