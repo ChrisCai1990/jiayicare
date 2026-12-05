@@ -918,6 +918,21 @@ function buildDiseaseArchive(user, serviceRecords) {
   return { dossiers, names, serviceGroups }
 }
 
+function additionalConsultationNotes(row) {
+  const normalize = value => (value || '').replace(/\r\n?/g, '\n').trim()
+  const displayed = new Set(['', ...row.replies.flatMap(reply => [normalize(reply.opinion), normalize(reply.nextStep)])])
+  const attributedSteps = row.replies.map(reply => `${reply.expertName || '专家'}：${reply.nextStep || ''}`)
+  displayed.add(normalize(attributedSteps.join('\n')))
+  const notes = []
+  for (const [label, value] of [['综合意见', row.reconciliation], ['随访计划', row.followupPlan]]) {
+    const key = normalize(value)
+    if (displayed.has(key)) continue
+    displayed.add(key)
+    notes.push(<p key={label}><b>{label}　</b>{value}</p>)
+  }
+  return notes
+}
+
 function DiseaseArchivePanel({ patientId, user, archive, onSaved, onOpenReports, onViewReport, onRevokeReport, toast }) {
   const { staff } = useStaff()
   const navigate = useNavigate()
@@ -1055,8 +1070,7 @@ function DiseaseArchivePanel({ patientId, user, archive, onSaved, onOpenReports,
             {row.replies.map((reply,index) => <div key={index}><b>{reply.expertName || '专家'} · {new Date(reply.at).toLocaleDateString('zh-CN')}</b>
               <p>专家意见　{reply.opinion}</p><p>下一步建议　{reply.nextStep}</p></div>)}
             {!row.replies.length && row.status !== 'cancelled' && <p>尚无专家回复。</p>}
-            {row.reconciliation && <p><b>综合意见　</b>{row.reconciliation}</p>}
-            {row.followupPlan && row.followupPlan !== row.reconciliation && <p><b>随访计划　</b>{row.followupPlan}</p>}
+            {additionalConsultationNotes(row)}
           </article>)}
         </section>}
         {view === 'stage' && <DiseaseStagePanel key={dossier._id || activeName} patientId={patientId} dossier={dossier} onSaved={onSaved} />}
