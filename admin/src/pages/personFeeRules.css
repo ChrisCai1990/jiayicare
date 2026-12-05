@@ -1,0 +1,17 @@
+.fee-rules-page {max-width:1140px;margin-inline:auto;color:#213d33}
+.fee-rules-page .page-header {border-bottom:1px solid #d7e5dd;padding-bottom:15px}
+.fee-person-tabs {display:flex;gap:4px;flex-wrap:wrap;margin-bottom:18px}
+.fee-person-tabs .btn {border-radius:8px;min-height:38px}
+.fee-picker {padding:16px;border-radius:12px;background:#f3f8f5;border:1px solid #deebe3}
+.fee-picker label {display:block;font-size:15px;font-weight:650;margin-bottom:7px}
+.fee-picker input {max-width:520px}
+.fee-picker-results {display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:7px;max-height:205px;overflow:auto;margin-top:10px}
+.fee-person {min-width:0;display:grid;gap:3px;text-align:left;background:white;color:#263f33;border:1px solid #d7e4dd;padding:9px 12px;border-radius:8px;cursor:pointer;font:inherit;overflow-wrap:anywhere}
+.fee-person small {color:#587165}
+.fee-person:disabled {background:#f8faf9;color:#657269;cursor:default}
+.fee-person[aria-pressed=true] {background:#e3f3e9;border-color:#288160}
+.fee-person:focus-visible {outline:2px solid #22805e;outline-offset:-2px}
+.fee-configured {margin-top:14px;padding:12px 0 0;border-top:1px solid #e0e8e3}
+.fee-configured summary {cursor:pointer;font-weight:600;margin-bottom:8px}
+.fee-rules-page #fee-editor h3 {margin:0 0 14px;font-size:17px}
+@media(max-width:580px){.fee-picker {padding:10px}.fee-picker-results {grid-template-columns:repeat(2,minmax(0,1fr))}.fee-rules-page .form-input {max-width:100%;box-sizing:border-box}}

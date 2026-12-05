@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import './personFeeRules.css'
 import { adminAPI } from '../api'
 
 const card = { background: '#fff', border: '1px solid #dbe5de', borderRadius: 10, padding: 18, marginBottom: 16 }
@@ -87,7 +88,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
   const matchingPeople = people.filter(row => {
     const keyword = personSearch.trim().toLowerCase()
     return !keyword || `${row.name || ''} ${row.username || ''} ${row.phone || ''} ${displayRole(row)} ${(row.expertNames || []).join(' ')} ${lineName[row.segment || row.productLine] || row.segment || row.productLine || ''}`
-      .toLowerCase().includes(keyword) || String(row._id) === personId
+      .toLowerCase().includes(keyword)
   })
   const availableCategories = useMemo(() => {
     const names = [...new Set(products.map(row => row.category).filter(Boolean))].sort()
@@ -269,23 +270,28 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     finally { setBusy(false) }
   }
 
-  return <div className="page">
+  return <div className="page fee-rules-page">
     <div className="page-header"><div><div className="page-title">{serviceMode ? '服务费规则' : '佣金规则'}</div>
       <div className="page-subtitle">选择人员与产品，逐个设置推广和服务佣金；类别只用于查找</div></div></div>
     <div style={card}>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+      <div className="fee-person-tabs">
         <button className={tab === 'staff' && !expertOnly ? 'btn btn-primary' : 'btn btn-ghost'} onClick={() => {setExpertOnly(false);changeTab('staff')}}>员工</button>
         <button className={tab==='staff' && expertOnly ? 'btn btn-primary' : 'btn btn-ghost'} onClick={()=>{setExpertOnly(true);changeTab('staff')}}>专家</button>
         {!serviceMode && <button className={tab === 'partner' ? 'btn btn-primary' : 'btn btn-ghost'} onClick={() => changeTab('partner')}>市场合伙人</button>}
         {tab === 'partner' && <Link className="btn btn-ghost" to="/market-partners">合伙人档案与团队</Link>}
       </div>
-      {tab==='staff' && <label style={{...label,marginBottom:16}}>选择{expertOnly?'专家':'人员'}并设置规则
-        <select className="form-input" value={personId} onChange={e=>{changePerson(e.target.value);if(e.target.value)document.getElementById('fee-editor')?.scrollIntoView({block:'start'})}}>
-          <option value="">请选择{expertOnly?'专家':'人员'}</option>{people.map(row=><option key={row._id} value={row._id}>{row.name} · {displayRole(row)} {row.expertNames?.filter(n=>n!==row.name).join('、')}</option>)}
-          {expertOnly && unavailable.map(row=><option key={row._id} disabled>{row.name} · 待关联在职账号</option>)}
-        </select></label>}
-      <strong>已设置规则的{tab === 'staff' ? (expertOnly?'专家':'员工') : '市场合伙人'}（{configuredPeople.length}）</strong>
-      <p style={{ color: '#667a6d' }}>点击人员可直接查看其推广产品和佣金；员工的服务费及月度门槛也计入已设置名单。</p>
+      <section className="fee-picker">
+        <label htmlFor="fee-person-search">{expertOnly && tab==='staff'?'搜索专家':'搜索人员'}</label>
+        <input id="fee-person-search" type="search" className="form-input" value={personSearch} placeholder="输入姓名、账号或手机号" onChange={e=>setPersonSearch(e.target.value)} />
+        <div className="fee-picker-results">
+          {matchingPeople.map(row=><button className="fee-person" type="button" key={row._id} aria-pressed={personId===String(row._id)} onClick={()=>changePerson(String(row._id))}>
+            <strong>{row.name}</strong><small>{tab==='staff' ? [displayRole(row),...(row.expertNames || []).filter(n=>n!==row.name)].join(' · ') : '市场合伙人'}</small></button>)}
+          {tab==='staff' && expertOnly && unavailable.filter(r=>r.name.includes(personSearch.trim())).map(r=><button key={r._id} className="fee-person" disabled><strong>{r.name}</strong><small>待关联在职账号</small></button>)}
+        </div>
+        {loading ? <p>正在读取人员…</p> : !matchingPeople.length && !(tab==='staff' && expertOnly && unavailable.some(r=>r.name.includes(personSearch.trim()))) && <p>没有匹配人员，请调整搜索条件。</p>}
+      </section>
+      {message && !person && <p role="status">{message}</p>}
+      {configuredPeople.length>0 && <details className="fee-configured"><summary>已配置规则的人员（{configuredPeople.length}）</summary>
       <input className="form-input" type="search" aria-label="搜索已设置人员" placeholder="搜索姓名、账号或手机号"
         value={configuredSearch} onChange={event => { setConfiguredSearch(event.target.value); setPeoplePage(1) }}
         style={{ maxWidth: 360, marginBottom: 12 }} />
@@ -302,8 +308,9 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
         <span>第 {visiblePeoplePage} / {peoplePageCount} 页，每页最多 10 人</span>
         <button className="btn btn-sm" disabled={visiblePeoplePage === peoplePageCount} onClick={() => setPeoplePage(visiblePeoplePage + 1)}>下一页</button>
       </div>}
+      </details>}
     </div>
-    {!serviceMode && <div style={card}><strong>{person ? `${person.name} · 有推广佣金的产品（${currentPromotionRows.length}）` : '人员推广佣金总览'}</strong>
+    {!serviceMode && person && <div style={card}><strong>{person ? `${person.name} · 有推广佣金的产品（${currentPromotionRows.length}）` : '人员推广佣金总览'}</strong>
       <p style={{ color: '#667a6d' }}>选择人员后直接查看当前有推广佣金的产品，并在此编辑或移除。逐笔推荐须在本次订单提供该合伙人推荐码；历史订单保留原规则。</p>
       {person && <><div style={{ overflowX: 'auto' }}><table className="table"><thead><tr>
         <th>产品／服务包</th><th>类别</th><th>推广佣金</th><th>销售状态</th><th>操作</th>
@@ -352,19 +359,12 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
           <button className="btn btn-sm" disabled={visiblePromotionPage === promotionPageCount} onClick={() => { setPromotionPage(visiblePromotionPage + 1); setRowEdit(null) }}>下一页</button>
         </div>}</>}
     </div>}
-    <div style={card} id="fee-editor">
+    {person && <div style={card} id="fee-editor"><h3>{person.name} · 产品规则设置</h3>
       {serviceMode && person && <><strong>{person.name}的服务费规则</strong>{latestRulesFor(personId).filter(({rule})=>rule.nodePlan || Number(rule.fulfillerRate)>0).map(({rule,id})=><p key={id}>
         {([...allProducts,...allPackages].find(p=>String(p._id)===id)?.name || '已下架产品')} · {rule.nodePlan ? '节点总额 ¥'+rule.nodePlan.budgetCents/100 : rule.fulfillerRate+'%'}
         <button className="btn btn-sm" onClick={()=>{setCategory(rule.category);loadExisting(personId,rule.category,id)}}>编辑服务费</button></p>)}</>}
       {loading ? <p>加载中...</p> : <>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
-          <div><label style={label}>选择{tab === 'staff' ? '员工' : '合伙人'}</label>
-            <input className="form-input" type="search" aria-label={`搜索${tab === 'staff' ? '员工' : '合伙人'}`}
-              value={personSearch} onChange={event => setPersonSearch(event.target.value)}
-              placeholder="搜索姓名、账号或手机号" style={{ marginBottom: 8 }} />
-            <select className="form-input" value={personId} onChange={event => changePerson(event.target.value)}>
-              <option value="">{matchingPeople.length ? '请选择' : '无匹配人员'}</option>{matchingPeople.map(row => <option key={row._id} value={row._id}>{row.name}{tab === 'staff' ? ` · ${displayRole(row)}` : ` · ${lineName[row.segment || row.productLine] || row.segment || row.productLine}`}</option>)}
-            </select></div>
           <div><label style={label}>业务类别</label><select className="form-input" value={category}
             disabled={!personId} onChange={event => changeCategory(event.target.value)}><option value="">请选择</option>
             {availableCategories.filter(name => tab === 'staff' || person?.segment || (person?.productLine === 'consumer365'
@@ -433,8 +433,8 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
         </>}
         {message && <p role="status" style={{ color: /^(规则已|推广佣金已)/.test(message) ? '#1E6B50' : '#b42318' }}>{message}</p>}
       </>}
-    </div>
-    <div style={card}><strong>当前选中产品规则</strong><p style={{ color: '#667a6d' }}>选择产品后查看；修改保存为新版本，旧订单不回算。</p>
+    </div>}
+    {person && productId && <div style={card}><strong>当前选中产品规则</strong><p style={{ color: '#667a6d' }}>选择产品后查看；修改保存为新版本，旧订单不回算。</p>
       {productId && personId && <div>{tab === 'staff'
         ? activeStaff ? `员工规则 v${activeStaff.version} · 推广 ${activeStaff.referrerRate}% · 服务 ${activeStaff.nodePlan?'节点总额 ¥'+activeStaff.nodePlan.budgetCents/100:activeStaff.fulfillerRate+'%'}` : '该产品尚未设置员工规则'
         : activePartner ? `合伙人规则 v${activePartner.version} · ${activePartner.kind === 'annual' ? '年度首续' : activePartner.kind === 'every' ? '每次（逐笔推荐）' : '仅首次'} · 首次 ${activePartner.firstBasisPoints / 100}%${activePartner.kind === 'every' ? ` · 再次推荐 ${(activePartner.repeatBasisPoints ?? activePartner.firstBasisPoints) / 100}%` : ''}` : '该产品尚未设置合伙人规则'}</div>}
@@ -448,6 +448,6 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
               : `${row.kind} · 推广 ${row.firstBasisPoints / 100}%`} · {row.effectiveFrom?.slice(0, 10)} 至 {row.effectiveUntil?.slice(0, 10)}
           </div>)}
       </details>}
-    </div>
+    </div>}
   </div>
 }
