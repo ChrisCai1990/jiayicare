@@ -1,5 +1,6 @@
+import ConsultationDictation from './ConsultationDictation'
 import React, { useState } from 'react'
-export default function ExpertReplyForm({ member, referral, busy, onSubmit }) {
+export default function ExpertReplyForm({ patientId, caseId, member, referral, busy, onSubmit }) {
  const [editing,setEditing] = useState(!member?.repliedAt)
  const questions = referral?.clinicalLetter?.questions || (referral?.questionList || '').split(/\r?\n/).map(q => q.trim()).filter(Boolean)
  const [answers,setAnswers] = useState(() => questions.map((question, i) => ({
@@ -10,6 +11,12 @@ export default function ExpertReplyForm({ member, referral, busy, onSubmit }) {
  const valid=answers.every(item => item.answer.trim()) && form.opinion.trim() && form.nextStep.trim() && form.reviewMode && (form.reviewMode==='needed' ? form.reviewRecommendations.length && form.reviewRecommendations.every(row=>row.time.trim()&&row.items.trim()) : form.reviewNote.trim())
  if (!editing) return <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setEditing(true)}>修改正式回复并重发</button>
  return <section className="card" style={{padding:20,marginTop:20}}><h3>{member?.repliedAt ? '修改正式转介回复' : '填写标准转介回复'}</h3>
+ <ConsultationDictation {...{patientId,caseId}} disabled={busy} fields={[
+   ['opinion','专家评估',form.opinion,v=>set('opinion',v),4000],
+   ...answers.map((item,i)=>['a'+i,'问题 '+(i+1),item.answer,v=>setAnswers(old=>old.map((a,j)=>i===j?{...a,answer:v}:a)),4000]),
+   ['nextStep','处理建议与注意事项',form.nextStep,v=>set('nextStep',v),4000],
+   ...(form.reviewMode==='needed' ? form.reviewRecommendations.flatMap((r,i)=>[['time','何时复查'],['items','复查项目']].map(([k,l])=>[k+i,l+' '+(i+1),r[k],v=>set('reviewRecommendations',form.reviewRecommendations.map((row,j)=>j===i?{...row,[k]:v}:row)),k==='time'?100:500])) : form.reviewMode ? [['reviewNote','复查说明',form.reviewNote,v=>set('reviewNote',v),1000]] : []),
+ ]} />
  <fieldset className="expert-reply-block"><legend>专家评估</legend><label>判断、依据与资料局限<textarea className="form-input" rows={4} value={form.opinion} onChange={e=>set('opinion',e.target.value)} /></label>
  </fieldset><fieldset className="expert-reply-block"><legend>逐项答复</legend>
  {answers.length ? answers.map((item,i) => <label key={i} style={{display:'block',marginBottom:10}}>问题 {i+1} · {item.question}<textarea className="form-input" rows={3} maxLength={4000} value={item.answer} onChange={e => setAnswers(current => current.map((a,j) => i === j ? {...a,answer:e.target.value} : a))}/></label>) : <p>原转介信未列出单独的问题，可在专家评估中说明。</p>}

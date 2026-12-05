@@ -16277,7 +16277,7 @@ function ReferralEntry(props) {
       const diseases = source.linkedDiseases || []
       const shared = (result.data || []).filter(report => report.shared)
       if (active) setContext({
-        type: source.type, reports: shared, clientRequest: source.clientRequest,
+        letterDraft: source.letterDraft && { ...source.letterDraft, questions: source.letterDraft.questions?.join('\n') === (source.referralQuestions || source.clientRequest) ? source.letterDraft.questions : undefined }, type: source.type, reports: shared, clientRequest: source.clientRequest,
         defaults: {
           reason: source.referralPurpose || (source.type === 'mdt' ? '多学科会诊' : '专科会诊'),
           questionList: source.referralQuestions || source.clientRequest || '',
@@ -16303,8 +16303,8 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   const diseaseOptions = Array.isArray(patientUser?.diseaseRecords) ? patientUser.diseaseRecords : []
   const [form, setForm] = useState(() => ({ referralType:initialReferral?.referralType || defaultReferralType, toStaffId:initialReferral?.toStaffId?._id || initialReferral?.toStaffId || '', medicalExpertId:initialReferral?.medicalExpertId?._id || initialReferral?.medicalExpertId || '', reason:initialReferral?.reason || '', content:initialReferral?.content || '', urgency:initialReferral?.urgency || 'normal', linkedDiseaseRecordIds: initialReferral?.linkedDiseaseRecordIds?.length ? initialReferral.linkedDiseaseRecordIds : initialReferral?.linkedDiseaseRecordId ? [initialReferral.linkedDiseaseRecordId] : [], linkedDiseaseRecordId:initialReferral?.linkedDiseaseRecordId || '', linkedDiseaseName:initialReferral?.linkedDiseaseName || '', referralPurpose:initialReferral?.referralPurpose || '', questionList:initialReferral?.questionList || '', requiresConclusion:initialReferral?.requiresConclusion !== false, ...consultationContext?.defaults }))
   const useLetter = Boolean(consultationCaseId || initialReferral?.expertConsultationCaseId || initialReferral?.clinicalLetter)
-  const savedLetter = initialReferral?.clinicalLetter
-  const [complaint, setComplaint] = useState(initialReferral?.reason || '')
+  const savedLetter = initialReferral?.clinicalLetter || consultationContext?.letterDraft
+  const [complaint, setComplaint] = useState(initialReferral?.reason || consultationContext?.letterDraft?.complaint || '')
   const [letter, setLetter] = useState(() => ({
     history: savedLetter?.history ?? form.content, treatment: savedLetter?.treatment || '', effect: savedLetter?.effect || '',
     focus: savedLetter?.focus || '', attachments: savedLetter?.attachments || [], reportIds: (savedLetter?.reports || []).map(r => r.reportId),
@@ -16534,7 +16534,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   }
 
   if (creatingExpertCase) return <ConsultationCreatePanel initialType="single" fixedPatient={patientUser}
-    initialDiseaseIds={form.linkedDiseaseRecordIds} initialRequest={[form.questionList, form.content].filter(Boolean).join('\n\n') || form.reason}
+    initialDiseaseIds={form.linkedDiseaseRecordIds} initialRequest={form.questionList} initialHistory={form.content} initialComplaint={form.reason}
     onClose={() => setCreatingExpertCase(false)} />
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
@@ -16683,7 +16683,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
               {selectedExpert.linkedStaffId ? '已关联医护端账号，可在线接收' : '外部专家未关联账号，由团队线下联系'}
             </div>}
           </div>}
-          {useLetter ? <LetterEditor busy={saving} patientId={patientId} complaint={complaint} clientRequest={consultationContext?.clientRequest} onComplaint={setComplaint} letter={letter} change={(key,value) => setLetter(prev => ({...prev,[key]:value}))} carried={consultationContext?.reports} /> : <>
+          {useLetter ? <LetterEditor caseId={consultationCaseId || initialReferral?.expertConsultationCaseId?._id || initialReferral?.expertConsultationCaseId} busy={saving} patientId={patientId} complaint={complaint} clientRequest={consultationContext?.clientRequest} onComplaint={setComplaint} letter={letter} change={(key,value) => setLetter(prev => ({...prev,[key]:value}))} carried={consultationContext?.reports} /> : <>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label">转介原因 *</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>

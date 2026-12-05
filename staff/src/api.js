@@ -144,6 +144,7 @@ export const staffAPI = {
   submitFeedbackResult: (id, data) => req(`/feedback/${id}/result`, { method: 'POST', body: JSON.stringify(data) }),
   expertConsultationCases: (filters = {}) => req('/expert-consultations/staff?' + new URLSearchParams(filters)),
   createExpertConsultation: data => req('/expert-consultations/staff', { method: 'POST', body: JSON.stringify(data) }),
+  consultationDictation: (patientId, caseId, audio) => req('/expert-consultations/staff/dictation', { method:'POST', timeout:60000, body:JSON.stringify({patientId, caseId, audio}) }),
   expertConsultationMaterialOptions: patientId => req(`/expert-consultations/staff/material-options/${patientId}`),
   expertConsultationExperts: () => req('/expert-consultations/staff/experts'),
   expertConsultationCaseExperts: id => req(`/expert-consultations/staff/${id}/experts`),

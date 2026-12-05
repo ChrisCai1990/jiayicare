@@ -1,3 +1,4 @@
+import { LetterDictation, ClinicalHistoryFields, ConsultationQuestions } from './ClinicalReferralLetter'
 import SearchableStaffSelect from './SearchableStaffSelect'
 import { consultationMaterialLabel } from '../utils/consultationMaterialLabel'
 import React, { useEffect, useState } from 'react'
@@ -14,7 +15,7 @@ export function canStartPatientConsultation(staff, patient) {
     && [patient?.assignedHealthManager, patient?.assignedFamilyDoctor, patient?.assignedHealthPlanner]
       .some(owner => String(owner?._id || owner || '') === String(staffId))
 }
-export default function ConsultationCreatePanel({ initialType, onClose, onCreated, fixedPatient, fixedDisease, initialRequest = '', initialDiseaseIds = [], editingCase }) {
+export default function ConsultationCreatePanel({ initialType, onClose, onCreated, fixedPatient, fixedDisease, initialRequest = '', initialHistory = '', initialComplaint = '', initialDiseaseIds = [], editingCase }) {
   const { staff } = useStaff()
   const navigate = useNavigate()
   const expertOnly = !!fixedDisease || (fixedPatient && initialType !== 'psychology')
@@ -26,6 +27,12 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
   }
   const [type, setType] = useState(initialType)
   const [form, setForm] = useState({ patientId:fixedPatient?._id || '', psychologistId:'', request:initialRequest, expertCount:Number(/^([2-3])位/.exec(editingCase?.specificationLabel || '')?.[1] || 2), reportIds:editingCase?.materialReportIds || [], linkedDiseaseRecordIds:fixedDisease ? [fixedDisease._id] : initialDiseaseIds })
+  const [draft, setDraft] = useState(() => ({
+    complaint: initialComplaint, history: initialHistory, treatment: '', effect: '', ...editingCase?.letterDraft,
+    questions: editingCase?.letterDraft?.questions?.join('\n') === initialRequest && initialRequest ? editingCase.letterDraft.questions : initialRequest ? initialRequest.split(/\r?\n/) : [''],
+  }))
+  const updateDraft = (key, value) => setDraft(current => ({ ...current, [key]: value }))
+  const request = type === 'psychology' ? form.request : draft.questions.map(q => q.trim()).filter(Boolean).join('\n')
   const [diseases, setDiseases] = useState([])
   const [materials, setMaterials] = useState([])
   const [materialError, setMaterialError] = useState('')
@@ -49,10 +56,10 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
   const change = key => e => setForm({ ...form, [key]: e.target.value })
   async function submit(e) {
     e.preventDefault()
-    if (type !== 'psychology' && form.request.trim().length > 1500) { setError('本次咨询问题最多可填写1500字，请精简后提交'); return }
+    if (type !== 'psychology' && request.trim().length > 1500) { setError('本次咨询问题最多可填写1500字，请精简后提交'); return }
     setBusy(true); setError('')
     try {
-      const payload = { patientId:form.patientId, type, request:form.request, expertCount:Number(form.expertCount), reportIds:form.reportIds, linkedDiseaseRecordIds:form.linkedDiseaseRecordIds }
+      const payload = { patientId:form.patientId, type, request, letterDraft: { complaint:draft.complaint, history:draft.history, treatment:draft.treatment, effect:draft.effect, questions:draft.questions.map(q => q.trim()).filter(Boolean) }, expertCount:Number(form.expertCount), reportIds:form.reportIds, linkedDiseaseRecordIds:form.linkedDiseaseRecordIds }
       const result = editingCase ? await staffAPI.expertConsultationAction(editingCase._id, 'edit', { ...payload, expectedVersion:editingCase.__v }) : type === 'psychology'
         ? await psychologyAPI.post('', { patientId:form.patientId, psychologistId:form.psychologistId, sharedBackground:form.request })
         : await staffAPI.createExpertConsultation(payload)
@@ -64,7 +71,11 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
       <div className="consultation-form-grid"><div className="form-group">{fixedPatient ? <><label className="form-label">服务客户</label><div className="form-input">{fixedPatient.name}</div></> : type === 'psychology' ? <SearchableStaffSelect inputId="consultation-patient" label="服务客户 *" people={options.patients} value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} getLabel={p => p.name} placeholder={loading ? '正在加载…' : '输入客户姓名搜索'} emptyMessage="未找到您负责的匹配客户" required disabled={busy || loading} /> : <><label className="form-label">服务客户 *</label><PatientPicker value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} /></>}</div>
       {type === 'psychology' && <div className="form-group"><SearchableStaffSelect inputId="consultation-psychologist" label="心理咨询师 *" people={options.psychologists} value={form.psychologistId} onChange={psychologistId => setForm(f => ({ ...f, psychologistId }))} getLabel={p => p.name} placeholder="输入咨询师姓名搜索" emptyMessage="未找到匹配的心理咨询师" required disabled={busy || loading} /></div>}
       {type === 'mdt' && <div className="form-group"><label className="form-label" htmlFor="consultation-expert-count">专家人数</label><select id="consultation-expert-count" className="form-input" value={form.expertCount} onChange={change('expertCount')}><option value={2}>2 位专家</option><option value={3}>3 位专家</option></select></div>}</div>
-      <div className="form-group"><label className="form-label" htmlFor="consultation-request">{type === 'psychology' ? '咨询目标与必要背景' : '本次咨询问题'} *</label><textarea id="consultation-request" autoFocus className="form-input" required maxLength={type === 'psychology' ? 20000 : 1500} rows={5} value={form.request} onChange={change('request')} placeholder="说明希望解决的问题，以及接收方需要了解的背景。" /></div>
+      {type === 'psychology' ? <div className="form-group"><label className="form-label" htmlFor="consultation-request">咨询目标与必要背景 *</label><textarea id="consultation-request" className="form-input" required maxLength={20000} rows={5} value={form.request} onChange={change('request')} /></div> : <div className="clinical-letter">
+        <LetterDictation patientId={form.patientId} letter={draft} change={updateDraft} complaint={draft.complaint} onComplaint={value => updateDraft('complaint', value)} busy={busy} />
+        <ClinicalHistoryFields letter={draft} change={updateDraft} complaint={draft.complaint} onComplaint={value => updateDraft('complaint', value)} />
+        <ConsultationQuestions letter={draft} change={updateDraft} />
+      </div>}
       {type !== 'psychology' && <div className="form-group consultation-material-picker">
         <b>关联专病档案（可多选）</b>
         <p>咨询问题和后续专家意见将显示在所选专病档案中。</p>
@@ -81,7 +92,7 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
       <div className="consultation-form-note">{type === 'psychology' ? '建立后可持续记录会谈，无需重复转介。正式记录仅负责顾问与咨询师可见。' : '提交后进入现有专家咨询安排流程，可在同一页面查看服务进展。'}</div>
       {type === 'psychology' && <details className="consultation-takeover"><summary>客户已有心理咨询档案？</summary><p>若您刚接任该客户的健康顾问，可接管原档案，继续原有服务。</p><label className="form-label" htmlFor="takeover-reason">接管原因</label><input id="takeover-reason" className="form-input" maxLength={1000} value={takeoverReason} onChange={e => setTakeoverReason(e.target.value)} /><button type="button" className="btn btn-secondary" disabled={!form.patientId || !takeoverReason.trim()} onClick={async () => { setBusy(true); setError(''); try { const r = await psychologyAPI.post('/takeover', { patientId:form.patientId, reason:takeoverReason }); openCreated('psychology', r.data) } catch(e) { setError(e.message) } finally { setBusy(false) } }}>接管已有档案</button></details>}
       {error && <div className="consultation-form-error" role="alert">{error}</div>}
-      <footer><button type="button" className="btn btn-secondary" onClick={onClose}>取消</button><button className="btn btn-primary" disabled={!form.patientId || !form.request.trim() || (type === 'psychology' && (!form.psychologistId || loading))}>{busy ? '提交中…' : editingCase ? '保存修改' : '确认发起'}</button></footer>
+      <footer><button type="button" className="btn btn-secondary" onClick={onClose}>取消</button><button className="btn btn-primary" disabled={!form.patientId || !request.trim() || (type !== 'psychology' && !draft.complaint.trim()) || (type === 'psychology' && (!form.psychologistId || loading))}>{busy ? '提交中…' : editingCase ? '保存修改' : '确认发起'}</button></footer>
     </fieldset></form>
   </section></div>
 }

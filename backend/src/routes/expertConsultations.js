@@ -125,9 +125,31 @@ router.post('/staff', staffAuth, async (req, res) => {
   const row = await Case.create({ tenantId: req.staff.tenantId, patientId: patient._id, type,
     initiationSource: 'staff', initiatedByStaff: req.staff._id,
     specificationLabel: type === 'mdt' ? `${expertCount}位专家` : '', managerId, advisorId, plannerId,
-    status: 'intake', clientRequest: request, materialReportIds: reportIds, linkedDiseases,
+    status: 'intake', clientRequest: request, letterDraft: req.body.letterDraft, materialReportIds: reportIds, linkedDiseases,
     history: [{ action: 'staff_requested', actorId: req.staff._id, at: new Date(), note: '' }] });
   res.status(201).json({ success: true, data: { id: row._id, status: row.status } });
+});
+
+router.post('/staff/dictation', staffAuth, async (req, res) => {
+  const { patientId, caseId, audio } = req.body || {};
+  if (!valid(patientId) || (caseId && !valid(caseId))) return fail(res, 400, '客户或咨询编号无效');
+  const patient = await User.findOne({ _id: patientId, tenantId: req.staff.tenantId, isDeleted: { $ne: true } })
+    .select('assignedHealthManager assignedFamilyDoctor assignedHealthPlanner').lean();
+  if (!patient) return fail(res, 404, '客户不存在');
+  if (caseId) {
+    const row = await Case.findOne({ _id: caseId, tenantId: req.staff.tenantId, patientId, deletedAt: null });
+    if (!row || !staffCanRead(row, req.staff)) return fail(res, 403, '无权为本次咨询录入语音');
+  } else if (req.staff.role !== 'superadmin' && ![patient.assignedHealthManager, patient.assignedFamilyDoctor, patient.assignedHealthPlanner]
+    .some(owner => id(owner) === id(req.staff._id))) return fail(res, 403, '仅可为本人负责的客户录入语音');
+  try {
+    const speech = require('../utils/groupAudio');
+    const recording = speech.validate(audio);
+    const transcript = await speech.transcribe(patientId, recording.buffer.toString('base64'), recording.mimeType);
+    res.json({ success: true, data: { text: transcript } });
+  } catch (error) {
+    return fail(res, [400,403,422,503].includes(error.status) ? error.status : 502,
+      error.status === 403 ? '客户尚未授权语音转文字' : error.status === 400 ? error.message : '本次语音未能转成文字，可重试或键入');
+  }
 });
 
 router.get('/staff/material-options/:patientId', staffAuth, async (req, res) => {
@@ -277,7 +299,7 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
   const reports = await MedicalReport.find(reportFilter).select(materialFields).sort({ createdAt: -1 }).limit(100).lean();
   const consultation = assigned(row, req.staff, 'advisorId') ? {
     caseId: row._id, patientId: row.patientId, type: row.type,
-    clientRequest: row.clientRequest, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
+    clientRequest: row.clientRequest, letterDraft: row.letterDraft, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
     referralPurpose: row.referralPurpose, referralQuestions: row.referralQuestions, referralContext: row.referralContext,
   } : undefined;
   const visible = new Map([...reports, ...selected, ...related, ...supplements].map(report => [id(report), report]));
@@ -335,6 +357,7 @@ router.post('/staff/:id/edit', staffAuth, async (req, res) => {
     if (!patient) return fail(res, 404, '客户不存在');
     const selections = await consultationSelections(req.body, patient);
     if (selections.error) return fail(res, 400, selections.error);
+    if (req.body.letterDraft !== undefined) row.letterDraft = req.body.letterDraft;
     row.type = req.body.type;
     row.specificationLabel = row.type === 'mdt' ? Number(req.body.expertCount) + '位专家' : '';
     row.linkedDiseases = selections.linkedDiseases;

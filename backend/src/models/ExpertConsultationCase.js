@@ -37,6 +37,13 @@ const schema = new Schema({
   managerId: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
   advisorId: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
   plannerId: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
+  letterDraft: { type: new Schema({
+    complaint: { type: String, maxlength: 500 },
+    history: { type: String, maxlength: 5000 },
+    treatment: { type: String, maxlength: 5000 },
+    effect: { type: String, maxlength: 5000 },
+    questions: [{ type: String, maxlength: 1500 }],
+  }, { _id: false }), default: undefined },
   clientRequest: { type: String, default: '' },
   desiredExpertId: { type: Schema.Types.ObjectId, ref: 'MedicalExpert', default: null },
   materialSummary: { type: String, default: '' },
