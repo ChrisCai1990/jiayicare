@@ -768,14 +768,7 @@ async function submitServiceOrder(req, res, claimRecommendation) {
       teamRole: item.teamRole || '', revenueSharePercent: item.revenueSharePercent || 0,
       performers: (item.performers || []).map(p => p.toObject ? p.toObject() : p),
     })),
-    businessAllocationsSnapshot: (() => {
-      const productRows = product ? require('../utils/productBusinessAllocations').snapshot(product, service.specificationLabel) : [];
-      return productRows.length ? productRows : (servicePackage?.configuration?.businessAllocations || []).map(item => ({
-        key: item.key, name: item.name, businessType: item.businessType,
-        teamRole: item.teamRole || '', childProductId: item.childProductId || null,
-        revenueSharePercent: item.revenueSharePercent,
-      }));
-    })(),
+    businessAllocationsSnapshot: require('../utils/productBusinessAllocations').snapshot(product, service.specificationLabel),
     performanceRuleSnapshot: require('../utils/productPerformanceSnapshot').snapshot(product, service.specificationLabel).performanceRule,
     staffPerformanceOverridesSnapshot: require('../utils/productPerformanceSnapshot').snapshot(product, service.specificationLabel).staffPerformanceOverrides,
     servicePerformerRolesSnapshot: require('../utils/productPerformanceSnapshot').snapshot(product, service.specificationLabel).servicePerformerRoles,

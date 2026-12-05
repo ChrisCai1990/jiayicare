@@ -847,41 +847,13 @@ test('online and offline partner payments, renewals, refunds and team incentives
           { key: 'testing', name: '检测产品业务', businessType: 'product',
             teamRole: 'healthManager', childProductId: String(childDoctorId), revenueSharePercent: 40 },
         ] } };
-    assert.equal((await call(clerkId, 'PUT', `/api/admin/service-packages/${memberPackageId}`,
-      { ...packagePayload, configuration: { ...packagePayload.configuration,
-        businessAllocations: packagePayload.configuration.businessAllocations.map((item, index) =>
-          index ? { ...item, revenueSharePercent: 30 } : item) } })).status, 400);
-    const unnamedPackage = await call(clerkId, 'PUT', `/api/admin/service-packages/${memberPackageId}`,
-      { ...packagePayload, configuration: { ...packagePayload.configuration,
-        businessAllocations: [{ key: 'medical', name: '', businessType: 'service',
-          teamRole: 'medicalAssistant', revenueSharePercent: 100 }] } });
-    assert.equal(unnamedPackage.status, 200, JSON.stringify(unnamedPackage.body));
-    assert.equal(unnamedPackage.body.data.configuration.businessAllocations[0].name, '就医专员管理服务');
-    const resourcePackage = await call(clerkId, 'PUT', `/api/admin/service-packages/${memberPackageId}`,
-      { ...packagePayload, configuration: { ...packagePayload.configuration,
-        businessAllocations: [{ key: 'enterprise', name: '', businessType: 'enterprise',
-          teamRole: 'enterpriseResource', revenueSharePercent: 100 }] } });
-    assert.equal(resourcePackage.status, 200, JSON.stringify(resourcePackage.body));
-    assert.equal(resourcePackage.body.data.configuration.businessAllocations[0].name, '企业资源');
-    const includedTesting = await call(clerkId, 'PUT', `/api/admin/service-packages/${memberPackageId}`,
-      { ...packagePayload, configuration: { ...packagePayload.configuration,
-        businessAllocations: [
-          packagePayload.configuration.businessAllocations[0],
-          { key: 'allergy', name: '慢性食物过敏检测', businessType: 'product',
-            teamRole: 'healthManager', revenueSharePercent: 40 },
-        ] } });
-    assert.equal(includedTesting.status, 200, JSON.stringify(includedTesting.body));
-    assert.equal(includedTesting.body.data.configuration.businessAllocations[1].name, '慢性食物过敏检测');
-    assert.equal(includedTesting.body.data.configuration.businessAllocations[1].childProductId, undefined);
-    const unnamedTesting = await call(clerkId, 'PUT', `/api/admin/service-packages/${memberPackageId}`,
-      { ...packagePayload, configuration: { ...packagePayload.configuration,
-        businessAllocations: [packagePayload.configuration.businessAllocations[0],
-          { key: 'unnamed', name: '', businessType: 'product',
-            teamRole: 'healthManager', revenueSharePercent: 40 }] } });
-    assert.equal(unnamedTesting.status, 400);
     const configuredPackage = await call(clerkId, 'PUT', `/api/admin/service-packages/${memberPackageId}`,
       packagePayload);
     assert.equal(configuredPackage.status, 200, JSON.stringify(configuredPackage.body));
+    assert.equal(configuredPackage.body.data.configuration.businessAllocations, undefined);
+    // Older packages may still carry a split. Direct activation must ignore it.
+    await mongoose.connection.db.collection('servicepackages').updateOne({ _id: memberPackageId },
+      { $set: { 'configuration.businessAllocations': packagePayload.configuration.businessAllocations } });
     const listCustomerPackages = async () => {
       const response = await fetch(`${base}/api/services/packages`, {
         headers: { authorization: `Bearer ${customerToken}` },
@@ -937,8 +909,7 @@ test('online and offline partner payments, renewals, refunds and team incentives
       return body.data.orderId;
     };
     const firstMemberOrderId = await memberCheckout();
-    assert.deepEqual((await Order.findById(firstMemberOrderId).lean()).businessAllocationsSnapshot
-      .map(item => item.businessType), ['service', 'product']);
+    assert.deepEqual((await Order.findById(firstMemberOrderId).lean()).businessAllocationsSnapshot, []);
     const memberHistory = await call(clerkId, 'POST', `${prefix}/customer-histories`, {
       orderId: firstMemberOrderId, priorPaidPeriods: 0,
       evidence: '合成会员购买历史核对结果：此前无付费年度' });
@@ -953,12 +924,11 @@ test('online and offline partner payments, renewals, refunds and team incentives
       paidAt: new Date() });
     const packageAccounting = await call(clerkId, 'GET', `${prefix}/order-accounting/${firstMemberOrderId}`);
     assert.equal(packageAccounting.status, 200, JSON.stringify(packageAccounting.body));
-    assert.deepEqual(packageAccounting.body.data.revenueAllocation.map(item => item.amountCents), [21900, 14600]);
-    assert.deepEqual(packageAccounting.body.data.revenueAllocation.map(item => item.businessType), ['service', 'product']);
+    assert.deepEqual(packageAccounting.body.data.revenueAllocation, []);
     const packageRevenue = await call(clerkId, 'GET', `${prefix}/team-revenue`);
     assert.equal(packageRevenue.status, 200, JSON.stringify(packageRevenue.body));
     assert.deepEqual(packageRevenue.body.data.filter(item => ['advisory', 'testing'].includes(item.serviceItemKey))
-      .map(item => [item.businessType, item.amountCents]), [['service', 21900], ['product', 14600]]);
+      .map(item => [item.businessType, item.amountCents]), []);
     assert.equal((await listCustomerPackages()).find(item => item.id === String(memberPackageId)).canJoin365, false);
     const firstMemberCommission = await Commission.findOne({ orderId: firstMemberOrderId }).lean();
     assert.equal(firstMemberCommission.periodNumber, 1);
