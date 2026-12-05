@@ -15,3 +15,14 @@
 .fee-configured summary {cursor:pointer;font-weight:600;margin-bottom:8px}
 .fee-rules-page #fee-editor h3 {margin:0 0 14px;font-size:17px}
 @media(max-width:580px){.fee-picker {padding:10px}.fee-picker-results {grid-template-columns:repeat(2,minmax(0,1fr))}.fee-rules-page .form-input {max-width:100%;box-sizing:border-box}}
+.fee-catalog {padding:16px;border:1px solid #d9e6df;border-radius:12px;background:#f5f9f6}
+.fee-catalog-tools {display:grid;grid-template-columns:2fr 1fr;gap:14px;margin-bottom:12px}
+.fee-catalog-tools label {display:grid;gap:5px;color:#345247;font-weight:600}
+.fee-catalog-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:6px;max-height:205px;overflow:auto}
+.fee-catalog-list button {display:grid;gap:3px;text-align:left;border:1px solid #d9e5dc;border-radius:8px;background:#fff;color:#253e33;padding:9px 12px;font:inherit;cursor:pointer}
+.fee-catalog-list small {color:#5e7267}
+.fee-catalog-list button[aria-pressed=true] {background:#e1f2e9;border-color:#288160}
+.fee-summary summary,.fee-threshold summary {cursor:pointer;font-weight:600}
+.fee-threshold {margin:12px 0;padding:10px 0;color:#456154;border-bottom:1px solid #dce7df}
+.fee-current-product {margin:16px 0 4px;font-size:16px}
+@media(max-width:580px){.fee-catalog-tools{grid-template-columns:1fr}.fee-catalog{padding:10px}}

@@ -95,8 +95,12 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     if (packages.length) names.unshift('365会员')
     return names
   }, [products, packages])
-  const items = category === '365会员' ? packages : products.filter(row => row.category === category)
-  const visibleItems = items.filter(row => `${row.name} ${row.category || ''}`.toLowerCase().includes(search.trim().toLowerCase()))
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const allowedCategories = availableCategories.filter(name => tab === 'staff' || person?.segment ||
+    (person?.productLine === 'consumer365' ? name === '365会员' : name !== '365会员'))
+  const catalog = [...products.filter(p=>p.category && p.category !== '365会员'), ...packages.map(p=>({...p,category:'365会员'}))]
+  const visibleItems = catalog.filter(p => allowedCategories.includes(p.category) && (!categoryFilter || p.category === categoryFilter) &&
+    (p.name+' '+p.category).toLowerCase().includes(search.trim().toLowerCase()))
   const productId = selected[0]
   const activeStaff = staffRules.find(row => String(row.staffId) === personId && row.category === category
     && row.productIds?.some(id => String(id) === productId) && !row.effectiveUntil)
@@ -175,20 +179,13 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     setRenewal35(String(renewal[3] ?? 5))
   }
   const changePerson = id => {
-    setPersonId(id); setCategory(''); setSelected([]); setSearch(''); setMessage(''); setRowEdit(null)
+    setPersonId(id); setCategoryFilter(''); setCategory(''); setSelected([]); setSearch(''); setMessage(''); setRowEdit(null)
     setPromotionPage(1)
     const current = serviceThresholds.find(row => String(row.staffId) === id && !row.effectiveUntil)
     setThresholdYuan(String((current?.thresholdCents || 0) / 100))
   }
-  const changeCategory = value => {
-    setCategory(value); setSearch(''); setMessage(''); loadExisting(personId, value, '')
-    if (tab === 'partner' && !partnerRules.some(item => String(item.partnerId) === personId
-      && item.category === value && item.status === 'active' && !item.effectiveUntil)) {
-      setKind(value === '365会员' || value.includes('年度') ? 'annual' : 'first')
-    }
-  }
   const changeTab = value => {
-    setTab(value); setPersonId(''); setPersonSearch(''); setCategory(''); setSelected([]); setSearch(''); setMessage(''); setRowEdit(null)
+    setTab(value); setCategoryFilter(''); setPersonId(''); setPersonSearch(''); setCategory(''); setSelected([]); setSearch(''); setMessage(''); setRowEdit(null)
     setPromotionPage(1); setPeoplePage(1); setConfiguredSearch('')
     setThresholdYuan('0')
   }
@@ -204,7 +201,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     } catch (error) { setMessage(error.message || '保存门槛失败') }
     finally { setBusy(false) }
   }
-  const chooseProduct = id => { loadExisting(personId, category, id); setMessage('') }
+  const chooseProduct = row => { setCategory(row.category); loadExisting(personId, row.category, String(row._id)); setMessage('') }
   const save = async () => {
     if (!personId || !category || selected.length !== 1) { setMessage('请选择人员、类别和一个产品'); return }
     if (tab==='staff' && ((promotionEnabled && Number(referrerRate)<=0) || (serviceEnabled && !fixed && Number(fulfillerRate)<=0))) {setMessage('已启用的费用项目须填写正数比例');return}
@@ -310,7 +307,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
       </div>}
       </details>}
     </div>
-    {!serviceMode && person && <div style={card}><strong>{person ? `${person.name} · 有推广佣金的产品（${currentPromotionRows.length}）` : '人员推广佣金总览'}</strong>
+    {!serviceMode && person && currentPromotionRows.length > 0 && <details className="fee-summary" style={card}><summary>{person ? `${person.name} · 有推广佣金的产品（${currentPromotionRows.length}）` : '人员推广佣金总览'}</summary>
       <p style={{ color: '#667a6d' }}>选择人员后直接查看当前有推广佣金的产品，并在此编辑或移除。逐笔推荐须在本次订单提供该合伙人推荐码；历史订单保留原规则。</p>
       {person && <><div style={{ overflowX: 'auto' }}><table className="table"><thead><tr>
         <th>产品／服务包</th><th>类别</th><th>推广佣金</th><th>销售状态</th><th>操作</th>
@@ -358,22 +355,20 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
           <span>第 {visiblePromotionPage} / {promotionPageCount} 页，每页最多 10 项</span>
           <button className="btn btn-sm" disabled={visiblePromotionPage === promotionPageCount} onClick={() => { setPromotionPage(visiblePromotionPage + 1); setRowEdit(null) }}>下一页</button>
         </div>}</>}
-    </div>}
+    </details>}
     {person && <div style={card} id="fee-editor"><h3>{person.name} · 产品规则设置</h3>
       {serviceMode && person && <><strong>{person.name}的服务费规则</strong>{latestRulesFor(personId).filter(({rule})=>rule.nodePlan || Number(rule.fulfillerRate)>0).map(({rule,id})=><p key={id}>
         {([...allProducts,...allPackages].find(p=>String(p._id)===id)?.name || '已下架产品')} · {rule.nodePlan ? '节点总额 ¥'+rule.nodePlan.budgetCents/100 : rule.fulfillerRate+'%'}
         <button className="btn btn-sm" onClick={()=>{setCategory(rule.category);loadExisting(personId,rule.category,id)}}>编辑服务费</button></p>)}</>}
       {loading ? <p>加载中...</p> : <>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 12 }}>
-          <div><label style={label}>业务类别</label><select className="form-input" value={category}
-            disabled={!personId} onChange={event => changeCategory(event.target.value)}><option value="">请选择</option>
-            {availableCategories.filter(name => tab === 'staff' || person?.segment || (person?.productLine === 'consumer365'
-              ? name === '365会员' : name !== '365会员'))
-              .map(name => <option key={name} value={name}>{name}</option>)}
-          </select></div>
-        </div>
-        {tab === 'staff' && !serviceMode && personId && <div style={{ ...card, marginTop: 16, background: '#f8fbf9' }}>
-          <strong>本人全部服务的月度与季度业务量门槛</strong>
+        <section className="fee-catalog">
+          <div className="fee-catalog-tools"><label>搜索产品<input className="form-input" type="search" placeholder="搜索产品、服务包或类别" value={search} onChange={e=>setSearch(e.target.value)} /></label>
+            <label>筛选类别<select className="form-input" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">全部类别</option>{allowedCategories.map(name=><option key={name}>{name}</option>)}</select></label></div>
+          <div className="fee-catalog-list" role="group" aria-label="可选产品">{visibleItems.map(row=><button type="button" key={row._id}
+            aria-pressed={productId===String(row._id)} onClick={()=>chooseProduct(row)}><span>{row.name}</span><small>{row.category}</small></button>)}</div>
+          {!visibleItems.length && <p role="status">没有匹配的在售产品，请调整关键词或类别。</p>}
+        </section>
+        {tab === 'staff' && !serviceMode && personId && <details className="fee-threshold"><summary>月度与季度业务量门槛</summary>
           <p style={{ color: '#667a6d' }}>所有产品、所有类别的已完成服务业务量合并计算，每名员工只设一个月度门槛，季度门槛为月度的 3 倍。单月超额须抵扣季度内其他月份的不足；季度最终可计提业务量不超过季度合计超额。季度结束且订单支付满 30 天后才可审核发放。设置 0 表示不设门槛。</p>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span>每月 ¥</span><input className="form-input" type="number" min="0" step="0.01"
@@ -386,18 +381,8 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
             月门槛 ¥{(monthlyVolume.thresholdCents / 100).toFixed(2)}；本月超出 ¥{(monthlyVolume.excessCents / 100).toFixed(2)}。<br />
             本季度累计 ¥{(monthlyVolume.quarterVolumeCents / 100).toFixed(2)}；季度门槛 ¥{(monthlyVolume.quarterThresholdCents / 100).toFixed(2)}；
             季度净超出 ¥{(monthlyVolume.quarterExcessCents / 100).toFixed(2)}。季度结算前金额仅为预估。</p>}
-        </div>}
-        {!!category && <>
-          <div style={{ marginTop: 18 }}><strong>选择产品</strong></div>
-          <input className="form-input" type="search" value={search} onChange={event => setSearch(event.target.value)}
-            placeholder="搜索项目名称" style={{ margin: '10px 0', maxWidth: 360 }} />
-          <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid #e5ebe7', borderRadius: 8, padding: 8 }}>
-            {visibleItems.map(row => <label key={row._id} style={{ display: 'block', padding: 7 }}>
-              <input type="radio" name="commissionProduct" checked={productId === String(row._id)}
-                onChange={() => chooseProduct(String(row._id))} />{' '}{row.name}
-            </label>)}
-            {!visibleItems.length && <span style={{ color: '#667a6d' }}>该类别暂无匹配的在售项目</span>}
-          </div>
+        </details>}
+        {productId && <><h4 className="fee-current-product">{catalog.find(p=>String(p._id)===productId)?.name || category} · 费用设置</h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 12, marginTop: 18 }}>
             {tab === 'partner' && <div><label style={label}>计佣方式</label><select className="form-input" value={kind} onChange={event => setKind(event.target.value)}>
               <option value="first">仅首次</option><option value="annual">年度首续</option><option value="every">每次（本单须有推荐码）</option></select></div>}
