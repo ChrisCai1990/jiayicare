@@ -1,3 +1,4 @@
+import { consultationMaterialLabel } from '../utils/consultationMaterialLabel'
 import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
 import ConsultationOriginals from './ConsultationOriginals'
@@ -24,15 +25,15 @@ function ReportPicker({ caseId, selected, onChange }) {
     const remaining = selected.filter(id => available.has(id))
     if (remaining.length !== selected.length) onChange(remaining)
   }, [loading, error, options, selected, onChange])
-  const matches = options.filter(report => [report.title, report.checkDate].join(' ').includes(query.trim()))
+  const matches = options.filter(report => [report.title, consultationMaterialLabel(report.documentCategory), report.checkDate].join(' ').includes(query.trim()))
   return <fieldset style={{border:'1px solid #DDE8E1', borderRadius:8, minWidth:0, margin:'12px 0', padding:12}}>
     <legend>选择会员资料（已选 {selected.length} 份）</legend>
-    <input className="form-input" aria-label="搜索会员资料" placeholder="搜索报告名称或检查日期" value={query} onChange={e => setQuery(e.target.value)} />
+    <input className="form-input" aria-label="搜索会员资料" placeholder="搜索资料名称、分类或日期" value={query} onChange={e => setQuery(e.target.value)} />
     <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={() => refresh(value => value + 1)}>刷新资料</button>
     <div style={{maxHeight:240,overflowY:'auto'}}>{loading ? '正在读取资料…' : error || (!matches.length ? (query ? '没有匹配的资料' : '暂无可补充的新资料。客户上传新报告后可刷新。') : matches.map(report =>
       <label key={report._id} style={{display:'block',padding:'5px 0'}}>
         <input type="checkbox" checked={selected.includes(report._id)} disabled={report.audit_status !== 'audited' || (!selected.includes(report._id) && selected.length >= 30)}
-          onChange={e => onChange(e.target.checked ? [...selected, report._id] : selected.filter(id => id !== report._id))} /> {report.title || '未命名报告'} · {report.checkDate || new Date(report.createdAt).toLocaleDateString('zh-CN') + ' 上传'}{report.audit_status !== 'audited' && ' · 待审核'}
+          onChange={e => onChange(e.target.checked ? [...selected, report._id] : selected.filter(id => id !== report._id))} /> {report.title || '未命名资料'} · {consultationMaterialLabel(report.documentCategory)} · {report.checkDate || new Date(report.createdAt).toLocaleDateString('zh-CN') + ' 上传'}{report.audit_status !== 'audited' && ' · 待审核'}
       </label>))}</div>
   </fieldset>
 }

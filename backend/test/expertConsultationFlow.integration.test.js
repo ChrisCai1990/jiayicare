@@ -123,7 +123,7 @@ test('paid single consultation runs from customer request through booked schedul
     assert.equal((await step('correspondence', managerId, { requestId, content: '越权回复' })).statusCode, 403);
     const supplementId = oid();
     await mongoose.connection.db.collection('medicalreports').insertOne({ _id: supplementId, user: patientId, tenantId,
-      title: '复查报告', audit_status: 'audited', documentCategory: 'lab_report', reportItems: [{ name: '测试指标', value: '3' }] });
+      title: '复查报告', audit_status: 'audited', documentCategory: 'other_customer_material', reportItems: [{ name: '测试指标', value: '3' }] });
     const consultRequest = staffId => ({ params: { id: String(caseId) }, staff: { _id: staffId } });
     const orderReport = oid(), automaticReport = oid(), screeningReport = oid(), sourceOrderId = oid();
     await mongoose.connection.db.collection('medicalreports').insertMany([
@@ -133,6 +133,8 @@ test('paid single consultation runs from customer request through booked schedul
     ].map(report => ({ ...report, user: patientId, tenantId, audit_status: 'audited', title: '复查报告' })));
     await Case.updateOne({ _id: caseId }, { $addToSet: { materialReportIds: orderReport } });
     await Referral.updateOne({ _id: replacementReferral._id }, { $set: { attachedHealthInfo: { screeningRecords: [{ 来源报告编号: String(screeningReport) }] } } });
+    const initialOptions = await call('get', '/staff/material-options/:patientId', { params: { patientId: String(patientId) }, staff: { _id: advisorId, tenantId } });
+    assert.ok(initialOptions.body.data.some(report => String(report._id) === String(supplementId) && report.documentCategory === 'other_customer_material'));
     const options = await call('get', '/staff/:id/supplement-options', consultRequest(advisorId));
     assert.ok(options.body.data.some(report => String(report._id) === String(supplementId)));
     for (const included of [orderReport, automaticReport, screeningReport]) {

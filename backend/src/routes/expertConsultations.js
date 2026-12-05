@@ -21,7 +21,8 @@ const valid = value => mongoose.isValidObjectId(value);
 const materialIds = value => Array.isArray(value) ? [...new Set(value.map(id))] : [];
 const materialSelectionValid = ids => ids.length <= 30 && ids.every(valid);
 const materialFields = '_id title checkDate documentCategory audit_status sourceOrderId fileUrl fileUrls ossKey ossKeys mimeType createdAt';
-const materialCategories = ['prescription_order', 'lab_report', 'exam_report', 'physical_exam', null];
+const materialCategories = ['prescription_order', 'lab_report', 'exam_report', 'physical_exam', 'outpatient_record', 'inpatient_record',
+  'body_composition', 'functional_medicine', 'genetic_test', 'questionnaire', 'other_customer_material', null];
 const paid = order => order?.paymentStatus === 'paid' && ['paid', 'fulfilling', 'completed', 'partially_refunded'].includes(order.tradeStatus);
 const serviceType = order => ({ expert_consultation: 'single', mdt_consultation: 'mdt' })[order?.serviceWorkflowSnapshot?.key];
 const activeOrder = order => paid(order) && order?.status !== 'cancelled' && !['requested', 'processing', 'refunded'].includes(order?.refundStatus);
@@ -138,8 +139,8 @@ router.get('/staff/material-options/:patientId', staffAuth, async (req, res) => 
     .some(staffId => id(staffId) === id(req.staff._id))) return fail(res, 403, '只能查看本人负责客户的检查资料');
   const reports = await MedicalReport.find({ user: patient._id,
     documentCategory: { $in: materialCategories } })
-    .select(materialFields).sort({ createdAt: -1 }).limit(100).lean();
-  res.json({ success: true, diseases: patient.diseaseRecords || [], data: reports.map(({ fileUrl, fileUrls, ossKey, ossKeys, ...report }) => report) });
+    .select('_id title checkDate documentCategory audit_status createdAt').sort({ createdAt: -1 }).lean();
+  res.json({ success: true, diseases: patient.diseaseRecords || [], data: reports });
 });
 
 router.get('/mine/experts', userAuth, async (req, res) => {
@@ -254,7 +255,7 @@ router.get('/staff/:id/supplement-options', staffAuth, async (req, res) => {
   if (!row) return fail(res, 404, '咨询服务不存在');
   if (!assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健康顾问可选择补充资料');
   if (row.status !== 'expert') return fail(res, 409, '当前阶段不能补充资料');
-  const reports = await MedicalReport.find({ ...supplementFilter(row), _id: { $nin: await includedReportIds(row) } }).select('title checkDate createdAt audit_status')
+  const reports = await MedicalReport.find({ ...supplementFilter(row), _id: { $nin: await includedReportIds(row) } }).select('title checkDate createdAt audit_status documentCategory')
     .sort({ createdAt: -1 }).lean();
   res.json({ success: true, data: reports });
 });
