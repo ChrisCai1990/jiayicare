@@ -10,7 +10,7 @@ export default function CommissionPage() {
   const { staff } = useStaff()
   const [records, setRecords] = useState([])
   const [total, setTotal] = useState(0)
-  const [totalEarned, setTotalEarned] = useState(0)
+  const [totals, setTotals] = useState({})
   const [loading, setLoading] = useState(true)
   const [referralCode, setReferralCode] = useState('')
   const [page, setPage] = useState(1)
@@ -36,7 +36,7 @@ export default function CommissionPage() {
     ]).then(([c, r, p]) => {
       setRecords(c.data.records)
       setTotal(c.data.total)
-      setTotalEarned(c.data.totalEarned)
+      setTotals(c.data.totals || {})
       setReferralCode(r.data.referralCode)
       setProducts(p.data || [])
     }).catch(console.error).finally(() => setLoading(false))
@@ -106,18 +106,18 @@ export default function CommissionPage() {
       {/* 统计卡片 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
         <div className="card" style={{ padding: 20, textAlign: 'center' }}>
-          <div style={{ fontSize: 28, fontWeight: 800, color: '#1E6B50' }}>¥{totalEarned.toFixed(2)}</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: '#1E6B50' }}>¥{(totals.paid || 0).toFixed(2)}</div>
           <div style={{ fontSize: 13, color: '#8AA89C', marginTop: 4 }}>累计佣金（已结算）</div>
         </div>
         <div className="card" style={{ padding: 20, textAlign: 'center' }}>
           <div style={{ fontSize: 28, fontWeight: 800, color: '#D97706' }}>
-            ¥{records.filter(r => r.status === 'pending').reduce((s, r) => s + r.commissionAmount, 0).toFixed(2)}
+            ¥{(totals.confirmed || 0).toFixed(2)}
           </div>
-          <div style={{ fontSize: 13, color: '#8AA89C', marginTop: 4 }}>待结算佣金</div>
+          <div style={{ fontSize: 13, color: '#8AA89C', marginTop: 4 }}>已确认待付款</div>
         </div>
         <div className="card" style={{ padding: 20, textAlign: 'center' }}>
           <div style={{ fontSize: 28, fontWeight: 800, color: '#4A6558' }}>{total}</div>
-          <div style={{ fontSize: 13, color: '#8AA89C', marginTop: 4 }}>推荐订单总数</div>
+          <div style={{ fontSize: 13, color: '#8AA89C', marginTop: 4 }}>费用记录总数</div>
         </div>
       </div>
 
@@ -169,7 +169,7 @@ export default function CommissionPage() {
                   <td style={{ fontWeight: 600 }}>¥{r.orderAmount?.toFixed(2)}</td>
                   <td style={{ color: '#4A6558' }}>{(r.commissionRate * 100).toFixed(0)}%</td>
                   <td style={{ fontWeight: 700, color: '#1E6B50' }}>¥{r.commissionAmount?.toFixed(2)}</td>
-                  <td><span style={{ color: STATUS_COLOR[r.status], fontWeight: 500, fontSize: 13 }}>{STATUS_LABEL[r.status]}</span>{r.eligibilityReason && <div style={{ fontSize: 11 }}>{r.eligibilityReason}</div>}{r.eligibleAt && <div style={{ fontSize: 11 }}>支付满7天：{new Date(r.eligibleAt).toLocaleString('zh-CN')}</div>}</td>
+                  <td><span style={{ color: STATUS_COLOR[r.status], fontWeight: 500, fontSize: 13 }}>{STATUS_LABEL[r.status]}</span>{r.eligibilityReason && <div style={{ fontSize: 11 }}>{r.eligibilityReason}</div>}{r.eligibleAt && <div style={{ fontSize: 11 }}>可结算时间：{new Date(r.eligibleAt).toLocaleString('zh-CN')}</div>}</td>
                   <td style={{ fontSize: 12, color: '#aaa' }}>{new Date(r.createdAt).toLocaleDateString('zh-CN')}</td>
                 </tr>
               ))}

@@ -1,3 +1,4 @@
+import ConsultationDictation from '../components/ConsultationDictation'
 import ConsultationCreatePanel, { canStartPatientConsultation } from '../components/ConsultationCreatePanel'
 import MonitoringHistory from '../components/MonitoringHistory'
 import { useEntryView } from '../../../shared/useEntryView'
@@ -16277,7 +16278,7 @@ function ReferralEntry(props) {
       const diseases = source.linkedDiseases || []
       const shared = (result.data || []).filter(report => report.shared)
       if (active) setContext({
-        letterDraft: source.letterDraft && { ...source.letterDraft, questions: source.letterDraft.questions?.join('\n') === (source.referralQuestions || source.clientRequest) ? source.letterDraft.questions : undefined }, type: source.type, reports: shared, clientRequest: source.clientRequest,
+        intakeHealthInfo:source.intakeHealthInfo, letterDraft: source.letterDraft && { ...source.letterDraft, questions: source.letterDraft.questions?.join('\n') === (source.referralQuestions || source.clientRequest) ? source.letterDraft.questions : undefined }, type: source.type, reports: shared, clientRequest: source.clientRequest,
         defaults: {
           medicalExpertId: source.primaryExpertId || '',
           reason: source.referralPurpose || (source.type === 'mdt' ? '多学科会诊' : '专科会诊'),
@@ -16312,13 +16313,14 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
     questions: savedLetter?.questions?.length ? savedLetter.questions : (form.questionList || '').split(/\r?\n/),
   }))
   const [medicalResources, setMedicalResources] = useState({ institutions:[], departments:[], experts:[] })
-  const [selectedHealthSections, setSelectedHealthSections] = useState(() => initialReferral?.attachedHealthInfo
-    ? [...new Set(Object.keys(initialReferral.attachedHealthInfo).map(key => key === 'longTermMeds' ? 'medicationRecords' : key === 'longTermSups' ? 'supplementRecords' : key))]
+  const previousHealth = initialReferral?.attachedHealthInfo || consultationContext?.intakeHealthInfo
+  const [selectedHealthSections, setSelectedHealthSections] = useState(() => previousHealth
+    ? [...new Set(Object.keys(previousHealth).map(key => key === 'longTermMeds' ? 'medicationRecords' : key === 'longTermSups' ? 'supplementRecords' : key))]
     : ['basicInfo'])
   const [extraData, setExtraData] = useState({ medications: [], supplements: [], healthRecords: [], screening: [] })
   const [attachmentLoading, setAttachmentLoading] = useState(true)
   const [attachmentError, setAttachmentError] = useState('')
-  const savedScreening = (initialReferral?.attachedHealthInfo?.screeningRecords || []).map((item,index) => ({ ...item, key:`saved:${index}` }))
+  const savedScreening = (previousHealth?.screeningRecords || []).map((item,index) => ({ ...item, key:`saved:${index}` }))
   const screeningChoices = [...savedScreening, ...extraData.screening.filter(item => !savedScreening.some(saved => saved.项目 === item.项目 && saved.日期 === item.日期 && saved.报告 === item.报告 && saved.结果 === item.结果))]
   const [selectedScreening, setSelectedScreening] = useState(() => savedScreening.map(item => item.key))
   const [selectedDiseaseHistory, setSelectedDiseaseHistory] = useState([])
@@ -16407,7 +16409,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
     return () => { active = false }
   }, [consultationCaseId])
 
-  const REASON_PRESETS = form.referralType === 'internal_collaboration' ? ['营养干预评估','心理咨询介入','运动康复指导','健康方案制定','体检报告解读'] : ['需要就医协助', '营养干预评估', '心理咨询介入', '运动康复指导', '中医体质评估', '专科会诊', '专项筛查评估', '健康方案制定', '体检报告解读']
+  const REASON_PRESETS = form.referralType === 'internal_collaboration' ? ['营养干预评估','心理咨询介入','运动康复指导','健康方案制定','体检报告解读'] : ['门诊就诊', '复诊复查', '到院检查', '住院评估']
 
   // 计算年龄
   const calcAge = (birthDate) => {
@@ -16488,9 +16490,9 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
 
   const buildAttachedHealthInfo = () => {
     if (selectedHealthSections.length === 0) return null
-    const result = Object.fromEntries(Object.entries(initialReferral?.attachedHealthInfo || {}).filter(([key]) => selectedHealthSections.includes(key)))
+    const result = Object.fromEntries(Object.entries(previousHealth || {}).filter(([key]) => selectedHealthSections.includes(key)))
     HEALTH_SECTIONS.forEach(s => {
-      if (selectedHealthSections.includes(s.key)) result[s.key] = s.key === 'diseaseHistory' && !selectedDiseaseHistory.length && initialReferral?.attachedHealthInfo?.diseaseHistory ? initialReferral.attachedHealthInfo.diseaseHistory : s.val
+      if (selectedHealthSections.includes(s.key)) result[s.key] = s.key === 'diseaseHistory' && !selectedDiseaseHistory.length && previousHealth?.diseaseHistory ? previousHealth.diseaseHistory : s.val
     })
     return Object.keys(result).length ? result : null
   }
@@ -16503,13 +16505,13 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
 
   const handleSubmit = async () => {
     if (useLetter && (!complaint.trim() || !letter.questions.some(q => q.trim()))) { setError('请填写主诉和至少一条会诊诉求'); return }
-    if (selectedHealthSections.includes('diseaseHistory') && !selectedDiseaseHistory.length && !initialReferral?.attachedHealthInfo?.diseaseHistory) { setError('请选择需要附带的疾病史条目；暂无资料时可取消该项'); return }
+    if (selectedHealthSections.includes('diseaseHistory') && !selectedDiseaseHistory.length && !previousHealth?.diseaseHistory) { setError('请选择需要附带的疾病史条目；暂无资料时可取消该项'); return }
     if (attachmentLoading || attachmentError) { setError(attachmentError || '附带资料正在加载，请稍候'); return }
     if (selectedHealthSections.includes('screeningRecords') && !selectedScreening.length) { setError('请勾选需要附带的专项筛查项目'); return }
     if (!(useLetter ? complaint.trim() : form.reason) || (form.referralType === 'internal_collaboration' ? !form.toStaffId : !form.medicalExpertId)) { setError(form.referralType === 'external_medical' ? '外部专家和转介原因不能为空' : '接收人和转介原因不能为空'); return }
     setSaving(true); setError('')
     try {
-      const payload = { patientId, ...form, consultationCaseId, expectedUpdatedAt: initialReferral?.updatedAt, attachedHealthInfo: buildAttachedHealthInfo() }
+      const payload = { patientId, ...form, ...(canLaunchExpert ? {reportIds: pickedReports} : {}), consultationCaseId, expectedUpdatedAt: initialReferral?.updatedAt, attachedHealthInfo: buildAttachedHealthInfo() }
       if (useLetter) {
         payload.reason = complaint.trim()
         payload.clinicalLetter = { ...letter, attachments: await saveAttachments(consultationCaseId || initialReferral?.expertConsultationCaseId?._id || initialReferral?.expertConsultationCaseId,letter.attachments), questions: letter.questions.map(q => q.trim()).filter(Boolean) }
@@ -16520,7 +16522,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
         if (initialReferral || consultationCaseId) { setError('已有转介或专家咨询事项请保留原流程；长期心理咨询请从客户页面新建内部转介'); return }
         const diseases = diseaseOptions.filter(d => form.linkedDiseaseRecordIds.map(String).includes(String(d._id)))
         const sharedBackground = [`转介原因：${form.reason}`, `紧急程度：${form.urgency === 'urgent' ? '紧急' : '普通'}`, form.questionList && `需要解决的问题：${form.questionList}`, form.content && `详细说明：${form.content}`, diseases.length && `本次所选专病：${JSON.stringify(diseases)}`, ...buildAttachedHealthInfoForAI().map(section => `${section.label}：${formatReferralHealthValue(section.val)}`)].filter(Boolean).join('\n\n')
-        const result = await psychologyAPI.post('', { patientId, psychologistId: form.toStaffId, sharedBackground })
+        const result = await psychologyAPI.post('', { patientId, psychologistId: form.toStaffId, sharedBackground: [sharedBackground, ...reportOptions.filter(r=>pickedReports.includes(r._id)).map(r=>'所选资料：'+r.title+' '+(r.checkDate || ''))].join('\n') })
         window.location.assign(`/patients/${patientId}?tab=psychology`)
         return
       }
@@ -16542,14 +16544,33 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
     finally { setSaving(false) }
   }
 
-  if (creatingExpertCase) return <ConsultationCreatePanel initialType="single" fixedPatient={patientUser}
-    initialDiseaseIds={form.linkedDiseaseRecordIds} initialRequest={form.questionList} initialHistory={form.content} initialComplaint={form.reason}
-    onClose={() => setCreatingExpertCase(false)} />
+  const [pickedReports,setPickedReports] = useState([])
+  const [reportOptions,setReportOptions] = useState([])
+  useEffect(() => {
+    if (!canLaunchExpert) return
+    let live = true
+    staffAPI.expertConsultationMaterialOptions(patientId).then(r=>{if(live) setReportOptions(r.data || [])}).catch(e=>{if(live) setError(e.message)})
+    return () => { live = false }
+  },[patientId,canLaunchExpert])
+  const sharedReportIds = [...new Set([...pickedReports, ...(selectedHealthSections.includes('screeningRecords') ? screeningChoices.filter(s=>selectedScreening.includes(s.key)).map(s=>s.来源报告编号).filter(Boolean) : [])])]
+  const team = form.referralType === 'internal_collaboration'
+  const purposeLabel = team ? '协作任务' : '到院目的'
+  const requestLabel = team ? '希望获得的反馈' : '需要协助的事项'
+  const [openedExpert, setOpenedExpert] = useState(false)
+  const drafts = useRef({})
+  function chooseReferralType(next) {
+    if (!creatingExpertCase) drafts.current[form.referralType] = form
+    setError('')
+    if (next === 'expert') { setOpenedExpert(true); setCreatingExpertCase(true); return }
+    setCreatingExpertCase(false)
+    setForm(f => ({ ...f, reason:'', questionList:'', content:'', medicalExpertId:'', toStaffId:'', ...drafts.current[next],
+      referralType:next, linkedDiseaseRecordIds:f.linkedDiseaseRecordIds, linkedDiseaseRecordId:f.linkedDiseaseRecordId, linkedDiseaseName:f.linkedDiseaseName }))
+  }
   return (
     <div className="modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal" style={{ maxWidth: 500 }}>
+      <div className="modal referral-compose" style={{ maxWidth: 760 }} role="dialog" aria-modal="true" aria-label="会员转介">
         <div className="modal-header">
-          <h3 className="modal-title">🔀 {initialReferral ? '修改／补充转介资料' : '转介'} — {patientName}</h3>
+          <h3 className="modal-title"> {initialReferral ? '修改／补充转介资料' : '转介'} — {patientName}</h3>
           <button className="modal-close" onClick={onClose}>✕</button>
         </div>
         {error && <div className="login-err" style={{ margin: '0 20px 8px' }}>⚠️ {error}</div>}
@@ -16557,12 +16578,58 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
           {!useLetter && <div className="form-group">
             <label className="form-label">转介类型 *</label>
             <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
-              <button type="button" className={`btn ${form.referralType === 'internal_collaboration' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'internal_collaboration', medicalExpertId:'' }))}>团队协作</button>
-              {canLaunchExpert && <button type="button" className="btn btn-secondary" onClick={() => setCreatingExpertCase(true)}>专家会诊</button>}
-              <button type="button" className={`btn ${form.referralType === 'external_medical' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'external_medical', toStaffId:'' }))}>安排到院就诊</button>
+              {[['internal_collaboration','团队协作'], ...(canLaunchExpert ? [['expert','专家会诊']] : []), ['external_medical','安排到院就诊']].map(([key,label]) => {
+                const current = creatingExpertCase ? key === 'expert' : key === form.referralType
+                return <button key={key} type="button" aria-pressed={current} className={'btn '+(current ? 'btn-primary':'btn-secondary')} onClick={() => chooseReferralType(key)}>{label}</button>
+              })}
             </div>
           </div>}
           <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">关联专病（可多选）</label><div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>{diseaseOptions.map(item => <label key={item._id}><input type="checkbox" checked={form.linkedDiseaseRecordIds.map(String).includes(String(item._id))} onChange={e => setForm(f => { const ids = e.target.checked ? [...f.linkedDiseaseRecordIds, String(item._id)] : f.linkedDiseaseRecordIds.filter(id => String(id) !== String(item._id)); return { ...f, linkedDiseaseRecordIds: ids, linkedDiseaseRecordId: ids[0] || '', linkedDiseaseName: diseaseOptions.filter(d => ids.includes(String(d._id))).map(d => d.name).join('、') } })} /> {item.name}</label>)}</div>{!form.linkedDiseaseRecordIds.length && <p>未选专病：待明确／新问题</p>}<div style={{ fontSize: 11, color: '#8AA89C', marginTop: 4 }}>接收方仅可查看本次所选专病的摘要及附带资料。</div></div>
+          {canLaunchExpert && <details className="form-group"><summary>会员资料（已选 {sharedReportIds.length} 份）</summary>
+            {reportOptions.map(r=><label key={r._id} style={{display:'block',padding:6}}><input type="checkbox" checked={sharedReportIds.includes(r._id)} disabled={!pickedReports.includes(r._id) && (sharedReportIds.includes(r._id) || sharedReportIds.length>=30)} onChange={e=>setPickedReports(prev=>e.target.checked?[...prev,r._id]:prev.filter(id=>id!==r._id))} /> {r.title} · {r.checkDate || ''}</label>)}
+            {!reportOptions.length && <p>暂无可选会员资料</p>}</details>}
+          {/* 健康档案附件选择 */}
+          {HEALTH_SECTIONS.length > 0 && (
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">选择相关资料（供接收方参考）</label><p style={{ fontSize: 12 }}>可选择既往史、疾病史、专项筛查及当前用药等资料；仅发送勾选的内容。</p>
+              {attachmentLoading && <p>正在读取用药、营养素及专项筛查资料…</p>}
+              {attachmentError && <p role="alert" style={{ color: '#B42318' }}>{attachmentError}</p>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {HEALTH_SECTIONS.map(s => {
+                  const selected = selectedHealthSections.includes(s.key)
+                  return (
+                    <button key={s.key} type="button" className="btn btn-secondary btn-sm"
+                      style={{ fontSize: 12, padding: '3px 12px',
+                        background: selected ? '#E8F5EF' : '',
+                        border: selected ? '1px solid #1E6B50' : '',
+                        color: selected ? '#1E6B50' : '' }}
+                      onClick={() => toggleSection(s.key)}>
+                      {selected ? '✓ ' : ''}{s.label}
+                    </button>
+                  )
+                })}
+              </div>
+              {selectedHealthSections.includes('diseaseHistory') && <div style={{ maxHeight: 260, overflowY: 'auto', marginTop: 10 }}>
+                {!diseaseHistory.length && <p>暂无新版疾病史记录，可核对下方既往史或先补充客户档案。</p>}
+                {diseaseHistory.map((item, index) => <label key={index} style={{ display: 'block', padding: 8 }}><input type="checkbox" checked={selectedDiseaseHistory.includes(index)} onChange={e => setSelectedDiseaseHistory(prev => e.target.checked ? [...prev, index] : prev.filter(value => value !== index))} /> {formatReferralHealthValue(item)}</label>)}
+              </div>}
+              {HEALTH_SECTIONS.filter(s => ['medicalHistory', 'specialDiseases'].includes(s.key) && selectedHealthSections.includes(s.key)).map(s => <div key={s.key} style={{ padding: 8 }}><b>{s.label}</b><div>{s.val ? formatReferralHealthValue(s.val) : '暂无历史记录，不代表没有相关病史。'}</div></div>)}
+              {selectedHealthSections.includes('screeningRecords') && <div style={{ maxHeight: 260, overflowY: 'auto', marginTop: 10 }}>
+                {!screeningChoices.length && <p>暂无专项筛查记录，请先在客户档案维护。</p>}
+                {screeningChoices.map(item => <div key={item.key} style={{ padding:10, borderBottom:'1px solid #DCE8E3', overflowWrap:'anywhere' }}><label><input type="checkbox" checked={selectedScreening.includes(item.key)} onChange={e => setSelectedScreening(prev => e.target.checked ? [...prev, item.key] : prev.filter(key => key !== item.key))} /> {item.项目} · {String(item.日期).slice(0, 10)}{item.key.startsWith('saved:') ? '（原已提交）' : ''}</label>{item.来源审核状态 && item.来源审核状态 !== 'audited' && <div style={{color:'#B42318'}}>来源报告未审核通过 · <a href={`/patients/${patientId}?tab=reports&reportId=${item.来源报告编号}`} target="_blank" rel="noreferrer">打开报告审核</a></div>}<ScreeningResult item={item} /></div>)}
+              </div>}
+              {HEALTH_SECTIONS.filter(s => ['currentMedications', 'currentSupplements'].includes(s.key) && selectedHealthSections.includes(s.key)).map(s => <div key={s.key} style={{ padding: 8 }}><b>{s.label}</b><div>{s.val.length ? formatReferralHealthValue(s.val) : '暂无符合条件的当前记录，请核对客户档案。'}</div></div>)}
+              {selectedHealthSections.length > 0 && (
+                <div style={{ marginTop: 8, fontSize: 12, color: '#8AA89C' }}>
+                  已选 {selectedHealthSections.length} 项，接收方可在转介信中查看
+                </div>
+              )}
+            </div>
+          )}
+          {openedExpert && <div hidden={!creatingExpertCase}><ConsultationCreatePanel embedded active={creatingExpertCase} initialType="single" fixedPatient={patientUser}
+            sharedSelections={{ diseases:form.linkedDiseaseRecordIds,reportIds:sharedReportIds,healthInfo:buildAttachedHealthInfo() }}
+            initialRequest={form.questionList} initialHistory={form.content} initialComplaint={form.reason} onClose={onClose} /></div>}
+          {!creatingExpertCase && <>
           {form.referralType === 'internal_collaboration' ? <div
             className="form-group"
             style={{ marginBottom: 0, position: 'relative' }}
@@ -16692,9 +16759,14 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
               {selectedExpert.linkedStaffId ? '已关联医护端账号，可在线接收' : '外部专家未关联账号，由团队线下联系'}
             </div>}
           </div>}
+          {!useLetter && <ConsultationDictation key={form.referralType} patientId={patientId} disabled={saving} fields={[
+            ['reason',purposeLabel,form.reason,v=>setForm(f=>({...f,reason:v})),500],
+            ['questionList',requestLabel,form.questionList,v=>setForm(f=>({...f,questionList:v})),2000],
+            ['content','详细说明',form.content,v=>setForm(f=>({...f,content:v})),5000],
+          ]} />}
           {useLetter ? <LetterEditor caseId={consultationCaseId || initialReferral?.expertConsultationCaseId?._id || initialReferral?.expertConsultationCaseId} busy={saving} patientId={patientId} complaint={complaint} clientRequest={consultationContext?.clientRequest} onComplaint={setComplaint} letter={letter} change={(key,value) => setLetter(prev => ({...prev,[key]:value}))} carried={consultationContext?.reports} /> : <>
           <div className="form-group" style={{ marginBottom: 0 }}>
-            <label className="form-label">转介原因 *</label>
+            <label className="form-label">{purposeLabel} *</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
               {REASON_PRESETS.map(r => (
                 <button key={r} type="button" className="btn btn-secondary btn-sm"
@@ -16704,8 +16776,8 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
             </div>
             <input className="form-input" placeholder="或手动输入原因..." value={form.reason} onChange={set('reason')} />
           </div>
-          <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">需要接收方解决的问题{consultationCaseId && ' *'}</label><textarea className="form-input" rows={2} value={form.questionList} onChange={set('questionList')} placeholder="请列出希望会诊明确的问题" /></div>
-          <label style={{ display:'flex', alignItems:'center', gap:7, fontSize:13 }}><input type="checkbox" checked={form.requiresConclusion} onChange={e => setForm(f => ({...f, requiresConclusion:e.target.checked}))} />要求接收方提交正式协作反馈</label>
+          <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">{requestLabel}{consultationCaseId && ' *'}</label><textarea className="form-input" rows={2} value={form.questionList} onChange={set('questionList')} placeholder={team ? '例如，请反馈营养评估结果和后续建议' : '例如，协助联系科室或安排复查'} /></div>
+          <label style={{ display:'flex', alignItems:'center', gap:7, fontSize:13 }}><input type="checkbox" checked={form.requiresConclusion} onChange={e => setForm(f => ({...f, requiresConclusion:e.target.checked}))} />{team ? '要求接收方提交协作反馈' : '就诊后回传就诊结果'}</label>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
               <label className="form-label" style={{ marginBottom: 0 }}>详细说明</label>
@@ -16729,45 +16801,8 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
             <textarea className="form-input" rows={3} placeholder="病情描述、需要协助的具体内容..." value={form.content} onChange={set('content')} />
           </div>
           </>}
-          {/* 健康档案附件选择 */}
-          {HEALTH_SECTIONS.length > 0 && (
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label">选择相关资料（供接收方参考）</label><p style={{ fontSize: 12 }}>可选择既往史、疾病史、专项筛查及当前用药等资料；仅发送勾选的内容。</p>
-              {attachmentLoading && <p>正在读取用药、营养素及专项筛查资料…</p>}
-              {attachmentError && <p role="alert" style={{ color: '#B42318' }}>{attachmentError}</p>}
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {HEALTH_SECTIONS.map(s => {
-                  const selected = selectedHealthSections.includes(s.key)
-                  return (
-                    <button key={s.key} type="button" className="btn btn-secondary btn-sm"
-                      style={{ fontSize: 12, padding: '3px 12px',
-                        background: selected ? '#E8F5EF' : '',
-                        border: selected ? '1px solid #1E6B50' : '',
-                        color: selected ? '#1E6B50' : '' }}
-                      onClick={() => toggleSection(s.key)}>
-                      {selected ? '✓ ' : ''}{s.label}
-                    </button>
-                  )
-                })}
-              </div>
-              {selectedHealthSections.includes('diseaseHistory') && <div style={{ maxHeight: 260, overflowY: 'auto', marginTop: 10 }}>
-                {!diseaseHistory.length && <p>暂无新版疾病史记录，可核对下方既往史或先补充客户档案。</p>}
-                {diseaseHistory.map((item, index) => <label key={index} style={{ display: 'block', padding: 8 }}><input type="checkbox" checked={selectedDiseaseHistory.includes(index)} onChange={e => setSelectedDiseaseHistory(prev => e.target.checked ? [...prev, index] : prev.filter(value => value !== index))} /> {formatReferralHealthValue(item)}</label>)}
-              </div>}
-              {HEALTH_SECTIONS.filter(s => ['medicalHistory', 'specialDiseases'].includes(s.key) && selectedHealthSections.includes(s.key)).map(s => <div key={s.key} style={{ padding: 8 }}><b>{s.label}</b><div>{s.val ? formatReferralHealthValue(s.val) : '暂无历史记录，不代表没有相关病史。'}</div></div>)}
-              {selectedHealthSections.includes('screeningRecords') && <div style={{ maxHeight: 260, overflowY: 'auto', marginTop: 10 }}>
-                {!screeningChoices.length && <p>暂无专项筛查记录，请先在客户档案维护。</p>}
-                {screeningChoices.map(item => <div key={item.key} style={{ padding:10, borderBottom:'1px solid #DCE8E3', overflowWrap:'anywhere' }}><label><input type="checkbox" checked={selectedScreening.includes(item.key)} onChange={e => setSelectedScreening(prev => e.target.checked ? [...prev, item.key] : prev.filter(key => key !== item.key))} /> {item.项目} · {String(item.日期).slice(0, 10)}{item.key.startsWith('saved:') ? '（原已提交）' : ''}</label>{item.来源审核状态 && item.来源审核状态 !== 'audited' && <div style={{color:'#B42318'}}>来源报告未审核通过 · <a href={`/patients/${patientId}?tab=reports&reportId=${item.来源报告编号}`} target="_blank" rel="noreferrer">打开报告审核</a></div>}<ScreeningResult item={item} /></div>)}
-              </div>}
-              {HEALTH_SECTIONS.filter(s => ['currentMedications', 'currentSupplements'].includes(s.key) && selectedHealthSections.includes(s.key)).map(s => <div key={s.key} style={{ padding: 8 }}><b>{s.label}</b><div>{s.val.length ? formatReferralHealthValue(s.val) : '暂无符合条件的当前记录，请核对客户档案。'}</div></div>)}
-              {selectedHealthSections.length > 0 && (
-                <div style={{ marginTop: 8, fontSize: 12, color: '#8AA89C' }}>
-                  已选 {selectedHealthSections.length} 项，接收方可在转介信中查看
-                </div>
-              )}
-            </div>
-          )}
-          <div className="form-group" style={{ marginBottom: 0 }}>
+          </>}
+          {!creatingExpertCase && <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label">紧急程度</label>
             <div style={{ display: 'flex', gap: 16 }}>
               {[['normal', '普通'], ['urgent', '🚨 紧急']].map(([v, l]) => (
@@ -16776,13 +16811,13 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
                 </label>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
-        <div className="modal-footer">
+        {!creatingExpertCase && <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onClose}>取消</button>
           {selectedRecipient?.role === 'psychologist' && form.referralType === 'internal_collaboration' && <p style={{ fontSize:12 }}>首次转介建立长期服务关系；后续在“专家咨询”中继续跟进。正式咨询资料仅负责顾问与咨询师可见。</p>}
           <button className="btn btn-primary" onClick={handleSubmit} disabled={saving}>{saving ? '发送中...' : selectedRecipient?.role === 'psychologist' && form.referralType === 'internal_collaboration' ? '发起长期心理咨询' : initialReferral ? '保存修改并提交' : consultationCaseId ? '保存转介信并返回确认推送' : '发送转介'}</button>
-        </div>
+        </div>}
       </div>
     </div>
   )

@@ -8,6 +8,8 @@ const schema = new mongoose.Schema({
   version: { type: Number, required: true, min: 1 },
   effectiveFrom: { type: Date, required: true },
   effectiveUntil: { type: Date, default: null },
+  nodePlan: { type: new mongoose.Schema({ budgetCents:Number, role:String, paymentDay:Number,
+    nodes:[{ _id:false, label:String, bps:Number, amountCents:Number }] }, { _id:false }), default:undefined },
   referrerRate: { type: Number, min: 0, max: 100, required: true },
   fulfillerRate: { type: Number, min: 0, max: 100, required: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },

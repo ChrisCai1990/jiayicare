@@ -7,6 +7,7 @@ import { saveAttachments } from '../components/ConsultationAttachments'
 import { LetterView } from '../components/ClinicalReferralLetter'
 import ExpertReplyForm from '../components/ExpertReplyForm'
 import ConsultationFollowupReview from '../components/ConsultationFollowupReview'
+import ConsultationContinuity from '../components/ConsultationContinuity'
 import ConsultationCorrespondence from '../components/ConsultationCorrespondence'
 import ConsultationReadStatus from '../components/ConsultationReadStatus'
 import ConsultationOriginals from '../components/ConsultationOriginals'
@@ -45,6 +46,9 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
   const [filter, setFilter] = useEntryView('consultation.filter', '')
   const [mineOnly, setMineOnly] = useEntryView('consultation.mineOnly', false)
   const needsMe = row => {
+    if (row.status === 'completed') return (row.rechecks || []).some(r => r.repliedAt
+      ? !r.acknowledgedAt && r.senderId === self : r.expertStaffId === self) ||
+      (!!row.annualCycle?.nextDate && !row.annualCycle.startedAt && id(row.managerId) === self)
     if (staff?.role === 'superadmin') return !['completed', 'cancelled'].includes(row.status)
     if (row.status === 'team_assignment') return id(row.plannerId) === self || (!row.plannerId && staff?.role === 'healthPlanner')
     if (row.status === 'intake' && id(row.advisorId) === self) return true
@@ -137,7 +141,7 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
   async function action(name, payload) {
     setBusy(true); setError('')
     try {
-      if (name === 'correspondence' && payload.attachments) payload = { ...payload, attachments: await saveAttachments(selectedId,payload.attachments) }
+      if (['correspondence','recheck'].includes(name) && payload.attachments) payload = { ...payload, attachments: await saveAttachments(selectedId,payload.attachments) }
       await staffAPI.expertConsultationAction(selectedId, name, payload); window.dispatchEvent(new Event('notif-refresh')); const items = await load(); const updated = items.find(row => id(row) === selectedId); if (updated) await choose(updated); return true }
     catch (e) { setError(e.message); return false }
     finally { setBusy(false) }
@@ -216,6 +220,7 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
           {selected.status === 'planner' && manager && selected.expertsConfirmedAt && <div id="consultation-expert-actions"><h4>推送已确认的转介信</h4><button className="btn btn-primary" disabled={busy} onClick={() => action('assign', { withoutSchedule: true, members: selected.confirmedExpertIds.map(value => ({expertId: id(value)})) })}>推送给已确认专家</button></div>}
           {selected.expertChangeReason && <p>专家调整反馈：{selected.expertChangeReason}</p>}
           {selected.status === 'planner' && manager && <details style={{ marginTop: 16 }}><summary style={{ cursor: 'pointer' }}>无法安排当前专家？反馈健康顾问</summary>{!selected.expertsConfirmedAt && <p>请先由健康顾问确认专家名单。</p>}{textField('调整原因及建议', form.changeReason || '', set('changeReason'))}<button className="btn btn-secondary" disabled={busy || !form.changeReason?.trim()} onClick={() => action('request-expert-change', { reason: form.changeReason })}>退回健康顾问重新确认</button></details>}
+          {['completed','reconcile','final_review'].includes(selected.status) && <ConsultationContinuity key={selectedId+'-'+(selected.rechecks?.length || 0)} row={selected} team={advisor || manager} self={self} reports={reports} busy={busy} action={action}/>}
           <ConsultationCorrespondence expertStaffId={self} onReviseQuestion={payload=>action('correspondence',payload)} attachments={form.replyAttachments || {}} onAttachments={(key,files) => set('replyAttachments')({...form.replyAttachments,[key]:files})} reports={reports} selections={form.supplementReports || {}} onSelect={(key, ids) => set('supplementReports')({ ...form.supplementReports, [key]: ids })} consultation={selected} advisor={advisor} returnDrafts={form.returnReasons || {}} onReturnDraft={(key,value)=>set('returnReasons')({...form.returnReasons,[key]:value})} onReturn={(staffId,reason)=>action('return-reply',{staffId,reason})} busy={busy} drafts={form.supplementAnswers || {}} onDraft={(key, value) => set('supplementAnswers')({ ...form.supplementAnswers, [key]: value })} onReply={(requestId, content, reportIds, attachments, revision) => action('correspondence', { requestId, content, reportIds, attachments, ...revision })} />
           {selected.status === 'expert' && assignedExpert && selected.members?.some(member => id(member.staffId) === self && !member.repliedAt) && <div style={{ margin: '20px 0' }}><h4>会前意见／要求补充资料</h4>{textField('需要补充或确认的具体内容', form.supplementQuestion || '', set('supplementQuestion'))}<button className="btn btn-secondary" disabled={busy || !form.supplementQuestion?.trim()} onClick={() => action('correspondence', { content: form.supplementQuestion })}>提交健康顾问并留档</button><p>健康顾问收到待办，回复后可在上方查看。此处不会代替正式转介回复。</p></div>}
           {['expert','reconcile'].includes(selected.status) && !selected.followupReviewedAt && assignedExpert && <ExpertReplyForm patientId={id(selected.patientId)} caseId={selectedId} referral={selected.referralId || {questionList:selected.referralQuestions}} key={`${selectedId}-${selected.referralId?.contentVersion || 0}-${selected.members.find(m=>id(m.staffId)===self)?.repliedAt || ''}-${selected.members.find(m=>id(m.staffId)===self)?.changeRequests?.length || 0}`} member={selected.members.find(m=>id(m.staffId)===self)} busy={busy} onSubmit={payload=>action('reply',payload)} />}

@@ -1,11 +1,10 @@
+import EarningsStatement from '../../../shared/EarningsStatement'
 import React, { useEffect, useState } from 'react'
 import { API_ORIGIN, getToken, staffAPI } from '../api'
 import { useStaff } from '../App'
 
 const monthNow = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit' }).format(new Date())
 const cash = cents => `¥${(Number(cents || 0) / 100).toFixed(2)}`
-const yuan = amount => `¥${Number(amount || 0).toFixed(2)}`
-const statuses = { estimated: '预估', pending: '待审核', confirmed: '已确认', paid: '已发放', cancelled: '已取消' }
 const card = { padding: 18, marginBottom: 16 }
 
 export default function CooperationWorkbenchPage() {
@@ -13,16 +12,15 @@ export default function CooperationWorkbenchPage() {
   const [month, setMonth] = useState(monthNow)
   const [data, setData] = useState(null)
   const [overview, setOverview] = useState(null)
-  const [commissions, setCommissions] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     let alive = true
     setError('')
-    Promise.all([staffAPI.getCooperationWorkbench(), staffAPI.getMyPartnerOverview(month), staffAPI.getMyCommission({ page: 1, limit: 30 })])
-      .then(([identity, business, earnings]) => {
+    Promise.all([staffAPI.getCooperationWorkbench(), staffAPI.getMyPartnerOverview(month)])
+      .then(([identity, business]) => {
         if (!alive) return
-        setData(identity.data); setOverview(business.data); setCommissions(earnings.data)
+        setData(identity.data); setOverview(business.data)
       }).catch(e => { if (alive) setError(e.message) })
     return () => { alive = false }
   }, [month])
@@ -50,7 +48,6 @@ export default function CooperationWorkbenchPage() {
         <p>{data.profile.name} · {data.profile.title || data.profile.role} · {data.profile.department || '未设置部门'}</p>
         <p>手机号：{data.profile.phone || '未登记'}　{staff?.role === 'psychologist' ? '资料变更请联系机构管理员' : <a href="/profile">管理个人资料</a>}</p>
         <p>如同时具有市场合伙人身份，可用登记手机号进入<a href="https://admin.jiaycare.com/market-partner" target="_blank" rel="noreferrer">市场合伙人工作台</a>。两种身份的业务与收益分别核对。</p>
-        {staff?.role === 'psychologist' && <p>心理咨询师服务报酬按双方已签协议核算；逐次结算记录尚未接入本页。</p>}
       </section>
       <section className="card" style={card}>
         <h2>我的协议</h2>
@@ -79,15 +76,8 @@ export default function CooperationWorkbenchPage() {
           <p style={{ color: '#667085' }}>推广和服务是不同归属视角，不能相加为企业营收；本页不展示未接入的财务确认收入。</p>
         </>}
       </section>
-      <section className="card" style={card}>
-        <h2>我的佣金与报酬</h2>
-        <p>以下为现有员工分佣记录。固定工资及尚未接入的专业服务费不显示为零元。</p>
-        {commissions?.records?.length ? commissions.records.map(row => <div key={row._id} style={{ padding: '9px 0', borderTop: '1px solid #E5EDE9' }}>
-          <strong>{row.productName || row.serviceItemName || '服务'}</strong> · {row.role === 'fulfiller' ? '服务激励' : '推广佣金'} · {statuses[row.status] || row.status}
-          <div>订单金额 {yuan(row.orderAmount)} · 佣金 {yuan(row.commissionAmount)}</div>
-        </div>) : <p>暂无已记录的本人佣金。</p>}
-        {commissions?.total > 30 && staff?.role !== 'psychologist' && <p>当前显示最近30笔；完整记录请到<a href="/commission">分佣中心</a>查看。</p>}
-      </section>
+      <EarningsStatement load={staffAPI.myEarningsStatement} personal />
+
     </>}
   </div>
 }

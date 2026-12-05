@@ -32,6 +32,8 @@ const staffCanRead = (row, staff) => staff.role === 'superadmin'
   || (staff.role === 'healthPlanner' && row.initiationSource !== 'staff' && row.status === 'team_assignment' && !row.plannerId)
   || [row.initiatedByStaff, row.managerId, row.advisorId, row.plannerId, ...row.members.map(x => x.staffId)].some(x => id(x) === id(staff._id));
 const assigned = (row, staff, field) => staff.role === 'superadmin' || id(row[field]) === id(staff._id);
+const caseTeam = (row, staff) => assigned(row, staff, 'managerId') || assigned(row, staff, 'advisorId');
+const visibleChecks = (row, staff) => (row.rechecks || []).filter(item => caseTeam(row, staff) || id(item.expertStaffId) === id(staff));
 const availableReferral = row => ({ patientId: row.patientId,
   $and: [{ $or: [{ fromStaffId: row.advisorId }, { expertConsultationCaseId: row._id }] }],
   referralType: 'external_medical', status: { $in: ['pending', 'accepted'] },
@@ -135,7 +137,7 @@ router.post('/staff', staffAuth, async (req, res) => {
   const row = await Case.create({ tenantId: req.staff.tenantId, patientId: patient._id, type,
     initiationSource: 'staff', initiatedByStaff: req.staff._id,
     specificationLabel: type === 'mdt' ? `${expertCount}位专家` : '', managerId, advisorId, plannerId,
-    status: 'intake', plannedExpertIds: req.body.plannedExpertIds, clientRequest: request, letterDraft: req.body.letterDraft, materialReportIds: reportIds, linkedDiseases,
+    status: 'intake', intakeHealthInfo:req.body.attachedHealthInfo || undefined, plannedExpertIds: req.body.plannedExpertIds, clientRequest: request, letterDraft: req.body.letterDraft, materialReportIds: reportIds, linkedDiseases,
     history: [{ action: 'staff_requested', actorId: req.staff._id, at: new Date(), note: '' }] });
   res.status(201).json({ success: true, data: { id: row._id, status: row.status } });
 });
@@ -208,12 +210,12 @@ router.get('/staff', staffAuth, async (req, res) => {
     if (!valid(req.query.caseId)) return fail(res, 400, '咨询编号无效');
     filter._id = req.query.caseId;
   }
-  const rows = await Case.find(filter).sort({ createdAt: -1 }).limit(200)
+  const rows = await Case.find(filter).sort({ createdAt: -1 }).limit(200).select('+rechecks')
     .populate('patientId', 'name phone').populate('referralId', referralFields)
     .populate('managerId advisorId plannerId', 'name role')
     .populate('confirmedExpertIds plannedExpertIds', 'name title')
     .populate('members.expertId', 'name title').lean();
-  res.json({ success: true, data: rows.map(row => ({ ...row, status: effectiveStatus(row) })) });
+  res.json({ success: true, data: rows.map(row => ({ ...row, rechecks: visibleChecks(row, req.staff), status: effectiveStatus(row) })) });
 });
 
 router.get('/staff/experts', staffAuth, async (req, res) => {
@@ -280,26 +282,26 @@ async function includedReportIds(row) {
   const referral = row.referralId && await Referral.findOne({ _id: row.referralId, patientId: row.patientId })
     .select('attachedHealthInfo.screeningRecords.来源报告编号 clinicalLetter.reports').lean();
   const screeningIds = (referral?.attachedHealthInfo?.screeningRecords || []).map(item => item?.来源报告编号).filter(valid);
-  return [...new Set([...(row.materialReportIds || []), ...related, ...answeredReportIds(row), ...screeningIds, ...(referral?.clinicalLetter?.reports || []).map(r => r.reportId)].map(id))];
+  return [...new Set([...(row.materialReportIds || []), ...related, ...(row.rechecks || []).flatMap(item => item.reports.map(r => r.reportId)), ...answeredReportIds(row), ...screeningIds, ...(referral?.clinicalLetter?.reports || []).map(r => r.reportId)].map(id))];
 }
 const supplementFilter = row => ({ user: row.patientId, documentCategory: { $in: materialCategories } });
 router.get('/staff/:id/supplement-options', staffAuth, async (req, res) => {
-  const row = valid(req.params.id) && await Case.findById(req.params.id);
+  const row = valid(req.params.id) && await Case.findById(req.params.id).select('+rechecks');
   if (!row) return fail(res, 404, '咨询服务不存在');
-  if (!assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健康顾问可选择补充资料');
-  if (row.status !== 'expert') return fail(res, 409, '当前阶段不能补充资料');
+  if (!(row.status === 'completed' ? caseTeam(row, req.staff) : assigned(row, req.staff, 'advisorId'))) return fail(res, 403, '无权为本次咨询选择资料');
+  if (!['expert','completed'].includes(row.status)) return fail(res, 409, '当前阶段不能补充资料');
   const reports = await MedicalReport.find({ ...supplementFilter(row), _id: { $nin: await includedReportIds(row) } }).select('title checkDate createdAt audit_status documentCategory')
     .sort({ createdAt: -1 }).lean();
   res.json({ success: true, data: reports });
 });
 
 router.get('/staff/:id/materials', staffAuth, async (req, res) => {
-  const row = valid(req.params.id) && await Case.findById(req.params.id);
+  const row = valid(req.params.id) && await Case.findById(req.params.id).select('+rechecks');
   if (!row) return fail(res, 404, '咨询服务不存在');
   if (!staffCanRead(row, req.staff)) return fail(res, 403, '无权查看该服务资料');
   const { selected, related } = await initialMaterials(row, materialFields);
   const linked = row.referralId && await Referral.findOne({ _id: row.referralId, patientId: row.patientId }).select('clinicalLetter.reports').lean();
-  const supplementIds = [...answeredReportIds(row), ...(linked?.clinicalLetter?.reports || []).map(report => report.reportId)];
+  const supplementIds = [...visibleChecks(row, req.staff).flatMap(item => item.reports.map(r => r.reportId)), ...answeredReportIds(row), ...(linked?.clinicalLetter?.reports || []).map(report => report.reportId)];
   const supplements = supplementIds.length ? await MedicalReport.find({ user: row.patientId, _id: { $in: supplementIds } })
     .select(materialFields + ' reportItems.name reportItems.value reportItems.unit reportItems.referenceRange reportItems.findings reportItems.diagnosis reportItems.conclusion').lean() : [];
   const sharedIds = new Set([...selected, ...related, ...supplements].map(id));
@@ -310,7 +312,7 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
   const reports = await MedicalReport.find(reportFilter).select(materialFields).sort({ createdAt: -1 }).limit(100).lean();
   const consultation = assigned(row, req.staff, 'advisorId') ? {
     caseId: row._id, patientId: row.patientId, type: row.type,
-    primaryExpertId: row.confirmedExpertIds?.[0] || row.plannedExpertIds?.[0] || row.desiredExpertId, clientRequest: row.clientRequest, letterDraft: row.letterDraft, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
+    intakeHealthInfo: row.intakeHealthInfo, primaryExpertId: row.confirmedExpertIds?.[0] || row.plannedExpertIds?.[0] || row.desiredExpertId, clientRequest: row.clientRequest, letterDraft: row.letterDraft, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
     referralPurpose: row.referralPurpose, referralQuestions: row.referralQuestions, referralContext: row.referralContext,
   } : undefined;
   const visible = new Map([...reports, ...selected, ...related, ...supplements].map(report => [id(report), report]));
@@ -624,7 +626,7 @@ const attachmentUpload = multer({ storage: multer.memoryStorage(), limits: { fil
 
 router.post('/staff/:id/attachments', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
-  if (!row || !assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅本次健康顾问可上传附件');
+  if (!row || !(row.status === 'completed' ? caseTeam(row, req.staff) : assigned(row, req.staff, 'advisorId'))) return fail(res, 403, '无权上传本次咨询附件');
   try { await new Promise((resolve, reject) => attachmentUpload(req, res, err => err ? reject(err) : resolve())); }
   catch { return fail(res, 400, '请上传单个10 MB以内的文件'); }
   const mime = req.file && attachmentRules.fileType(req.file.buffer);
@@ -634,12 +636,12 @@ router.post('/staff/:id/attachments', staffAuth, async (req, res) => {
 });
 
 router.get('/staff/:id/attachments/:filename', staffAuth, async (req, res) => {
-  const row = valid(req.params.id) && await Case.findById(req.params.id);
+  const row = valid(req.params.id) && await Case.findById(req.params.id).select('+rechecks');
   if (!row || !staffCanRead(row, req.staff)) return fail(res, 403, '无权查看本次转介附件');
   if (!attachmentRules.filename.test(req.params.filename)) return fail(res, 404, '附件不存在');
   const key = 'consultations/' + row._id + '/' + req.params.filename;
   const inReply = row.correspondence.some(q => q.answers.some(answer => answer.attachments?.some(f => f.key === key)));
-  if (!inReply && !(row.referralId && await Referral.exists({ _id: row.referralId, patientId: row.patientId, 'clinicalLetter.attachments.key': key })))
+  if (!inReply && !visibleChecks(row, req.staff).some(item => item.attachments.some(f => f.key === key)) && !(row.referralId && await Referral.exists({ _id: row.referralId, patientId: row.patientId, 'clinicalLetter.attachments.key': key })))
     return fail(res, 404, '本次转介未共享此附件');
   const object = await require('../utils/oss').getObjectStream(key);
   const ext = req.params.filename.split('.').pop();
@@ -647,6 +649,70 @@ router.get('/staff/:id/attachments/:filename', staffAuth, async (req, res) => {
     'Content-Disposition': 'inline', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
   object.stream.on('error', () => res.destroy());
   object.stream.pipe(res);
+});
+
+router.post('/staff/:id/annual-cycle', staffAuth, async (req, res) => {
+  const row = valid(req.params.id) && await Case.findOne({ _id:req.params.id, deletedAt:null });
+  if (!row || !caseTeam(row, req.staff)) return fail(res, 403, '仅本次负责团队可设置年度会诊');
+  if (row.type !== 'single' || !['reconcile','final_review','completed'].includes(row.status)) return fail(res, 409, '请在单专家会诊审核或完成后设置');
+  const cycle = row.annualCycle;
+  if (!cycle) {
+    const expires = String(req.body?.expires || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expires) || !Number.isFinite(Date.parse(expires)) || new Date(expires).toISOString().slice(0,10) !== expires)
+      return fail(res, 400, '请确认合同服务到期日');
+    row.annualCycle = { number:1, expires, nextCaseId:new mongoose.Types.ObjectId() };
+    if (row.status === 'completed') row.annualCycle.nextDate = require('../utils/consultationCadence').nextDate(row.followupReviewedAt || row.updatedAt, 1);
+    await row.save();
+  } else if (req.body?.start === true) {
+    if (row.status !== 'completed' || !cycle.nextDate || !cycle.nextCaseId) return fail(res, 409, '尚无下次会诊计划');
+    if (cycle.nextDate > cycle.expires && !req.body.confirmExpiry) return fail(res, 409, '计划超出服务有效期，请核实后确认');
+    const patient = await User.findOne({ _id:row.patientId, tenantId:row.tenantId, isDeleted:{ $ne:true } }).select('assignedHealthManager assignedFamilyDoctor assignedHealthPlanner');
+    if (!patient?.assignedHealthManager || !patient.assignedFamilyDoctor) return fail(res, 409, '请先核对客户当前负责团队');
+    if (req.staff.role !== 'superadmin' && ![patient.assignedHealthManager, patient.assignedFamilyDoctor].some(s => id(s) === id(req.staff)))
+      return fail(res, 403, '请由客户当前负责团队发起');
+    await Case.updateOne({ _id:cycle.nextCaseId }, { $setOnInsert:{ tenantId:row.tenantId, patientId:row.patientId, type:'single',
+      initiationSource:'staff', initiatedByStaff:req.staff._id, managerId:patient.assignedHealthManager, advisorId:patient.assignedFamilyDoctor,
+      plannerId:patient.assignedHealthPlanner, status:'intake', linkedDiseases:row.linkedDiseases,
+      clientRequest:'年度专家会诊第' + (cycle.number + 1) + '次', plannedExpertIds:row.members.map(m => m.expertId).slice(0,1),
+      annualCycle:{ number:cycle.number+1, expires:cycle.expires, nextCaseId:new mongoose.Types.ObjectId() } } }, { upsert:true });
+    if (!cycle.startedAt) { cycle.startedAt = new Date(); await row.save(); }
+  }
+  res.json({ success:true });
+});
+
+router.post('/staff/:id/recheck', staffAuth, async (req, res) => {
+  const row = valid(req.params.id) && await Case.findOne({ _id:req.params.id, deletedAt:null }).select('+rechecks');
+  if (!row || !staffCanRead(row, req.staff)) return fail(res, 403, '无权查看本次会诊');
+  if (row.status !== 'completed') return fail(res, 409, '请在正式会诊完成后提交复查');
+  const body = req.body || {};
+  if (body.roundId) {
+    const round = row.rechecks?.id(body.roundId);
+    if (!round) return fail(res, 404, '复查记录不存在');
+    if (body.acknowledge) {
+      if (id(round.senderId) !== id(req.staff) || !round.repliedAt) return fail(res, 403, '仅提交人可确认收到回复');
+      round.acknowledgedAt ||= new Date();
+    } else {
+      if (id(round.expertStaffId) !== id(req.staff)) return fail(res, 403, '仅接收专家可回复');
+      if (round.repliedAt) return fail(res, 409, '本次复查已回复');
+      if (!text(body.reply)) return fail(res, 400, '请填写复查意见');
+      round.reply = text(body.reply); round.repliedAt = new Date();
+    }
+  } else {
+    if (!caseTeam(row, req.staff)) return fail(res, 403, '仅本次负责团队可提交复查');
+    if (!row.members.some(m => m.repliedAt && id(m.staffId) === body.expertStaffId)) return fail(res, 400, '请选择原会诊专家');
+    const ids = materialIds(body.reportIds), files = body.attachments || [];
+    if (!materialSelectionValid(ids) || !attachmentRules.validAttachments(files, row._id) || !(ids.length || files.length))
+      return fail(res, 400, '请选择有效的报告或附件');
+    const included = new Set(await includedReportIds(row));
+    if (ids.some(x => included.has(x)) || files.some(f => row.rechecks?.some(r => r.attachments.some(a => a.key === f.key))))
+      return fail(res, 409, '资料已发出，请刷新');
+    const reports = await MedicalReport.find({ ...supplementFilter(row), _id:{ $in:ids }, audit_status:'audited' }).select('title checkDate').lean();
+    if (reports.length !== ids.length) return fail(res, 400, '请选择该会员已审核的报告');
+    row.rechecks ||= [];
+    row.rechecks.push({ expertStaffId:body.expertStaffId, senderId:req.staff._id, sentAt:new Date(), attachments:files,
+      reports:reports.map(r => ({ reportId:r._id, title:r.title, checkDate:r.checkDate })), note:text(body.note) });
+  }
+  await row.save(); res.json({ success:true });
 });
 
 // Append-only correspondence belongs to the case and is displayed in the patient's linked referral archive.
@@ -871,6 +937,7 @@ router.post('/staff/:id/complete', staffAuth, async (req, res) => {
     await Fulfillment.findOneAndUpdate({ order: order._id }, { $set: { status: 'completed', completedAt: order.completedAt },
       $setOnInsert: { order: order._id, user: order.user, type: order.fulfillmentType || 'remote_service' } }, { upsert: true });
   }
+  if (row.annualCycle) row.annualCycle.nextDate = require('../utils/consultationCadence').nextDate(row.followupReviewedAt, row.annualCycle.number);
   row.status='completed'; event(row, 'completed', req.staff._id); await row.save();
   res.json({ success: true, data: row });
 });

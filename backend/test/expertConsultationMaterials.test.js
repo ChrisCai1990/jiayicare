@@ -33,7 +33,7 @@ test('staff consultation shares selected check order and brings its reviewed rep
     return true;
   }));
   Case.create = async data => { row = { ...data, _id: caseId, members: [{ staffId: expertId }] }; return row; };
-  Case.findById = async () => row;
+  Case.findById = () => ({ select: async () => row });
   try {
     const request = { staff: { _id: managerId, tenantId, role: 'healthManager' }, body: { patientId: String(patientId), type: 'single', request: '请看检查结果', reportIds: [String(orderId)], linkedDiseaseRecordIds: [String(disease._id)] } };
     const denied = response();

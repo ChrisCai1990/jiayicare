@@ -502,6 +502,7 @@ export const staffAPI = {
   reviewRoutineDraft:   (id, d)     => req(`/staff/service-records/${id}/ai-review`, { method: 'PATCH', body: JSON.stringify(d) }),
 
   // Commission
+  myEarningsStatement: p=>req('/staff/commission/statement?'+qs(p)),
   getMyCommission:  (p = {}) => req('/staff/commission/me?' + qs(p)),
   getMyPartnerOverview: (month) => req('/staff/commission/my-overview?' + qs({ month })),
   getCooperationWorkbench: () => req('/staff/cooperation/me'),

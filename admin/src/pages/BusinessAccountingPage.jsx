@@ -1,3 +1,5 @@
+import EarningsStatement from '../../../shared/EarningsStatement'
+import NodeBooking from './NodeBooking'
 import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { adminAPI } from '../api'
@@ -19,6 +21,7 @@ function DataTable({ title, headers, rows, render }) {
 }
 
 export default function BusinessAccountingPage() {
+  const [ledgerRevision,setLedgerRevision]=useState(0)
   const { admin } = useAdmin()
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -71,6 +74,8 @@ export default function BusinessAccountingPage() {
   return <div className="business-accounting">
     <div className="business-accounting__hero"><div className="business-accounting__eyebrow">财务工作台 · 现金口径</div><div className="page-title">经营与分账总览</div>
       <div className="page-subtitle">按付款期间查看企业净实收、推广来源和业务归属</div></div>
+    {admin?.role==='superadmin'&&<NodeBooking onBooked={()=>setLedgerRevision(v=>v+1)} />}
+    <EarningsStatement load={adminAPI.earningsStatement} recordPayment={adminAPI.recordNodePayment} refresh={ledgerRevision}/>
     <form className="business-accounting__filters" onSubmit={event => { event.preventDefault(); load() }}>
       <div className="business-accounting__filters-heading"><strong>付款日期</strong><span>按订单付款日期筛选</span></div>
       <div className="business-accounting__filter-fields">

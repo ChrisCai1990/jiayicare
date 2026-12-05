@@ -15,6 +15,7 @@ async function refreshOrderCommissions(order) {
   const originalPaid = Number(order.paidAmount || order.paymentExpectedAmount || order.servicePrice || 0);
   const fraction = originalPaid > 0 ? Math.max(0, 1 - refunded / originalPaid) : 1;
   for (const row of rows) {
+    if (row.nodeEvidence) continue;
     const threshold = row.role === 'fulfiller'
       ? await require('./staffServiceThreshold').serviceThresholdForCommission(order, row) : null;
     const rawAdjusted = adjustedAmount(row, fraction);

@@ -1,6 +1,10 @@
 const WAIT_DAYS = 7;
 const WAIT_MS = WAIT_DAYS * 24 * 60 * 60 * 1000;
 function eligibility(order, commission, now = new Date()) {
+  if (commission?.nodeEvidence) {
+    const ready = now >= new Date(commission.paymentDueAt);
+    return { ready, reason:ready ? '' : '尚未到约定付款日', eligibleAt:commission.paymentDueAt };
+  }
   if (commission?.role !== 'referrer') {
     const redeemed = commission?.redemptionSequence
       ? order?.redemptions?.some(r => r.sequence === commission.redemptionSequence)

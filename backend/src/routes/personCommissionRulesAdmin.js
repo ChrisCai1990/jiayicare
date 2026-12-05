@@ -17,6 +17,15 @@ const validIds = ids => Array.isArray(ids) && ids.length > 0 && ids.length <= 20
   && ids.every(id => mongoose.isValidObjectId(id)) && new Set(ids.map(String)).size === ids.length;
 const validRate = value => Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100;
 
+router.get('/node-options/:orderId', async(req,res)=>{
+  const fees=require('../utils/nodeEarnings');
+  try { res.json({success:true,data:fees.publicOptions(await fees.options(req.admin.tenantId,req.params.orderId))}); }
+  catch(e){res.status(e.status || 500).json({success:false,message:e.status?e.message:'读取履约凭据失败'});}
+});
+router.post('/node-earnings', async(req,res)=>{
+  try { const row=await require('../utils/nodeEarnings').book(req.admin.tenantId,req.admin._id,req.body);res.status(201).json({success:true,data:row._id}); }
+  catch(e){res.status(e.code===11000?409:e.status || 500).json({success:false,message:e.code===11000?'该凭据或节点已经入账':e.status?e.message:'服务费入账失败'});}
+});
 router.get('/service-thresholds', async (req, res) => {
   const rows = await StaffServiceThresholdRule.find({ tenantId: req.admin.tenantId })
     .sort({ createdAt: -1 }).limit(2000).lean();
@@ -87,8 +96,11 @@ router.post('/staff', async (req, res) => {
     || !validRate(referrerRate) || !validRate(fulfillerRate))
     return res.status(400).json({ success: false, message: '请选择员工、类别、项目和有效比例' });
   const tenantId = req.admin.tenantId;
-  const staff = await Admin.findOne({ _id: staffId, tenantId, staffStatus: 'active' }).select('_id').lean();
+  const staff = await Admin.findOne({ _id: staffId, tenantId, staffStatus: 'active' }).select('_id role').lean();
   if (!staff) return res.status(404).json({ success: false, message: '本机构在职员工不存在' });
+  let nodePlan;
+  try { nodePlan = require('../utils/serviceNodePlan').normalizePlan(req.body.nodePlan,staff.role); }
+  catch(error) { return res.status(400).json({success:false,message:error.message}); }
   const categoryName = String(category).trim();
   const products = await Product.find({ _id: { $in: productIds }, tenantId, category: categoryName,
     status: 'on' }).select('_id').lean();
@@ -103,7 +115,7 @@ router.post('/staff', async (req, res) => {
   try {
     const row = await StaffCommissionRule.create({ tenantId, staffId, category: categoryName,
       productIds, version: (latest?.version || 0) + 1, effectiveFrom: now,
-      referrerRate: Number(referrerRate), fulfillerRate: Number(fulfillerRate), createdBy: req.admin._id });
+      referrerRate: Number(referrerRate), fulfillerRate: nodePlan ? 0 : Number(fulfillerRate), nodePlan: nodePlan || undefined, createdBy: req.admin._id });
     await StaffCommissionRule.updateMany({ tenantId, staffId, category: categoryName,
       productIds: { $size: 1, $all: productIds },
       _id: { $ne: row._id }, effectiveUntil: null }, { $set: { effectiveUntil: now } });
@@ -129,7 +141,7 @@ router.post('/staff/:id/remove-promotion', async (req, res) => {
     const row = await StaffCommissionRule.create({ tenantId, staffId: current.staffId,
       category: current.category, productIds: [req.body.productId],
       version: (latest?.version || 0) + 1, effectiveFrom: now,
-      referrerRate: 0, fulfillerRate: current.fulfillerRate, createdBy: req.admin._id });
+      referrerRate: 0, fulfillerRate: current.fulfillerRate, nodePlan:current.nodePlan, createdBy: req.admin._id });
     await StaffCommissionRule.updateMany({ tenantId, staffId: current.staffId,
       productIds: { $size: 1, $all: [req.body.productId] }, _id: { $ne: row._id }, effectiveUntil: null },
     { $set: { effectiveUntil: now } });

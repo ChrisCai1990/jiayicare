@@ -37,7 +37,7 @@ async function monthlyServiceEvents(tenantId, staffId, month) {
     if (String(event.staffId) === String(staffId) && monthOf(event.at) === month)
       events.push({ ...event, orderId: String(item._id) });
   }
-  const legacy = await Commission.find({ tenantId, staffId, role: 'fulfiller',
+  const legacy = await Commission.find({ tenantId, staffId, role: 'fulfiller', nodeEvidence:{ $exists:false },
     createdAt: { $gte: monthStart, $lt: monthEnd(month) },
     status: { $ne: 'cancelled' } }).select('_id orderId createdAt orderAmount originalOrderAmount redemptionSequence serviceItemKey').lean();
   for (const item of legacy) {

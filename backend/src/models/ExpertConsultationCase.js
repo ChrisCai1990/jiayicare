@@ -28,6 +28,14 @@ const schema = new Schema({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
   orderId: { type: Schema.Types.ObjectId, ref: 'Order', default: null },
   deletedAt: Date,
+  rechecks: { type: [{
+    expertStaffId: Schema.Types.ObjectId, senderId: Schema.Types.ObjectId, sentAt: Date,
+    reports: [{ _id: false, reportId: Schema.Types.ObjectId, title: String, checkDate: String }],
+    attachments: [require('../utils/consultationAttachments').schema], note: String,
+    reply: String, repliedAt: Date, acknowledgedAt: Date
+  }], select: false, default: undefined },
+  annualCycle: { type: new Schema({ number: Number, expires: String, nextCaseId: Schema.Types.ObjectId,
+    nextDate: String, startedAt: Date }, { _id: false }), default: undefined },
   initiationSource: { type: String, enum: ['customer_order', 'staff'], default: 'customer_order' },
   initiatedByStaff: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
   patientId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
@@ -37,6 +45,7 @@ const schema = new Schema({
   managerId: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
   advisorId: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
   plannerId: { type: Schema.Types.ObjectId, ref: 'Admin', default: null },
+  intakeHealthInfo: { type:Schema.Types.Mixed, default:undefined },
   letterDraft: { type: new Schema({
     complaint: { type: String, maxlength: 500 },
     history: { type: String, maxlength: 5000 },

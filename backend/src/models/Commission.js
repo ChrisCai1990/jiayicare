@@ -18,6 +18,8 @@ const commissionSchema = new mongoose.Schema({
     enum: ['estimated', 'pending', 'confirmed', 'paid', 'cancelled'],
     default: 'pending',
   },
+  nodeIndex: Number, nodeRole: String, nodeEvidence: String, nodeApprovedAt: Date,
+  nodeBookedBy: { type:mongoose.Schema.Types.ObjectId, ref:'Admin' }, paymentDueAt: Date, paymentReference: String, paymentRecordedBy:{ type:mongoose.Schema.Types.ObjectId,ref:'Admin' },
   eligibleAt: { type: Date, default: null },
   eligibilityReason: { type: String, default: '' },
   originalOrderAmount: { type: Number, default: null },
@@ -50,6 +52,8 @@ const commissionSchema = new mongoose.Schema({
   serviceThresholdEligibleCents: { type: Number, default: null },
 }, { timestamps: true });
 
+commissionSchema.index({ tenantId:1, orderId:1, nodeRole:1, nodeIndex:1 }, { unique:true, partialFilterExpression:{nodeIndex:{$type:'number'}} });
+commissionSchema.index({ tenantId:1, staffId:1, nodeEvidence:1 }, { unique:true, partialFilterExpression:{nodeEvidence:{$type:'string'}} });
 commissionSchema.index({ staffId: 1, createdAt: -1 });
 commissionSchema.index({ referralCode: 1 });
 commissionSchema.index(

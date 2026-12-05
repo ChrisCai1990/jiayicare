@@ -1,0 +1,24 @@
+const payDay = { specialist:10, psychologist:10, rehabSpecialist:10, familyDoctor:20, nutritionist:20, medicalAssistant:20, healthManager:20 };
+
+function normalizePlan(input, role) {
+  if (!input) return null;
+  const cents = input.budgetCents, nodes = input.nodes;
+  if (!payDay[role] || !Number.isSafeInteger(cents) || cents < 1 || cents > 100000000 ||
+      !Array.isArray(nodes) || !nodes.length || nodes.length > 60 ||
+      nodes.some(n => typeof n?.label !== 'string' || !n.label.trim() || n.label.length > 60 || !Number.isInteger(n.bps) || n.bps < 1) ||
+      nodes.reduce((sum,n) => sum+n.bps,0) !== 10000) throw new Error('请检查岗位、服务费总额和节点，节点比例合计须为100%');
+  let previous = 0, bps = 0;
+  return { budgetCents:cents, role, paymentDay:payDay[role], nodes:nodes.map(n => {
+    bps += n.bps;
+    const cumulative = Math.round(cents*bps/10000), amountCents = cumulative-previous;
+    if (amountCents < 1) throw new Error('每个节点金额须至少为一分钱');
+    previous = cumulative;
+    return { label:n.label.trim(), bps:n.bps, amountCents };
+  }) };
+}
+
+function dueDate(at, day) {
+  const local = new Date(new Date(at).getTime()+28800000);
+  return new Date(Date.UTC(local.getUTCFullYear(),local.getUTCMonth()+1,day)-28800000);
+}
+module.exports = { normalizePlan, dueDate };

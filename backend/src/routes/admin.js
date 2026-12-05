@@ -1033,6 +1033,27 @@ router.patch('/orders/:id/attribution', adminAuth, async (req, res) => {
 //                                        └→ cancelled（审核驳回，不予结算）
 const COMMISSION_ADMIN_ROLES = ['superadmin', 'manager'];
 
+router.post('/earnings-statement/record-payment', adminAuth,async(req,res)=>{
+  if(!['finance','superadmin'].includes(req.admin.role)||!req.admin.tenantId) return res.sendStatus(403);
+  const {id,reference,paidDate}=req.body || {};
+  const day=/^\d{4}-\d{2}-\d{2}$/.test(paidDate)?new Date(paidDate+'T00:00:00+08:00'):null;
+  if(!mongoose.isValidObjectId(id) || typeof reference!=='string' || !reference.trim() || reference.length>100 ||
+     !day || !Number.isFinite(+day) || new Date(+day+28800000).toISOString().slice(0,10)!==paidDate || day>new Date())
+    return res.status(400).json({success:false,message:'请核对实际付款日期和付款流水号'});
+  const row=await Commission.findOne({_id:id,tenantId:req.admin.tenantId,nodeIndex:{$type:'number'}});
+  if(!row || row.status!=='confirmed' || day<row.paymentDueAt) return res.status(409).json({success:false,message:'该节点未到付款日或已处理'});
+  const order=await require('../models/Order').findOne({_id:row.orderId,tenantId:req.admin.tenantId});
+  const reason=require('../utils/commissionLifecycle').commissionBlockReason(order,row);
+  if(reason) return res.status(409).json({success:false,message:reason});
+  const result=await Commission.findOneAndUpdate({_id:id,tenantId:req.admin.tenantId,status:'confirmed'},{$set:{status:'paid',paidAt:day,paymentReference:reference.trim(),paymentRecordedBy:req.admin._id}},{new:true});
+  if(!result)return res.status(409).json({success:false,message:'记录已更新，请刷新'});
+  res.json({success:true});
+});
+router.get('/earnings-statement',adminAuth,async(req,res)=>{
+  if(!['finance','superadmin'].includes(req.admin.role) || !req.admin.tenantId) return res.sendStatus(403);
+  try {res.json({success:true,data:await require('../utils/earningsStatement').statement(req.admin.tenantId,null,req.query)});}
+  catch(e){res.status(e.status || 500).json({success:false,message:e.status?e.message:'读取人员账单失败'});}
+});
 // GET /api/admin/commissions — 佣金列表（按状态/角色/员工筛选）
 router.get('/commissions', adminAuth, async (req, res) => {
   if (!COMMISSION_ADMIN_ROLES.includes(req.admin.role)) {
@@ -1062,6 +1083,7 @@ router.patch('/commissions/:id/attribution', adminAuth, async (req, res) => {
   if (before?.orderId) await require('../utils/commissionMaturity').refreshOrderCommissions(await Order.findById(before.orderId));
   const commission = await Commission.findById(req.params.id);
   if (!commission) return res.status(404).json({ success: false, message: '记录不存在' });
+  if (commission.nodeEvidence) return res.status(409).json({success:false,message:'已审核节点对应原履约人，不能变更归属'});
   if (!['estimated', 'pending', 'confirmed', 'cancelled'].includes(commission.status)) return res.status(409).json({ success: false, message: '已打款佣金不能直接修改人员' });
   const order = await Order.findById(commission.orderId);
   const blocked = require('../utils/commissionLifecycle').commissionBlockReason(order);
@@ -1149,6 +1171,7 @@ router.patch('/commissions/:id/pay', adminAuth, async (req, res) => {
   if (before?.orderId) await require('../utils/commissionMaturity').refreshOrderCommissions(await Order.findById(before.orderId));
   const commission = await Commission.findById(req.params.id);
   if (!commission) return res.status(404).json({ success: false, message: '记录不存在' });
+  if (commission.nodeEvidence) return res.status(409).json({success:false,message:'请在业务核算的人员服务费账单中登记付款流水'});
   if (commission.status !== 'confirmed') return res.status(400).json({ success: false, message: '仅已审核通过状态可打款' });
   const order = await Order.findById(commission.orderId);
   const { commissionBlockReason, cancelOrderCommissions } = require('../utils/commissionLifecycle');
@@ -1172,6 +1195,7 @@ router.patch('/commissions/batch-pay', adminAuth, async (req, res) => {
   await require('../utils/commissionMaturity').refreshCommissions({ _id: { $in: ids } });
   const candidates = await Commission.find({ _id: { $in: ids }, status: 'confirmed' });
   const { commissionBlockReason, cancelOrderCommissions } = require('../utils/commissionLifecycle');
+  if (candidates.some(c=>c.nodeEvidence)) return res.status(409).json({success:false,message:'固定节点请在人员服务费账单登记实际付款流水'});
   for (const commission of candidates) {
     const order = await Order.findById(commission.orderId);
     const blocked = commissionBlockReason(order, commission);

@@ -14,8 +14,10 @@ function platformAdminMayAccess(path) {
 function financeAdminMayAccess(path, method) {
   const pathname = String(path || '').split('?')[0];
   if (pathname === '/api/admin/me/password') return method === 'PUT';
+  if (pathname === '/api/admin/earnings-statement/record-payment') return method === 'POST';
   if (method !== 'GET') return false;
   return [
+    '/api/admin/earnings-statement',
     '/api/admin/market-partners',
     '/api/admin/market-partners/business-overview',
     '/api/admin/market-partners/business-orders',

@@ -15,7 +15,7 @@ export function canStartPatientConsultation(staff, patient) {
     && [patient?.assignedHealthManager, patient?.assignedFamilyDoctor, patient?.assignedHealthPlanner]
       .some(owner => String(owner?._id || owner || '') === String(staffId))
 }
-export default function ConsultationCreatePanel({ initialType, onClose, onCreated, fixedPatient, fixedDisease, initialRequest = '', initialHistory = '', initialComplaint = '', initialDiseaseIds = [], editingCase }) {
+export default function ConsultationCreatePanel({ initialType, onClose, onCreated, fixedPatient, fixedDisease, initialRequest = '', initialHistory = '', initialComplaint = '', initialDiseaseIds = [], editingCase, embedded = false, active = true, sharedSelections }) {
   const { staff } = useStaff()
   const navigate = useNavigate()
   const expertOnly = !!fixedDisease || (fixedPatient && initialType !== 'psychology')
@@ -56,33 +56,32 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
   const [loading, setLoading] = useState(false)
   const [takeoverReason, setTakeoverReason] = useState('')
   useEffect(() => { if (expertOnly || staff?.role !== 'familyDoctor') return; let active = true; setLoading(true); psychologyAPI.get('/options').then(r => { if (active) setOptions(r.data) }).catch(e => { if (active) setError(e.message) }).finally(() => { if (active) setLoading(false) }); return () => { active = false } }, [staff?.role, expertOnly])
-  useEffect(() => { const escape = e => { if (e.key === 'Escape' && !busy) onClose() }; document.addEventListener('keydown', escape); return () => document.removeEventListener('keydown', escape) }, [busy, onClose])
+  useEffect(() => { const escape = e => { if (!embedded && e.key === 'Escape' && !busy) onClose() }; document.addEventListener('keydown', escape); return () => document.removeEventListener('keydown', escape) }, [busy, onClose])
   useEffect(() => {
     setDiseases([])
-    if (type === 'psychology' || !form.patientId) { setMaterials([]); setMaterialError(''); setMaterialsLoading(false); return }
+    if (embedded || type === 'psychology' || !form.patientId) { setMaterials([]); setMaterialError(''); setMaterialsLoading(false); return }
     let active = true
     setMaterialsLoading(true); setMaterials([])
     staffAPI.expertConsultationMaterialOptions(form.patientId).then(result => {
       if (active) { setMaterials(result.data || []); setDiseases(result.diseases || []); setMaterialError('') }
     }).catch(e => { if (active) { setMaterials([]); setMaterialError(e.message) } }).finally(() => { if (active) setMaterialsLoading(false) })
     return () => { active = false }
-  }, [form.patientId, type])
+  }, [form.patientId, type, embedded])
   const change = key => e => setForm({ ...form, [key]: e.target.value })
   async function submit(e) {
     e.preventDefault()
     if (type !== 'psychology' && request.trim().length > 1500) { setError('本次咨询问题最多可填写1500字，请精简后提交'); return }
     setBusy(true); setError('')
     try {
-      const payload = { patientId:form.patientId, type, request, plannedExpertIds:planned.slice(0,slots).filter(Boolean), letterDraft: { complaint:draft.complaint, history:draft.history, treatment:draft.treatment, effect:draft.effect, questions:draft.questions.map(q => q.trim()).filter(Boolean) }, expertCount:Number(form.expertCount), reportIds:form.reportIds, linkedDiseaseRecordIds:form.linkedDiseaseRecordIds }
+      const payload = { patientId:form.patientId, type, request, plannedExpertIds:planned.slice(0,slots).filter(Boolean), letterDraft: { complaint:draft.complaint, history:draft.history, treatment:draft.treatment, effect:draft.effect, questions:draft.questions.map(q => q.trim()).filter(Boolean) }, expertCount:Number(form.expertCount), reportIds:sharedSelections?.reportIds ?? form.reportIds, linkedDiseaseRecordIds:sharedSelections?.diseases ?? form.linkedDiseaseRecordIds, attachedHealthInfo:sharedSelections?.healthInfo }
       const result = editingCase ? await staffAPI.expertConsultationAction(editingCase._id, 'edit', { ...payload, expectedVersion:editingCase.__v }) : type === 'psychology'
         ? await psychologyAPI.post('', { patientId:form.patientId, psychologistId:form.psychologistId, sharedBackground:form.request })
         : await staffAPI.createExpertConsultation(payload)
       openCreated(type, result.data)
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
-  return <div className="consultation-create-backdrop"><section className="consultation-create-panel" role="dialog" aria-modal="true" aria-labelledby="consultation-create-title"><header><div><h2 id="consultation-create-title">{editingCase ? '编辑专家咨询' : fixedDisease ? '发起专家咨询' : '发起服务'}</h2><p>选择服务类型，填写本次协作需求。</p></div><button className="btn btn-secondary" type="button" disabled={busy} onClick={onClose} aria-label="关闭发起服务">关闭</button></header>
-    <form onSubmit={submit}><fieldset disabled={busy}><div className="service-type-options">{types.filter(([key]) => (expertOnly ? key !== 'psychology' : !fixedPatient || key === 'psychology') && (key !== 'psychology' || staff?.role === 'familyDoctor')).map(([key,title,description]) => <button key={key} type="button" className={type === key ? 'selected' : ''} aria-pressed={type === key} onClick={() => { if (key !== type) setPlanned([]); setType(key); if (!fixedPatient && (key === 'psychology' || type === 'psychology') && key !== type) setForm(f => ({ ...f, patientId:fixedPatient?._id || '', reportIds:[], linkedDiseaseRecordIds:[] })); setError('') }}><strong>{title}</strong><span>{description}</span></button>)}</div>
-      <div className="consultation-form-grid"><div className="form-group">{fixedPatient ? <><label className="form-label">服务客户</label><div className="form-input">{fixedPatient.name}</div></> : type === 'psychology' ? <SearchableStaffSelect inputId="consultation-patient" label="服务客户 *" people={options.patients} value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} getLabel={p => p.name} placeholder={loading ? '正在加载…' : '输入客户姓名搜索'} emptyMessage="未找到您负责的匹配客户" required disabled={busy || loading} /> : <><label className="form-label">服务客户 *</label><PatientPicker value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} /></>}</div>
+  const fields = <form onSubmit={submit}><fieldset disabled={busy}><div className="service-type-options">{types.filter(([key]) => (expertOnly ? key !== 'psychology' : !fixedPatient || key === 'psychology') && (key !== 'psychology' || staff?.role === 'familyDoctor')).map(([key,title,description]) => <button key={key} type="button" className={type === key ? 'selected' : ''} aria-pressed={type === key} onClick={() => { if (key !== type) setPlanned([]); setType(key); if (!fixedPatient && (key === 'psychology' || type === 'psychology') && key !== type) setForm(f => ({ ...f, patientId:fixedPatient?._id || '', reportIds:[], linkedDiseaseRecordIds:[] })); setError('') }}><strong>{title}</strong><span>{description}</span></button>)}</div>
+      <div className="consultation-form-grid"><div className="form-group" hidden={embedded}>{fixedPatient ? <><label className="form-label">服务客户</label><div className="form-input">{fixedPatient.name}</div></> : type === 'psychology' ? <SearchableStaffSelect inputId="consultation-patient" label="服务客户 *" people={options.patients} value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} getLabel={p => p.name} placeholder={loading ? '正在加载…' : '输入客户姓名搜索'} emptyMessage="未找到您负责的匹配客户" required disabled={busy || loading} /> : <><label className="form-label">服务客户 *</label><PatientPicker value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} /></>}</div>
       {type === 'psychology' && <div className="form-group"><SearchableStaffSelect inputId="consultation-psychologist" label="心理咨询师 *" people={options.psychologists} value={form.psychologistId} onChange={psychologistId => setForm(f => ({ ...f, psychologistId }))} getLabel={p => p.name} placeholder="输入咨询师姓名搜索" emptyMessage="未找到匹配的心理咨询师" required disabled={busy || loading} /></div>}
       {type === 'mdt' && <div className="form-group"><label className="form-label" htmlFor="consultation-expert-count">专家人数</label><select id="consultation-expert-count" className="form-input" value={form.expertCount} onChange={e => { setPlanned(current => current.slice(0,Number(e.target.value))); change('expertCount')(e) }}><option value={2}>2 位专家</option><option value={3}>3 位专家</option></select></div>}</div>
       {type !== 'psychology' && <fieldset className="form-group"><legend>选择接收专家</legend>
@@ -98,11 +97,11 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
         {expertStatus === 'ready' && !experts.length && <p>暂无可在线接收此类咨询的专家。</p>}
       </fieldset>}
       {type === 'psychology' ? <div className="form-group"><label className="form-label" htmlFor="consultation-request">咨询目标与必要背景 *</label><textarea id="consultation-request" className="form-input" required maxLength={20000} rows={5} value={form.request} onChange={change('request')} /></div> : <div className="clinical-letter">
-        <LetterDictation patientId={form.patientId} letter={draft} change={updateDraft} complaint={draft.complaint} onComplaint={value => updateDraft('complaint', value)} busy={busy} />
+        {active && <LetterDictation patientId={form.patientId} letter={draft} change={updateDraft} complaint={draft.complaint} onComplaint={value => updateDraft('complaint', value)} busy={busy} />}
         <ClinicalHistoryFields letter={draft} change={updateDraft} complaint={draft.complaint} onComplaint={value => updateDraft('complaint', value)} />
         <ConsultationQuestions letter={draft} change={updateDraft} />
       </div>}
-      {type !== 'psychology' && <div className="form-group consultation-material-picker">
+      {type !== 'psychology' && !embedded && <div className="form-group consultation-material-picker">
         <b>关联专病档案（可多选）</b>
         <p>咨询问题和后续专家意见将显示在所选专病档案中。</p>
         {fixedDisease && <p><strong>当前专病：{fixedDisease.name}</strong>（已关联）</p>}
@@ -114,11 +113,12 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
           }} /><span>{item.name}</span>
         </label>)}
       </div>}
-      {type !== 'psychology' && <div className="form-group consultation-material-picker"><b>会员资料（可多选）</b><p>选择本次需要专家查看的客户资料；发起后可在咨询详情中查看原件。</p>{materialsLoading && <p>正在加载检查资料…</p>}{materialError && <p role="alert">检查资料加载失败：{materialError}</p>}{form.patientId && !materialsLoading && !materialError && !materials.length && <p>暂无可选的会员资料。</p>}{materials.map(item => <label key={item._id} className="consultation-material-option"><input type="checkbox" checked={form.reportIds.includes(item._id)} disabled={!form.reportIds.includes(item._id) && form.reportIds.length >= 30} onChange={e => setForm(current => ({ ...current, reportIds:e.target.checked ? [...current.reportIds, item._id] : current.reportIds.filter(id => id !== item._id) }))} /><span><strong>{item.title || '未命名资料'}</strong><small>{consultationMaterialLabel(item.documentCategory)} · {item.checkDate || new Date(item.createdAt).toLocaleDateString('zh-CN')} · {item.audit_status === 'audited' ? '已审核' : '待审核'}</small></span></label>)}</div>}
+      {type !== 'psychology' && !embedded && <div className="form-group consultation-material-picker"><b>会员资料（可多选）</b><p>选择本次需要专家查看的客户资料；发起后可在咨询详情中查看原件。</p>{materialsLoading && <p>正在加载检查资料…</p>}{materialError && <p role="alert">检查资料加载失败：{materialError}</p>}{form.patientId && !materialsLoading && !materialError && !materials.length && <p>暂无可选的会员资料。</p>}{materials.map(item => <label key={item._id} className="consultation-material-option"><input type="checkbox" checked={form.reportIds.includes(item._id)} disabled={!form.reportIds.includes(item._id) && form.reportIds.length >= 30} onChange={e => setForm(current => ({ ...current, reportIds:e.target.checked ? [...current.reportIds, item._id] : current.reportIds.filter(id => id !== item._id) }))} /><span><strong>{item.title || '未命名资料'}</strong><small>{consultationMaterialLabel(item.documentCategory)} · {item.checkDate || new Date(item.createdAt).toLocaleDateString('zh-CN')} · {item.audit_status === 'audited' ? '已审核' : '待审核'}</small></span></label>)}</div>}
       <div className="consultation-form-note">{type === 'psychology' ? '建立后可持续记录会谈，无需重复转介。正式记录仅负责顾问与咨询师可见。' : '提交后进入现有专家咨询安排流程，可在同一页面查看服务进展。'}</div>
       {type === 'psychology' && <details className="consultation-takeover"><summary>客户已有心理咨询档案？</summary><p>若您刚接任该客户的健康顾问，可接管原档案，继续原有服务。</p><label className="form-label" htmlFor="takeover-reason">接管原因</label><input id="takeover-reason" className="form-input" maxLength={1000} value={takeoverReason} onChange={e => setTakeoverReason(e.target.value)} /><button type="button" className="btn btn-secondary" disabled={!form.patientId || !takeoverReason.trim()} onClick={async () => { setBusy(true); setError(''); try { const r = await psychologyAPI.post('/takeover', { patientId:form.patientId, reason:takeoverReason }); openCreated('psychology', r.data) } catch(e) { setError(e.message) } finally { setBusy(false) } }}>接管已有档案</button></details>}
       {error && <div className="consultation-form-error" role="alert">{error}</div>}
       <footer><button type="button" className="btn btn-secondary" onClick={onClose}>取消</button><button className="btn btn-primary" disabled={!form.patientId || !request.trim() || (type !== 'psychology' && !draft.complaint.trim()) || (type === 'psychology' && (!form.psychologistId || loading))}>{busy ? '提交中…' : editingCase ? '保存修改' : '确认发起'}</button></footer>
     </fieldset></form>
-  </section></div>
+  if (embedded) return fields
+  return <div className="consultation-create-backdrop"><section className="consultation-create-panel" role="dialog" aria-modal="true" aria-labelledby="consultation-create-title"><header><div><h2 id="consultation-create-title">{editingCase ? '编辑专家咨询' : fixedDisease ? '发起专家咨询' : '发起服务'}</h2><p>选择服务类型，填写本次协作需求。</p></div><button className="btn btn-secondary" type="button" disabled={busy} onClick={onClose} aria-label="关闭发起服务">关闭</button></header>{fields}</section></div>
 }

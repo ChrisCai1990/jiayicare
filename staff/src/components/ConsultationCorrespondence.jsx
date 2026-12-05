@@ -4,7 +4,7 @@ import { staffAPI } from '../api'
 import ConsultationAttachments from './ConsultationAttachments'
 import ConsultationOriginals from './ConsultationOriginals'
 
-function ReportPicker({ caseId, selected, onChange }) {
+export function ReportPicker({ caseId, selected, onChange }) {
   const [query, setQuery] = useState('')
   const [options, setOptions] = useState([])
   const [revision, refresh] = useState(0)
@@ -39,7 +39,7 @@ function ReportPicker({ caseId, selected, onChange }) {
   </fieldset>
 }
 
-function AnswerReport({ attachment, report, caseId }) {
+export function AnswerReport({ attachment, report, caseId }) {
   return <div><b>{attachment.title || '检查资料'}</b> {attachment.checkDate}
     {report && <ConsultationOriginals caseId={caseId} report={report} />}
     {!!report?.reportItems?.length && <details><summary>查看检查结果</summary>{report.reportItems.map((item, index) =>

@@ -33,6 +33,10 @@ export default function PersonCommissionRulesPage() {
   const [search, setSearch] = useState('')
   const [referrerRate, setReferrerRate] = useState('0')
   const [repeatRate, setRepeatRate] = useState('0')
+  const [promotionEnabled,setPromotionEnabled]=useState(false), [serviceEnabled,setServiceEnabled]=useState(false)
+  const [fixed, setFixed] = useState(false)
+  const [budget, setBudget] = useState('')
+  const [nodes, setNodes] = useState([])
   const [fulfillerRate, setFulfillerRate] = useState('0')
   const [kind, setKind] = useState('first')
   const [renewal2, setRenewal2] = useState('10')
@@ -128,7 +132,7 @@ export default function PersonCommissionRulesPage() {
     const promotionCount = latest.filter(item => tab === 'staff' ? Number(item.rule.referrerRate) > 0
       : !item.rule.disabled && (Number(item.rule.firstBasisPoints) > 0 || Number(item.rule.repeatBasisPoints) > 0
         || (item.rule.renewalBasisPoints || []).some(year => year.basisPoints > 0))).length
-    const serviceCount = tab === 'staff' ? latest.filter(item => Number(item.rule.fulfillerRate) > 0).length : 0
+    const serviceCount = tab === 'staff' ? latest.filter(item => (Number(item.rule.fulfillerRate) > 0 || item.rule.nodePlan)).length : 0
     const hasThreshold = tab === 'staff' && serviceThresholds.some(rule => String(rule.staffId) === String(row._id)
       && !rule.effectiveUntil)
     return { ...row, promotionCount, serviceCount, hasThreshold }
@@ -153,6 +157,10 @@ export default function PersonCommissionRulesPage() {
     setReferrerRate(nextTab === 'staff' ? String(row?.referrerRate ?? 0)
       : String((row?.firstBasisPoints || 0) / 100))
     setRepeatRate(String((row?.repeatBasisPoints ?? row?.firstBasisPoints ?? 0) / 100))
+    setPromotionEnabled(Number(row?.referrerRate || 0)>0);setServiceEnabled(!!row?.nodePlan || Number(row?.fulfillerRate || 0)>0)
+    setFixed(Boolean(row?.nodePlan))
+    setBudget(row?.nodePlan ? String(row.nodePlan.budgetCents/100) : '')
+    setNodes(row?.nodePlan?.nodes.map(n => ({label:n.label,percent:n.bps/100})) || [{label:'完成服务',percent:100}])
     setFulfillerRate(nextTab === 'staff' ? String(row?.fulfillerRate ?? 0) : '0')
     setKind(row?.kind || 'first')
     const renewal = Object.fromEntries((row?.renewalBasisPoints || []).map(item => [item.year, item.basisPoints / 100]))
@@ -192,6 +200,7 @@ export default function PersonCommissionRulesPage() {
   const chooseProduct = id => { loadExisting(personId, category, id); setMessage('') }
   const save = async () => {
     if (!personId || !category || selected.length !== 1) { setMessage('请选择人员、类别和一个产品'); return }
+    if (tab==='staff' && ((promotionEnabled && Number(referrerRate)<=0) || (serviceEnabled && !fixed && Number(fulfillerRate)<=0))) {setMessage('已启用的费用项目须填写正数比例');return}
     if ([referrerRate, ...(tab === 'staff' ? [fulfillerRate] : kind === 'annual' ? [renewal2, renewal35]
       : kind === 'every' ? [repeatRate] : [])]
       .some(value => !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 100)) {
@@ -200,7 +209,7 @@ export default function PersonCommissionRulesPage() {
     setBusy(true); setMessage('')
     try {
       if (tab === 'staff') await adminAPI.saveStaffCommissionRule({ staffId: personId, category,
-        productIds: selected, referrerRate: Number(referrerRate), fulfillerRate: Number(fulfillerRate) })
+        productIds: selected, referrerRate: promotionEnabled ? Number(referrerRate) : 0, fulfillerRate: serviceEnabled && !fixed ? Number(fulfillerRate) : 0, nodePlan:serviceEnabled && fixed ? {budgetCents:Math.round(Number(budget)*100), nodes:nodes.map(n=>({label:n.label,bps:Math.round(Number(n.percent)*100)}))} : null })
       else await adminAPI.savePartnerPersonCommissionRule({ partnerId: personId,
         productLine: person.productLine, category, productIds: selected, kind,
         firstPercent: Number(referrerRate), repeatPercent: kind === 'every' ? Number(repeatRate) : undefined,
@@ -231,7 +240,7 @@ export default function PersonCommissionRulesPage() {
     try {
       if (tab === 'staff') await adminAPI.saveStaffCommissionRule({ staffId: personId,
         category: item.category, productIds: [item.id], referrerRate: rate,
-        fulfillerRate: item.rule.fulfillerRate })
+        fulfillerRate: item.rule.fulfillerRate, nodePlan:item.rule.nodePlan })
       else await adminAPI.savePartnerPersonCommissionRule({ partnerId: personId,
         productLine: person.productLine, category: item.category, productIds: [item.id],
          kind: rowEdit.kind, firstPercent: rate,
@@ -377,15 +386,24 @@ export default function PersonCommissionRulesPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 12, marginTop: 18 }}>
             {tab === 'partner' && <div><label style={label}>计佣方式</label><select className="form-input" value={kind} onChange={event => setKind(event.target.value)}>
               <option value="first">仅首次</option><option value="annual">年度首续</option><option value="every">每次（本单须有推荐码）</option></select></div>}
-            <div><label style={label}>{tab === 'partner' && kind === 'annual' ? '首年推广比例 %'
+            {tab==='staff' && <><label><input type="checkbox" checked={promotionEnabled} onChange={e=>setPromotionEnabled(e.target.checked)} /> 业绩推广费</label><label><input type="checkbox" checked={serviceEnabled} onChange={e=>setServiceEnabled(e.target.checked)} /> 业务服务费</label></>}
+            {(tab==='partner'||promotionEnabled)&&<div><label style={label}>{tab === 'partner' && kind === 'annual' ? '首年推广比例 %'
               : tab === 'partner' && kind === 'every' ? '首次推荐比例 %' : '推广比例 %'}</label>
               <input className="form-input" type="number" min="0" max="100" step="0.01" value={referrerRate}
                 onChange={event => { if (kind === 'every' && repeatRate === referrerRate) setRepeatRate(event.target.value)
-                  setReferrerRate(event.target.value) }} /></div>
+                  setReferrerRate(event.target.value) }} /></div>}
             {tab === 'partner' && kind === 'every' && <div><label style={label}>再次推荐比例 %</label>
               <input className="form-input" type="number" min="0" max="100" step="0.01" value={repeatRate}
                 onChange={event => setRepeatRate(event.target.value)} /></div>}
-            {tab === 'staff' && <div><label style={label}>服务比例 %</label><input className="form-input" type="number"
+            {tab === 'staff' && serviceEnabled && <label><input type="checkbox" checked={fixed} onChange={e=>setFixed(e.target.checked)} /> 按固定服务节点结算</label>}
+            {tab === 'staff' && serviceEnabled && fixed && <fieldset><legend>节点服务费</legend>
+              <label>本产品服务费总额（元）<input type="number" className="form-input" value={budget} onChange={e=>setBudget(e.target.value)} /></label>
+              {nodes.map((n,i)=><div key={i}><label>服务节点<input className="form-input" value={n.label} onChange={e=>setNodes(nodes.map((v,j)=>i===j?{...v,label:e.target.value}:v))}/></label><label>占比 %<input type="number" className="form-input" value={n.percent} onChange={e=>setNodes(nodes.map((v,j)=>i===j?{...v,percent:e.target.value}:v))}/></label><button type="button" onClick={()=>setNodes(nodes.filter((_,j)=>i!==j))}>移除</button></div>)}
+              <button type="button" onClick={()=>setNodes([...nodes,{label:'',percent:0}])}>添加节点</button>
+              <button type="button" onClick={()=>{setBudget('1200');setNodes([1,2,3,4,5,6,9,12].map(m=>({label:m===1?'首评':'第'+m+'月复评',percent:m===1?30:10})))}}>套用甲亢年度方案</button>
+              <p>按审核完成月份结算，次月{['specialist','psychologist','rehabSpecialist'].includes(person?.role)?10:20}日付款。</p>
+            </fieldset>}
+            {tab === 'staff' && serviceEnabled && !fixed && <div><label style={label}>服务比例 %</label><input className="form-input" type="number"
               min="0" max="100" step="0.01" value={fulfillerRate} onChange={event => setFulfillerRate(event.target.value)} /></div>}
             {tab === 'partner' && kind === 'annual' && <><div><label style={label}>第 2 年推广比例 %</label>
               <input className="form-input" type="number" min="0" max="100" step="0.01" value={renewal2}
@@ -403,7 +421,7 @@ export default function PersonCommissionRulesPage() {
     </div>
     <div style={card}><strong>当前选中产品规则</strong><p style={{ color: '#667a6d' }}>选择产品后查看；修改保存为新版本，旧订单不回算。</p>
       {productId && personId && <div>{tab === 'staff'
-        ? activeStaff ? `员工规则 v${activeStaff.version} · 推广 ${activeStaff.referrerRate}% · 服务 ${activeStaff.fulfillerRate}%` : '该产品尚未设置员工规则'
+        ? activeStaff ? `员工规则 v${activeStaff.version} · 推广 ${activeStaff.referrerRate}% · 服务 ${activeStaff.nodePlan?'节点总额 ¥'+activeStaff.nodePlan.budgetCents/100:activeStaff.fulfillerRate+'%'}` : '该产品尚未设置员工规则'
         : activePartner ? `合伙人规则 v${activePartner.version} · ${activePartner.kind === 'annual' ? '年度首续' : activePartner.kind === 'every' ? '每次（逐笔推荐）' : '仅首次'} · 首次 ${activePartner.firstBasisPoints / 100}%${activePartner.kind === 'every' ? ` · 再次推荐 ${(activePartner.repeatBasisPoints ?? activePartner.firstBasisPoints) / 100}%` : ''}` : '该产品尚未设置合伙人规则'}</div>}
       {productId && personId && <details style={{ marginTop: 12 }}><summary>该产品历史版本</summary>
         {(tab === 'staff' ? staffRules.filter(row => String(row.staffId) === personId && row.category === category
@@ -411,7 +429,7 @@ export default function PersonCommissionRulesPage() {
           : partnerRules.filter(row => String(row.partnerId) === personId && row.category === category
             && String(row.productId) === productId && row.effectiveUntil))
           .map(row => <div key={row._id} style={{ padding: 6, borderBottom: '1px solid #edf0ed' }}>
-            v{row.version} · {tab === 'staff' ? `${row.productIds?.length || 0} 项 · 推广 ${row.referrerRate}% · 服务 ${row.fulfillerRate}%`
+            v{row.version} · {tab === 'staff' ? `${row.productIds?.length || 0} 项 · 推广 ${row.referrerRate}% · 服务 ${row.nodePlan?'节点总额 ¥'+row.nodePlan.budgetCents/100:row.fulfillerRate+'%'}`
               : `${row.kind} · 推广 ${row.firstBasisPoints / 100}%`} · {row.effectiveFrom?.slice(0, 10)} 至 {row.effectiveUntil?.slice(0, 10)}
           </div>)}
       </details>}

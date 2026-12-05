@@ -16,6 +16,8 @@ test('notification summary includes outstanding supplement and review work for t
     assert.equal(filter.tenantId, 'tenant');
     assert.equal(filter.deletedAt, null);
     assert.deepEqual(filter.$or, [
+      {status:'completed', rechecks:{$elemMatch:{expertStaffId:'me',repliedAt:null}}},
+      {status:'completed', rechecks:{$elemMatch:{senderId:'me',repliedAt:{$ne:null},acknowledgedAt:null}}},
       {status:'expert', members:{$elemMatch:{staffId:'me',repliedAt:null}}},
       {status:'expert', advisorId:'me', correspondence:{$elemMatch:{supersededBy:null,'answers.0':{$exists:false}}}},
       {status:'reconcile', advisorId:'me', followupReviewedAt:null},

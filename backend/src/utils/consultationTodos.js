@@ -2,6 +2,22 @@ const id = value => String(value?._id || value || '');
 function consultationTodos(rows, staff) {
   return rows.flatMap(row => {
     const state = row.status === 'team_assignment' && row.initiationSource === 'staff' && row.managerId ? 'intake' : row.status;
+    if (state === 'completed' && row.patientId && !row.patientId.isDeleted) {
+      const tasks = [];
+      const add = (key, owner, label, summary, createdAt) => {
+        if (staff.role !== 'superadmin' && id(owner) !== id(staff)) return;
+        tasks.push({ id:'consultation_' + id(row) + '_' + key, assignedTo:id(owner), label, summary,
+          type:'expert_consultation_task', patientId:id(row.patientId), patientName:row.patientId.name || '客户',
+          priority:1, overdue:false, createdAt, link:'/expert-consultations?caseId=' + id(row) });
+      };
+      for (const round of row.rechecks || []) {
+        if (!round.repliedAt) add(id(round), round.expertStaffId, '复查资料待专家回复', round.note, round.sentAt);
+        else if (!round.acknowledgedAt) add(id(round), round.senderId, '专家已回复复查资料', '请查看复查意见', round.repliedAt);
+      }
+      const cycle = row.annualCycle;
+      if (cycle?.nextDate && !cycle.startedAt) add('annual', row.managerId, '下一次正式会诊', cycle.nextDate + ' · 第' + (cycle.number + 1) + '次', row.followupReviewedAt);
+      return tasks;
+    }
     if (state === 'expert') {
       if (!row.patientId || row.patientId.isDeleted) return [];
       const supplements = (staff.role === 'superadmin' || id(row.advisorId) === id(staff)) ? (row.correspondence || []).filter(item => !item.supersededBy && !item.answers?.length).map(item => ({

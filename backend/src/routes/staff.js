@@ -8068,6 +8068,13 @@ router.get('/commission/my-overview', staffAuth, async (req, res) => {
   } catch (error) { res.status(400).json({ success: false, message: error.message }); }
 });
 
+router.get('/commission/statement', staffAuth, async(req,res)=>{
+  const fees=require('../utils/earningsStatement');
+  try {
+    const [data,products]=await Promise.all([fees.statement(req.staff.tenantId,req.staff._id,req.query),fees.products(req.staff.tenantId,req.staff._id)]);
+    res.json({success:true,data:{...data,products}});
+  } catch(e){res.status(e.status || 500).json({success:false,message:e.status?e.message:'读取本人账单失败'});}
+});
 // GET /api/staff/commission/me — 我的分佣记录
 router.get('/commission/me', staffAuth, async (req, res) => {
   await require('../utils/commissionMaturity').refreshCommissions({ staffId: req.staff._id });
@@ -8075,16 +8082,17 @@ router.get('/commission/me', staffAuth, async (req, res) => {
   const filter = { staffId: req.staff._id };
   if (status) filter.status = status;
   const skip = (Number(page) - 1) * Number(limit);
-  const [records, total, totalEarned] = await Promise.all([
+  const [records, total, amounts] = await Promise.all([
     Commission.find(filter).sort({ createdAt: -1 }).skip(skip).limit(Number(limit))
       .populate('patientId', 'name phone').populate('orderId', 'total'),
     Commission.countDocuments(filter),
     Commission.aggregate([
-      { $match: { staffId: req.staff._id, status: { $in: ['confirmed', 'paid'] }, ...tenantMatchStage() } },
-      { $group: { _id: null, total: { $sum: '$commissionAmount' } } },
+      { $match: { staffId: req.staff._id, status: { $in: ['pending','confirmed', 'paid'] }, ...tenantMatchStage() } },
+      { $group: { _id: '$status', total: { $sum: '$commissionAmount' } } },
     ]),
   ]);
-  res.json({ success: true, data: { records, total, totalEarned: totalEarned[0]?.total || 0 } });
+  const totals=Object.fromEntries(amounts.map(x=>[x._id,x.total]));
+  res.json({ success: true, data: { records, total, totalEarned:(totals.confirmed || 0)+(totals.paid || 0), totals } });
 });
 
 // GET /api/staff/commission/code — 获取/生成我的推荐码
@@ -9252,6 +9260,14 @@ router.post('/referrals', staffAuth, async (req, res) => {
     expert = await MedicalExpert.findOne({ _id: medicalExpertId, status: 'active' }).populate('institutionId', 'name level region').populate('departmentId', 'name campus').lean();
     if (!expert) return res.status(400).json({ success: false, message: '所选专家不存在或已停用' });
   }
+  let sourceReports;
+  if (req.body.reportIds !== undefined) {
+    const ids = req.body.reportIds;
+    if (!Array.isArray(ids) || ids.length>30 || ids.some(x=>!mongoose.isValidObjectId(x))) return res.status(400).json({success:false,message:'资料编号无效'});
+    const reports = await MedicalReport.find({ user:patientId, _id:{ $in:ids }, audit_status:'audited' }).select('title checkDate').lean();
+    if (reports.length !== new Set(ids).size) return res.status(400).json({success:false,message:'请选择本会员已审核的资料'});
+    sourceReports = reports.map(r=>({ reportId:r._id, title:r.title, checkDate:r.checkDate }));
+  }
   let consultationDraft = null;
   if (req.body.consultationCaseId) {
     consultationDraft = await require('../models/ExpertConsultationCase').findOne({ _id:req.body.consultationCaseId, patientId });
@@ -9267,7 +9283,7 @@ router.post('/referrals', staffAuth, async (req, res) => {
   if (letter.error) return res.status(400).json({ success: false, message: letter.error });
   const resolvedToStaffId = referralType === 'external_medical' ? (expert?.linkedStaffId || null) : toStaffId;
   const referral = await Referral.create({
-    fromStaffId: req.staff._id, toStaffId: consultationDraft ? null : resolvedToStaffId, patientId,
+    sourceReports, fromStaffId: req.staff._id, toStaffId: consultationDraft ? null : resolvedToStaffId, patientId,
     expertConsultationCaseId: consultationDraft?._id || null,
     reminderStatus: !consultationDraft && resolvedToStaffId ? 'queued' : undefined,
     clinicalLetter: letter.value, reason, content: content || '', urgency: urgency || 'normal',
@@ -18132,9 +18148,11 @@ router.get('/ai-todos', staffAuth, async (req, res) => {
     // 各任务查询仍尽量提前按归属过滤以控制数据量；这里负责兜底，防止新增任务类型漏加条件。
     // GEO 稿件按指定审核人、客服接管按实际指派人校验；其余按本人会员范围过滤。
     const consultationRows = await require('../models/ExpertConsultationCase').find({
-      status: { $nin: ['completed', 'cancelled'] },
+      deletedAt:null, $and:[{ $or:[{ status:{ $nin:['completed','cancelled'] } },
+        { status:'completed', 'annualCycle.nextDate':{ $gt:'' }, 'annualCycle.startedAt':null },
+        { status:'completed', rechecks:{ $elemMatch:{ acknowledgedAt:null } } }] }],
       ...(isSuper ? {} : { $or: [{ managerId: req.staff._id }, { advisorId: req.staff._id }, { plannerId: req.staff._id }, { 'members.staffId': req.staff._id }] }),
-    }).populate('patientId', 'name isDeleted').lean();
+    }).select('+rechecks').populate('patientId', 'name isDeleted').lean();
     todos.push(...require('../utils/consultationTodos').consultationTodos(consultationRows, req.staff));
     todos.push(...await require('../utils/workbenchAssignmentAttention').loadAssignmentAttention(req.staff));
     todos.push(...await require('../utils/feedbackWorkflow').loadTodos(req.staff));

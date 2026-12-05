@@ -21,7 +21,7 @@ test('only valid paid orders can approve or pay commissions', () => {
 test('cancellation cancels unpaid commissions and flags paid money for recovery without erasing payment', async () => {
   const rows = ['pending', 'confirmed', 'paid', 'cancelled'].map(status => ({ orderId: 'order', status }));
   const module = { exports: {} };
-  const Commission = { async updateMany(filter, update) {
+  const Commission = { find: async () => [], async updateMany(filter, update) {
     for (const row of rows) {
       if (row.orderId === filter.orderId && (filter.status.$in ? filter.status.$in.includes(row.status) : row.status === filter.status)) Object.assign(row, update.$set);
     }
