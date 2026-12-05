@@ -3,9 +3,16 @@ import { Link, useSearchParams } from 'react-router-dom'
 import './personFeeRules.css'
 import { adminAPI } from '../api'
 
-const card = { background: '#fff', border: '1px solid #dbe5de', borderRadius: 10, padding: 18, marginBottom: 16 }
 const label = { display: 'block', fontWeight: 600, marginBottom: 6 }
 const round = value => Math.round(Number(value || 0) * 100) / 100
+const isSingleConsult = product => product?.fulfillmentType !== 'subscription_service' &&
+  (/单次.*(咨询|会诊)|(咨询|会诊).*单次/.test(product?.name || '') ||
+    (['expert_consultation','mdt_consultation'].includes(product?.serviceWorkflow?.key) && !/年度|季度|管理包|疗程/.test(product?.name || '')))
+const serviceFeeText = (rule, single) => {
+  if (!rule.nodePlan) return Number(rule.fulfillerRate) > 0 ? rule.fulfillerRate+'%' : '—'
+  const amount = '¥'+(rule.nodePlan.budgetCents/100).toFixed(2)
+  return single ? amount+'/次' : amount+' · '+rule.nodePlan.nodes.length+' 个节点'
+}
 const pageSize = 10
 const lineName = { consumer365: '365会员', annualAdvisor: '年度顾问', premiumAdvisor: '高端顾问',
   weightManagement: '体重管理', chronicManagement: '慢病管理', medicalAssist: '单次就医',
@@ -102,6 +109,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
   const visibleItems = catalog.filter(p => allowedCategories.includes(p.category) && (!categoryFilter || p.category === categoryFilter) &&
     (p.name+' '+p.category).toLowerCase().includes(search.trim().toLowerCase()))
   const productId = selected[0]
+  const singleConsult = isSingleConsult(allProducts.find(row=>String(row._id)===productId))
   const activeStaff = staffRules.find(row => String(row.staffId) === personId && row.category === category
     && row.productIds?.some(id => String(id) === productId) && !row.effectiveUntil)
   const activePartner = partnerRules.find(row => String(row.partnerId) === personId && row.category === category
@@ -135,7 +143,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
       const onSale = allProducts.some(row => String(row._id) === item.id && row.status === 'on')
         || packages.some(row => String(row._id) === item.id)
       return { ...item, name: catalog?.name || `已移除产品（${item.id}）`, onSale,
-        category: item.rule.category || catalog?.category || '未分类' }
+        singleConsult:isSingleConsult(catalog), category: item.rule.category || catalog?.category || '未分类' }
     }).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
   [personId, tab, staffRules, partnerRules, allProducts, allPackages, packages])
   const configuredPeople = useMemo(() => people.map(row => {
@@ -169,7 +177,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
       : String((row?.firstBasisPoints || 0) / 100))
     setRepeatRate(String((row?.repeatBasisPoints ?? row?.firstBasisPoints ?? 0) / 100))
     setPromotionEnabled(Number(row?.referrerRate || 0)>0);setServiceEnabled((serviceMode && !row) || !!row?.nodePlan || Number(row?.fulfillerRate || 0)>0)
-    setFixed(Boolean(row?.nodePlan) || (serviceMode && !row))
+    setFixed(Boolean(row?.nodePlan) || (!row && (serviceMode || isSingleConsult(allProducts.find(product=>String(product._id)===nextProductId)))))
     setBudget(row?.nodePlan ? String(row.nodePlan.budgetCents/100) : '')
     setNodes(row?.nodePlan?.nodes.map(n => ({label:n.label,percent:n.bps/100})) || [{label:'完成服务',percent:100}])
     setFulfillerRate(nextTab === 'staff' ? String(row?.fulfillerRate ?? 0) : '0')
@@ -213,7 +221,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     setBusy(true); setMessage('')
     try {
       if (tab === 'staff') await adminAPI.saveStaffCommissionRule({ staffId: personId, category,
-        productIds: selected, referrerRate: promotionEnabled ? Number(referrerRate) : 0, fulfillerRate: serviceEnabled && !fixed ? Number(fulfillerRate) : 0, nodePlan:serviceEnabled && fixed ? {role:expertOnly ? 'specialist' : activeStaff?.nodePlan?.role || person?.role,budgetCents:Math.round(Number(budget)*100), nodes:nodes.map(n=>({label:n.label,bps:Math.round(Number(n.percent)*100)}))} : null })
+        productIds: selected, referrerRate: promotionEnabled ? Number(referrerRate) : 0, fulfillerRate: serviceEnabled && !fixed ? Number(fulfillerRate) : 0, nodePlan:serviceEnabled && fixed ? {role:expertOnly ? 'specialist' : activeStaff?.nodePlan?.role || person?.role,budgetCents:Math.round(Number(budget)*100), nodes:singleConsult ? [{label:'完成服务',bps:10000}] : nodes.map(n=>({label:n.label,bps:Math.round(Number(n.percent)*100)}))} : null })
       else await adminAPI.savePartnerPersonCommissionRule({ partnerId: personId,
         productLine: person.productLine, category, productIds: selected, kind,
         firstPercent: Number(referrerRate), repeatPercent: kind === 'every' ? Number(repeatRate) : undefined,
@@ -267,10 +275,15 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     finally { setBusy(false) }
   }
 
+  const historyRows = (tab === 'staff' ? staffRules.filter(row => String(row.staffId) === personId && row.category === category
+          && row.productIds?.some(id => String(id) === productId) && row.effectiveUntil)
+          : partnerRules.filter(row => String(row.partnerId) === personId && row.category === category
+            && String(row.productId) === productId && row.effectiveUntil))
+
   return <div className="page fee-rules-page">
     <div className="page-header"><div><div className="page-title">{serviceMode ? '服务费规则' : '佣金规则'}</div>
-      <div className="page-subtitle">选择人员与产品，逐个设置推广和服务佣金；类别只用于查找</div></div></div>
-    <div style={card}>
+      <div className="page-subtitle">按人员和产品管理推广费与服务费</div></div></div>
+    <div className="fee-panel"><h2>选择人员</h2>
       <div className="fee-person-tabs">
         <button className={tab === 'staff' && !expertOnly ? 'btn btn-primary' : 'btn btn-ghost'} onClick={() => {setExpertOnly(false);changeTab('staff')}}>员工</button>
         <button className={tab==='staff' && expertOnly ? 'btn btn-primary' : 'btn btn-ghost'} onClick={()=>{setExpertOnly(true);changeTab('staff')}}>专家</button>
@@ -307,7 +320,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
       </div>}
       </details>}
     </div>
-    {person && configuredProducts.length > 0 && <section className="fee-products-summary" style={card}><h3>{person.name} · 已配置产品（{configuredProducts.length}）</h3>
+    {person && configuredProducts.length > 0 && <section className="fee-panel fee-products-summary"><h3>{person.name} · 已配置产品（{configuredProducts.length}）</h3>
       {person && <><div style={{ overflowX: 'auto' }}><table className="table"><thead><tr>
         <th>产品／服务包</th><th>类别</th><th>推广佣金</th>{tab === 'staff' && <th>业务服务费</th>}<th>销售状态</th><th>操作</th>
       </tr></thead><tbody>{pagedPromotionRows.map(item => <tr key={item.id}>
@@ -318,7 +331,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
           : item.rule.kind === 'every'
             ? `首次 ${item.rule.firstBasisPoints / 100}%；再次推荐 ${(item.rule.repeatBasisPoints ?? item.rule.firstBasisPoints) / 100}% · 逐笔确认`
             : `${item.rule.firstBasisPoints / 100}% · 仅首次`}</td>
-        {tab === 'staff' && <td>{item.rule.nodePlan ? `¥${item.rule.nodePlan.budgetCents/100} · ${item.rule.nodePlan.nodes?.length || 0} 个节点` : Number(item.rule.fulfillerRate) > 0 ? item.rule.fulfillerRate+'%' : '—'}</td>}
+        {tab === 'staff' && <td>{serviceFeeText(item.rule,item.singleConsult)}</td>}
         <td>{item.onSale ? '在售' : '已下架／不可售'}</td>
         <td>{tab === 'staff' ? <button className="btn btn-sm" disabled={busy || !item.onSale} onClick={()=>{
           setCategory(item.category);loadExisting(personId,item.category,item.id)
@@ -359,16 +372,16 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
           <button className="btn btn-sm" disabled={visiblePromotionPage === promotionPageCount} onClick={() => { setPromotionPage(visiblePromotionPage + 1); setRowEdit(null) }}>下一页</button>
         </div>}</>}
     </section>}
-    {person && <div style={card} id="fee-editor"><h3>{person.name} · 产品规则设置</h3>
+    {person && <div className="fee-panel" id="fee-editor"><h3>{person.name} · 产品规则设置</h3>
       {loading ? <p>加载中...</p> : <>
-        <section className="fee-catalog">
+        <section className="fee-catalog"><h4>可选产品（{visibleItems.length}）</h4>
           <div className="fee-catalog-tools"><label>搜索产品<input className="form-input" type="search" placeholder="搜索产品、服务包或类别" value={search} onChange={e=>setSearch(e.target.value)} /></label>
             <label>筛选类别<select className="form-input" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="">全部类别</option>{allowedCategories.map(name=><option key={name}>{name}</option>)}</select></label></div>
           <div className="fee-catalog-list" role="group" aria-label="可选产品">{visibleItems.map(row=><button type="button" key={row._id}
             aria-pressed={productId===String(row._id)} onClick={()=>chooseProduct(row)}><span>{row.name}</span><small>{row.category}</small></button>)}</div>
           {!visibleItems.length && <p role="status">没有匹配的在售产品，请调整关键词或类别。</p>}
         </section>
-        {tab === 'staff' && !serviceMode && personId && <details className="fee-threshold"><summary>月度与季度业务量门槛</summary>
+        {tab === 'staff' && !serviceMode && personId && <details className="fee-threshold"><summary>人员业务量门槛（月度 / 季度）</summary>
           <p style={{ color: '#667a6d' }}>所有产品、所有类别的已完成服务业务量合并计算，每名员工只设一个月度门槛，季度门槛为月度的 3 倍。单月超额须抵扣季度内其他月份的不足；季度最终可计提业务量不超过季度合计超额。季度结束且订单支付满 30 天后才可审核发放。设置 0 表示不设门槛。</p>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <span>每月 ¥</span><input className="form-input" type="number" min="0" step="0.01"
@@ -377,16 +390,18 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
             <button className="btn btn-primary" disabled={busy} onClick={saveThreshold}>保存员工门槛</button>
             <span>当前 v{serviceThresholds.find(row => String(row.staffId) === personId && !row.effectiveUntil)?.version || '—'}</span>
           </div>
-          {monthlyVolume && <p style={{ marginBottom: 0 }}>本月（{monthlyVolume.month}）已完成服务业务量 ¥{(monthlyVolume.volumeCents / 100).toFixed(2)}；
-            月门槛 ¥{(monthlyVolume.thresholdCents / 100).toFixed(2)}；本月超出 ¥{(monthlyVolume.excessCents / 100).toFixed(2)}。<br />
-            本季度累计 ¥{(monthlyVolume.quarterVolumeCents / 100).toFixed(2)}；季度门槛 ¥{(monthlyVolume.quarterThresholdCents / 100).toFixed(2)}；
-            季度净超出 ¥{(monthlyVolume.quarterExcessCents / 100).toFixed(2)}。季度结算前金额仅为预估。</p>}
+          {monthlyVolume && <div className="fee-volume">{[
+            ['本月 '+(monthlyVolume.month || ''), monthlyVolume.volumeCents, monthlyVolume.thresholdCents, monthlyVolume.excessCents],
+            ['本季度（预估）', monthlyVolume.quarterVolumeCents, monthlyVolume.quarterThresholdCents, monthlyVolume.quarterExcessCents]
+          ].map(([period, volume, threshold, excess])=><section key={period}><h4>{period}</h4><dl>{[['完成业务量',volume],['门槛',threshold],['净超出',excess]].map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value == null ? '—' : '¥'+(value/100).toFixed(2)}</dd></div>)}</dl></section>)}</div>}
         </details>}
         {productId && <><h4 className="fee-current-product">{catalog.find(p=>String(p._id)===productId)?.name || category} · 费用设置</h4>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 12, marginTop: 18 }}>
+          <div className="fee-options"><section className="fee-option">
+            {tab === 'staff' ? <label className="fee-toggle"><input type="checkbox" checked={promotionEnabled} onChange={e=>setPromotionEnabled(e.target.checked)} />业绩推广费</label> : <h4>推广佣金</h4>}
+            <div className="fee-rate-fields">
             {tab === 'partner' && <div><label style={label}>计佣方式</label><select className="form-input" value={kind} onChange={event => setKind(event.target.value)}>
               <option value="first">仅首次</option><option value="annual">年度首续</option><option value="every">每次（本单须有推荐码）</option></select></div>}
-            {tab==='staff' && <><label><input type="checkbox" checked={promotionEnabled} onChange={e=>setPromotionEnabled(e.target.checked)} /> 业绩推广费</label><label><input type="checkbox" checked={serviceEnabled} onChange={e=>setServiceEnabled(e.target.checked)} /> 业务服务费</label></>}
+
             {(tab==='partner'||promotionEnabled)&&<div><label style={label}>{tab === 'partner' && kind === 'annual' ? '首年推广比例 %'
               : tab === 'partner' && kind === 'every' ? '首次推荐比例 %' : '推广比例 %'}</label>
               <input className="form-input" type="number" min="0" max="100" step="0.01" value={referrerRate}
@@ -395,8 +410,19 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
             {tab === 'partner' && kind === 'every' && <div><label style={label}>再次推荐比例 %</label>
               <input className="form-input" type="number" min="0" max="100" step="0.01" value={repeatRate}
                 onChange={event => setRepeatRate(event.target.value)} /></div>}
-            {tab === 'staff' && serviceEnabled && <label><input type="checkbox" checked={fixed} onChange={e=>setFixed(e.target.checked)} /> 按固定服务节点结算</label>}
-            {tab === 'staff' && serviceEnabled && fixed && <section className="fee-node-plan" aria-labelledby="fee-node-title">
+            {tab === 'partner' && kind === 'annual' && <><div><label style={label}>第 2 年推广比例 %</label>
+              <input className="form-input" type="number" min="0" max="100" step="0.01" value={renewal2}
+                onChange={event => setRenewal2(event.target.value)} /></div><div><label style={label}>第 3–5 年推广比例 %</label>
+                <input className="form-input" type="number" min="0" max="100" step="0.01" value={renewal35}
+                  onChange={event => setRenewal35(event.target.value)} /></div></>}
+            </div></section>
+            {tab === 'staff' && <section className="fee-option">
+              <label className="fee-toggle"><input type="checkbox" checked={serviceEnabled} onChange={e=>setServiceEnabled(e.target.checked)} />业务服务费</label>
+              {serviceEnabled && <label className="fee-settlement">结算方式<select className="form-input" value={fixed?'nodes':'rate'} onChange={e=>setFixed(e.target.value==='nodes')}>
+                <option value="rate">按服务比例</option><option value="nodes">{singleConsult ? '按次固定金额' : '按固定服务节点'}</option>
+              </select></label>}
+            {tab === 'staff' && serviceEnabled && fixed && singleConsult && <label className="fee-settlement">每次服务费（元）<input className="form-input" type="number" step="0.01" min="0" value={budget} onChange={e=>setBudget(e.target.value)} /></label>}
+            {tab === 'staff' && serviceEnabled && fixed && !singleConsult && <section className="fee-node-plan" aria-labelledby="fee-node-title">
               <header><h4 id="fee-node-title">节点服务费</h4>
                 <button className="btn btn-secondary" type="button" onClick={()=>{setBudget('1200');setNodes([1,2,3,4,5,6,9,12].map(m=>({label:m===1?'首评':'第'+m+'月复评',percent:m===1?30:10})))}}>套用甲亢年度方案</button>
               </header>
@@ -415,34 +441,27 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
             </section>}
             {tab === 'staff' && serviceEnabled && !fixed && <div><label style={label}>服务比例 %</label><input className="form-input" type="number"
               min="0" max="100" step="0.01" value={fulfillerRate} onChange={event => setFulfillerRate(event.target.value)} /></div>}
-            {tab === 'partner' && kind === 'annual' && <><div><label style={label}>第 2 年推广比例 %</label>
-              <input className="form-input" type="number" min="0" max="100" step="0.01" value={renewal2}
-                onChange={event => setRenewal2(event.target.value)} /></div><div><label style={label}>第 3–5 年推广比例 %</label>
-                <input className="form-input" type="number" min="0" max="100" step="0.01" value={renewal35}
-                  onChange={event => setRenewal35(event.target.value)} /></div></>}
+            </section>}
           </div>
-          <p style={{ color: '#667a6d', fontSize: 13 }}>示例：实收 ¥1,000，按当前推广比例约 ¥{preview.toFixed(2)}。
+          <div className="fee-save-bar"><p>{(promotionEnabled || tab === 'partner') && <>实收 ¥1,000 时，预计推广费 ¥{preview.toFixed(2)}。</>}
             {tab === 'staff' ? '服务费须有实际履约证据后计提。' : kind === 'annual' ? '第 6 年起为 0。' : ''}
           </p>
-          <button className="btn btn-primary" disabled={busy || !productId} onClick={save}>{busy ? '保存中...' : '保存该产品规则'}</button>
+          <button className="btn btn-primary" disabled={busy || !productId} onClick={save}>{busy ? '保存中...' : '保存该产品规则'}</button></div>
         </>}
         {message && <p role="status" style={{ color: /^(规则已|推广佣金已)/.test(message) ? '#1E6B50' : '#b42318' }}>{message}</p>}
       </>}
     </div>}
-    {person && productId && <div style={card}><strong>当前选中产品规则</strong><p style={{ color: '#667a6d' }}>选择产品后查看；修改保存为新版本，旧订单不回算。</p>
+    {person && productId && <section className="fee-panel fee-versions"><h2>当前生效规则</h2><p>修改后生成新版本，历史订单沿用原规则。</p>
       {productId && personId && <div>{tab === 'staff'
-        ? activeStaff ? `员工规则 v${activeStaff.version} · 推广 ${activeStaff.referrerRate}% · 服务 ${activeStaff.nodePlan?'节点总额 ¥'+activeStaff.nodePlan.budgetCents/100:activeStaff.fulfillerRate+'%'}` : '该产品尚未设置员工规则'
+        ? activeStaff ? `员工规则 v${activeStaff.version} · 推广 ${activeStaff.referrerRate}% · 服务 ${serviceFeeText(activeStaff,singleConsult)}` : '该产品尚未设置员工规则'
         : activePartner ? `合伙人规则 v${activePartner.version} · ${activePartner.kind === 'annual' ? '年度首续' : activePartner.kind === 'every' ? '每次（逐笔推荐）' : '仅首次'} · 首次 ${activePartner.firstBasisPoints / 100}%${activePartner.kind === 'every' ? ` · 再次推荐 ${(activePartner.repeatBasisPoints ?? activePartner.firstBasisPoints) / 100}%` : ''}` : '该产品尚未设置合伙人规则'}</div>}
       {productId && personId && <details style={{ marginTop: 12 }}><summary>该产品历史版本</summary>
-        {(tab === 'staff' ? staffRules.filter(row => String(row.staffId) === personId && row.category === category
-          && row.productIds?.some(id => String(id) === productId) && row.effectiveUntil)
-          : partnerRules.filter(row => String(row.partnerId) === personId && row.category === category
-            && String(row.productId) === productId && row.effectiveUntil))
-          .map(row => <div key={row._id} style={{ padding: 6, borderBottom: '1px solid #edf0ed' }}>
-            v{row.version} · {tab === 'staff' ? `${row.productIds?.length || 0} 项 · 推广 ${row.referrerRate}% · 服务 ${row.nodePlan?'节点总额 ¥'+row.nodePlan.budgetCents/100:row.fulfillerRate+'%'}`
-              : `${row.kind} · 推广 ${row.firstBasisPoints / 100}%`} · {row.effectiveFrom?.slice(0, 10)} 至 {row.effectiveUntil?.slice(0, 10)}
+        {!historyRows.length && <p>暂无历史版本。</p>}
+        {historyRows          .map(row => <div key={row._id} style={{ padding: 6, borderBottom: '1px solid #edf0ed' }}>
+            v{row.version} · {tab === 'staff' ? `${row.productIds?.length || 0} 项 · 推广 ${row.referrerRate}% · 服务 ${serviceFeeText(row,singleConsult && row.nodePlan?.nodes?.length===1)}`
+              : `${{ annual:'年度首续', every:'逐笔推荐', first:'仅首次' }[row.kind] || row.kind} · 推广 ${row.firstBasisPoints / 100}%`} · {row.effectiveFrom?.slice(0, 10)} 至 {row.effectiveUntil?.slice(0, 10)}
           </div>)}
       </details>}
-    </div>}
+    </section>}
   </div>
 }

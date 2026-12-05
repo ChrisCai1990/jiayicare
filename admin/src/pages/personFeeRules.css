@@ -49,3 +49,37 @@
   .fee-products-summary td:nth-child(3)::before {content:"推广佣金　";color:#51685c}
   .fee-products-summary:has(th:nth-child(6)) td:nth-child(4)::before {content:"业务服务费　";color:#51685c}
 }
+
+.fee-rules-page {--fee-line:#dae5df;--fee-muted:#52695d}
+.fee-panel {background:white;border:1px solid var(--fee-line);border-radius:14px;margin-bottom:18px;padding:clamp(14px,2vw,24px);box-shadow:0 2px 8px #21483509;min-width:0}
+.fee-panel h2,.fee-panel>h3 {margin:0 0 14px;font-size:18px;line-height:1.4}
+.fee-rules-page :is(button,input,select,summary,a):focus-visible {outline:2px solid #21775b;outline-offset:2px}
+.fee-rules-page input[type=checkbox] {accent-color:#087959;width:17px;height:17px}
+.fee-person-tabs {border-bottom:1px solid var(--fee-line);padding-bottom:12px}
+.fee-configured,.fee-threshold,.fee-versions details {border:1px solid var(--fee-line);border-radius:10px;padding:12px 16px;background:#f9fbfa}
+.fee-panel summary {cursor:pointer;color:#345747;font-weight:650}
+.fee-panel details[open]>summary {margin-bottom:14px}
+.fee-catalog>h4 {margin:0 0 12px}
+.fee-threshold>p,.fee-versions>p {font-size:13px;line-height:1.65;color:var(--fee-muted)}
+.fee-volume {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;margin-top:14px}
+.fee-volume section {padding:12px;background:white;border:1px solid var(--fee-line);border-radius:8px}
+.fee-volume h4 {margin:0 0 8px}
+.fee-volume dl {display:grid;gap:5px;margin:0}
+.fee-volume dl div {display:flex;justify-content:space-between;gap:8px}
+.fee-volume dd {margin:0;font-variant-numeric:tabular-nums}
+.fee-current-product {margin:24px 0 12px;padding-top:18px;border-top:1px solid var(--fee-line);scroll-margin-top:80px}
+.fee-options {display:grid;gap:12px;align-items:start}
+.fee-option {border:1px solid var(--fee-line);border-radius:10px;min-width:0;padding:16px;background:#fbfdfc}
+.fee-option>.fee-toggle,.fee-option>h4 {display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;margin:0}
+.fee-rate-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px}
+.fee-rate-fields:not(:empty),.fee-settlement,.fee-settlement+div,.fee-option>.fee-node-plan {margin-top:14px}
+.fee-settlement {display:grid;gap:6px;max-width:360px;font-size:14px;font-weight:600}
+.fee-option>.fee-settlement+div {max-width:360px}
+.fee-option .form-input {box-sizing:border-box;width:100%;min-width:0}
+.fee-save-bar {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:14px 16px;border-radius:10px;background:#eff6f2}
+.fee-save-bar p {margin:0;color:var(--fee-muted);font-size:13px}
+.fee-panel [role=status] {padding:10px 12px;border-radius:8px;background:#f4f7f5}
+.fee-versions>div {margin:12px 0;font-weight:600}
+.fee-versions details>p {margin:0;color:var(--fee-muted)}
+@media(min-width:760px){.fee-options:has(.fee-option:nth-child(2)){grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}.fee-options:has(.fee-node-plan){grid-template-columns:1fr}.fee-options:has(.fee-node-plan) .fee-rate-fields{max-width:360px}}
+@media(max-width:640px){.fee-save-bar{align-items:stretch;flex-direction:column}.fee-panel{padding:12px}.fee-option{padding:12px}.fee-configured,.fee-threshold,.fee-versions details{padding:10px}.fee-products-summary td[colspan]::before{content:none}}
