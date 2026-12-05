@@ -321,6 +321,7 @@ export const adminAPI = {
   earningsStatement:p=>req('/earnings-statement?'+new URLSearchParams(p)),
   nodeOptions:id=>req('/person-commission-rules/node-options/'+encodeURIComponent(id)),
   bookNode:body=>req('/person-commission-rules/node-earnings',{ method:'POST',body:JSON.stringify(body) }),
+  feeRecipients: () => req('/person-commission-rules/recipients'),
   staffCommissionRules: () => req('/person-commission-rules/staff'),
   staffServiceThresholds: () => req('/person-commission-rules/service-thresholds'),
   staffServiceVolume: staffId => req('/person-commission-rules/service-thresholds/volume?staffId=' + encodeURIComponent(staffId)),

@@ -1,0 +1,34 @@
+.modal.referral-compose {
+  width: min(800px, calc(100vw - 32px)); max-width: 800px;
+  display: flex; flex-direction: column; max-height: 92dvh; overflow: hidden;
+  border-radius: 18px; color: #233e33; box-shadow: 0 18px 70px #18352a30;
+}
+.referral-compose .modal-header, .referral-compose .modal-footer { flex: none; padding: 16px 24px; background: white; }
+.referral-compose .modal-title { font-size: 21px; }
+.referral-compose .referral-body { min-height: 0; overflow-y: auto; padding: 18px 24px; background: #f4f7f5; display: grid; align-content: start; gap: 14px; }
+.referral-type-options { display: flex; gap: 4px; background: #e6eee9; padding: 4px; border-radius: 12px; }
+.referral-type-options .btn { flex: 1; border: none; border-radius: 9px; padding: 10px 4px; }
+.referral-type-options [aria-pressed=false] { background: transparent; color: #476354; }
+.referral-type-options [aria-pressed=true] { background: #19634e; color: white; }
+.referral-materials,.referral-fields { min-width: 0; padding: 18px 20px; border: 1px solid #dbe6df; border-radius: 12px; background: white; }
+.referral-fields:not([hidden]) { display: grid; gap: 14px; }
+.referral-compose h4 { font-size: 16px; line-height: 1.4; margin: 0 0 10px; }
+.referral-fields h4 { margin: 0; }
+.referral-materials details { border-top: 1px solid #e2eae5; padding-top: 9px; margin: 10px 0 0; }
+.referral-materials summary { cursor: pointer; font-weight: 600; color: #365e4f; padding: 3px 0; }
+.referral-compose p,.referral-compose small { font-size: 13px; line-height: 1.5; }
+.referral-materials p { margin: 4px 0; }
+.referral-compose fieldset { min-width: 0; border: 1px solid #d4e3da; border-radius: 10px; margin: 0; padding: 10px 14px; background: #f7faf8; }
+.referral-compose legend { padding: 0 5px; font-size: 13px; font-weight: 600; color: #426857; }
+.referral-compose .clinical-letter { display: grid; gap: 12px; }
+.referral-compose .form-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.referral-compose :focus-visible { outline: 2px solid #268568; outline-offset: 2px; }
+.referral-compose .modal-footer,.referral-compose form footer { display:flex; align-items:center; justify-content:flex-end; gap:10px; border-top:1px solid #dce7df; }
+.referral-compose form footer { margin-top:12px; padding-top:12px; }
+@media(max-width:600px){
+  .modal.referral-compose { width: 100%; max-height: 96dvh; border-radius: 14px; }
+  .referral-compose .modal-header,.referral-compose .modal-footer,.referral-compose .referral-body { padding: 12px; }
+  .referral-materials,.referral-fields { padding: 14px 12px; }
+  .referral-type-options .btn { font-size: 13px; white-space: normal; }
+  .referral-compose .modal-footer { flex-wrap: wrap; }
+}

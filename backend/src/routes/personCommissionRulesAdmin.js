@@ -17,6 +17,25 @@ const validIds = ids => Array.isArray(ids) && ids.length > 0 && ids.length <= 20
   && ids.every(id => mongoose.isValidObjectId(id)) && new Set(ids.map(String)).size === ids.length;
 const validRate = value => Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100;
 
+const Expert = require('../models/MedicalExpert');
+const medicalProfile = { status:'active', profileKind:{ $ne:'professional' } };
+
+router.get('/recipients', async (req, res) => {
+  const tenantId = req.admin.tenantId;
+  const [accounts, profiles] = await Promise.all([
+    Admin.find({tenantId, staffStatus:'active'}).select('name username phone role staffStatus').sort({name:1}).lean(),
+    Expert.find({tenantId, ...medicalProfile}).select('name linkedStaffId').lean()
+  ]);
+  const byAccount = new Map(accounts.map(account => [String(account._id), {...account, expertNames:[]}]));
+  const unavailable = [];
+  for (const profile of profiles) {
+    const account = byAccount.get(String(profile.linkedStaffId));
+    if (account) account.expertNames.push(profile.name);
+    else unavailable.push({ _id:profile._id, name:profile.name });
+  }
+  res.json({success:true, data:[...byAccount.values()], unavailable});
+});
+
 router.get('/node-options/:orderId', async(req,res)=>{
   const fees=require('../utils/nodeEarnings');
   try { res.json({success:true,data:fees.publicOptions(await fees.options(req.admin.tenantId,req.params.orderId))}); }
@@ -99,7 +118,13 @@ router.post('/staff', async (req, res) => {
   const staff = await Admin.findOne({ _id: staffId, tenantId, staffStatus: 'active' }).select('_id role').lean();
   if (!staff) return res.status(404).json({ success: false, message: '本机构在职员工不存在' });
   let nodePlan;
-  try { nodePlan = require('../utils/serviceNodePlan').normalizePlan(req.body.nodePlan,staff.role); }
+  let feeRole = staff.role;
+  if (req.body.nodePlan?.role === 'specialist' && staff.role !== 'specialist') {
+    if (!await Expert.exists({ tenantId, linkedStaffId:staffId, ...medicalProfile }))
+      return res.status(400).json({success:false,message:'该账号没有有效的本机构专家档案'});
+    feeRole = 'specialist';
+  }
+  try { nodePlan = require('../utils/serviceNodePlan').normalizePlan(req.body.nodePlan,feeRole); }
   catch(error) { return res.status(400).json({success:false,message:error.message}); }
   const categoryName = String(category).trim();
   const products = await Product.find({ _id: { $in: productIds }, tenantId, category: categoryName,

@@ -207,7 +207,8 @@ export default function App() {
               <Route path="questionnaires" element={<QuestionnairePage />} />
               <Route path="change-logs" element={<ChangeLogsPage />} />
               <Route path="products"   element={<ProductsPage />} />
-              <Route path="commission-rules" element={<PersonCommissionRulesPage />} />
+              <Route path="service-fee-rules" element={<PersonCommissionRulesPage key="service" serviceMode />} />
+              <Route path="commission-rules" element={<PersonCommissionRulesPage key="promotion" />} />
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="partners"   element={<PartnersPage />} />
               <Route path="market-partners" element={<MarketPartnerDirectoryPage />} />
