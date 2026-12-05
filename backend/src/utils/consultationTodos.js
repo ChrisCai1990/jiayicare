@@ -11,7 +11,7 @@ function consultationTodos(rows, staff) {
       })) : [];
       return supplements.concat((row.members || []).filter(member => !member.repliedAt && (staff.role === 'superadmin' || id(member.staffId) === id(staff))).map(member => ({
         id: `expert_consultation_${id(row)}_${id(member.staffId)}`, type: 'expert_consultation_task', assignedTo: id(member.staffId),
-        label: member.changeRequests?.some(request => !request.resolvedAt) ? '专家回复被退回，请修订' : '专家转介信待查看与回复', patientId: id(row.patientId), patientName: row.patientId.name || '客户', priority: 1,
+        label: member.changeRequests?.some(request => !request.resolvedAt) ? '专家回复被退回，请修订' : (row.correspondence || []).some(q => id(q.expertStaffId) === id(member.staffId) && q.answers?.some(a => a.revisions?.length)) ? '补件已修改重发，请查看' : '专家转介信待查看与回复', patientId: id(row.patientId), patientName: row.patientId.name || '客户', priority: 1,
         summary: `${row.type === 'mdt' ? 'MDT' : '单次专家咨询'} · ${member.startAt ? new Date(member.startAt).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai',hour12:false}) : '待专家回复'}`,
         createdAt: member.dispatchedAt || row.updatedAt || row.createdAt, overdue: false, link: `/expert-consultations?caseId=${id(row)}`,
       })));

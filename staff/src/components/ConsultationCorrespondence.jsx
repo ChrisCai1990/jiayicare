@@ -46,6 +46,31 @@ function AnswerReport({ attachment, report, caseId }) {
       <p key={index}>{[item.name, item.value, item.unit, item.referenceRange && `参考范围 ${item.referenceRange}`, item.findings, item.diagnosis, item.conclusion].filter(Boolean).join(' ')}</p>)}</details>}
   </div>
 }
+function ReviseAnswer({ answer, caseId, requestId, busy, onReply }) {
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState(null)
+  const change = (key,value) => setForm(prev => ({...prev,[key]:value}))
+  function start() {
+    setForm({ content:answer.content || '', attachments:answer.attachments || [], retained:(answer.reports || []).map(r => r.reportId),
+      added:[], revision:answer.revisions?.length || 0 })
+    setEditing(true)
+  }
+  async function resend() {
+    if (await onReply(requestId,form.content,[...form.retained,...form.added],form.attachments,
+      {answerId:answer._id,expectedRevision:form.revision})) setEditing(false)
+  }
+  if (!editing) return <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={start}>修改并重发</button>
+  return <fieldset disabled={busy} style={{minWidth:0,padding:12,marginTop:12,border:'1px solid #bccfc5'}}><legend>修改这条补件回复</legend>
+    {!!answer.reports?.length && <div><b>原回复中的资料</b>{answer.reports.map(r =>
+      <label key={r.reportId} style={{display:'block'}}><input type="checkbox" checked={form.retained.includes(r.reportId)}
+        onChange={e => change('retained',e.target.checked ? [...form.retained,r.reportId] : form.retained.filter(id => id !== r.reportId))}/> {r.title} {r.checkDate}</label>)}</div>}
+    <ReportPicker caseId={caseId} selected={form.added} onChange={ids => change('added',ids)} />
+    <ConsultationAttachments items={form.attachments} onChange={files => change('attachments',files)} disabled={busy}/>
+    <label>补充说明<textarea className="form-input" rows={3} value={form.content} onChange={e => change('content',e.target.value)}/></label>
+    <button type="button" className="btn btn-primary" disabled={form.retained.length + form.added.length > 30 || !(form.content.trim() || form.retained.length || form.added.length || form.attachments.length)} onClick={resend}>重新发送给专家</button>
+    <button type="button" className="btn btn-secondary" onClick={() => setEditing(false)}>取消修改</button>
+  </fieldset>
+}
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : ''
 export default function ConsultationCorrespondence({ consultation, advisor = false, reports = [], attachments = {}, onAttachments, selections = {}, onSelect, busy = false, drafts = {}, onDraft, onReply, returnDrafts = {}, onReturnDraft, onReturn }) {
   if (!consultation) return null
@@ -54,8 +79,15 @@ export default function ConsultationCorrespondence({ consultation, advisor = fal
     {consultation.correspondence?.map(item => <div key={item._id} style={{ border: '1px solid #DDE8E1', padding: 16, borderRadius: 10, marginBottom: 12 }}>
       <b>{item.expertName || '专家'} · {item.answers?.length ? '已回复' : '待健康顾问回复'}</b><small style={{ display: 'block' }}>{time(item.requestedAt)}</small>
       <p style={{ whiteSpace: 'pre-wrap' }}>{item.question}</p>
-      {item.answers?.map(answer => <div key={answer._id} style={{ background: '#F0F7F3', padding: 12, marginTop: 8 }}><b>{answer.actorName || '健康顾问'} · {time(answer.at)}</b>{answer.content && <p style={{ whiteSpace: 'pre-wrap' }}>{answer.content}</p>}<ConsultationAttachments items={answer.attachments} />{answer.reports?.map(attachment => <AnswerReport key={attachment.reportId} attachment={attachment} caseId={consultation._id} report={reports.find(report => report._id === attachment.reportId)} />)}</div>)}
+      {item.answers?.map(answer => <div key={answer._id} style={{ background: '#F0F7F3', padding: 12, marginTop: 8 }}><b>{answer.actorName || '健康顾问'} · {time(answer.at)}{answer.revisions?.length ? ' · 已重新发送' : ''}</b>{answer.content && <p style={{ whiteSpace: 'pre-wrap' }}>{answer.content}</p>}<ConsultationAttachments items={answer.attachments} />{answer.reports?.map(attachment => <AnswerReport key={attachment.reportId} attachment={attachment} caseId={consultation._id} report={reports.find(report => report._id === attachment.reportId)} />)}
+        {!!answer.revisions?.length && <details><summary>查看历史版本（{answer.revisions.length}）</summary>{answer.revisions.map((v,i) =>
+          <div key={i}><b>第 {i+1} 版 · {v.actorName} · {time(v.at)}</b><p style={{whiteSpace:'pre-wrap'}}>{v.content}</p>
+            {[...(v.reports || []).map(r => r.title), ...(v.attachments || []).map(f => f.name)].join('、')}</div>)}</details>}
+        {advisor && consultation.status === 'expert' && !consultation.members?.some(m => String(m.staffId?._id || m.staffId) === String(item.expertStaffId) && m.repliedAt) &&
+          <ReviseAnswer answer={answer} caseId={consultation._id} requestId={item._id} busy={busy} onReply={onReply}/>}
+      </div>)}
       {advisor && consultation.status === 'expert' && <div>
+        {item.answers?.length > 0 && <b>追加一条补充回复</b>}
         <ReportPicker key={consultation.correspondence.reduce((count, request) => count + (request.answers?.length || 0), 0)} caseId={consultation._id} selected={selections[item._id] || []} onChange={ids => onSelect(item._id, ids)} />
         <ConsultationAttachments items={attachments[item._id]} disabled={busy} onChange={files => onAttachments(item._id,files)} />
         <label>补充说明（选填）<textarea className="form-input" rows={4} style={{ width: '100%', fontSize: 16 }} value={drafts[item._id] || ''} onChange={e => onDraft(item._id, e.target.value)} placeholder="可补充说明，或告知专家资料准备进度" /></label>

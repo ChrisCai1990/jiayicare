@@ -624,6 +624,13 @@ router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
     if (!assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健康顾问可回复');
     const item = row.correspondence.id(requestId);
     if (!item) return fail(res, 404, '补充资料要求不存在');
+    const answerId = req.body.answerId;
+    const previous = answerId && valid(answerId) && item.answers.id(answerId);
+    if (answerId && !previous) return fail(res, 404, '该补件回复不存在');
+    if (previous && row.members.some(member => id(member.staffId) === id(item.expertStaffId) && member.repliedAt))
+      return fail(res, 409, '专家已提交正式意见，不能修改此前的补件回复');
+    if (previous && req.body.expectedRevision !== previous.revisions.length)
+      return fail(res, 409, '这条补件已被修改，请刷新后查看最新版本');
     const rawIds = req.body.reportIds ?? [];
     const ids = materialIds(rawIds);
     if (!Array.isArray(rawIds) || !rawIds.every(value => typeof value === 'string') || !materialSelectionValid(ids)) return fail(res, 400, '每次最多可选择30份有效资料');
@@ -632,14 +639,25 @@ router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
     if (!content && !ids.length && !attachments.length) return fail(res, 400, '请选择资料、添加附件或填写补充说明');
     if (ids.length) {
       const included = new Set(await includedReportIds(row));
-      if (ids.some(value => included.has(value.toLowerCase()))) return fail(res, 409, '所选资料已包含在本次转介中，请刷新后选择新增资料');
+      const retained = new Set((previous?.reports || []).map(r => id(r.reportId)));
+      if (ids.some(value => included.has(value.toLowerCase()) && !retained.has(value.toLowerCase()))) return fail(res, 409, '所选资料已包含在本次转介中，请刷新后选择新增资料');
     }
     const reports = ids.length ? await MedicalReport.find({ ...supplementFilter(row), _id: { $in: ids }, audit_status: 'audited' })
       .select('title checkDate').lean() : [];
     if (reports.length !== ids.length) return fail(res, 400, '所选资料已变化，请刷新并选择本会员已审核的资料');
     const referral = await Referral.findOne({ _id: row.referralId, patientId: row.patientId }).select('contentVersion');
-    item.answers.push({ actorId: req.staff._id, actorName: req.staff.name || '健康顾问', content, attachments, reports: reports.map(report => ({ reportId: report._id, title: report.title, checkDate: report.checkDate })), at: new Date(), referralVersion: referral?.contentVersion || 0 });
-    event(row, 'supplement_answered', req.staff._id);
+    const updated = { actorId: req.staff._id, actorName: req.staff.name || '健康顾问', content, attachments,
+      reports: reports.map(report => ({ reportId: report._id, title: report.title, checkDate: report.checkDate })),
+      at: new Date(), referralVersion: referral?.contentVersion || 0 };
+    if (previous) {
+      const snapshot = previous.toObject();
+      delete snapshot.revisions;
+      previous.revisions.push(snapshot);
+      previous.set(updated);
+    } else {
+      item.answers.push(updated);
+    }
+    event(row, previous ? 'supplement_resent' : 'supplement_answered', req.staff._id);
   } else {
     const member = row.members.find(x => id(x.staffId) === id(req.staff._id));
     if (!member || member.repliedAt) return fail(res, 403, '仅尚未提交正式回复的获派发专家可提出补充要求');
