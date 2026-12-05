@@ -158,6 +158,25 @@ test('paid single consultation runs from customer request through booked schedul
     {
     // New flow: expert reply -> automatic draft -> advisor approval -> shared follow-up.
     const originalCaseId = caseId;
+    const prepareLetter = require('../src/utils/clinicalReferralLetter');
+    const letterBody = { reason:'测试主诉', clinicalLetter:{history:'病程', treatment:'尚未治疗', effect:'', focus:'', questions:['问题一','问题二'], reportIds:[String(supplementId)]} };
+    assert.ok((await prepareLetter({ ...letterBody, reason:' ' }, patientId)).error);
+    assert.ok((await prepareLetter(letterBody, oid())).error);
+    const preparedLetter = await prepareLetter(letterBody, patientId);
+    assert.equal(preparedLetter.value.reports[0].title, '复查报告');
+    const structuredReferral = await createReferral('测试主诉');
+    structuredReferral.clinicalLetter = preparedLetter.value;
+    await structuredReferral.save();
+    const structuredCase = await Case.create({ orderId:oid(), tenantId, patientId, managerId, advisorId, referralId:structuredReferral._id, type:'single', status:'expert', members:[{staffId:expertStaffId,expertId}] });
+    caseId = structuredCase._id;
+    const request = { opinion:'评估意见', nextStep:'处理建议', reviewMode:'not_needed', reviewNote:'已说明随访条件' };
+    assert.equal((await step('reply',expertStaffId,request)).statusCode,400);
+    const qa = preparedLetter.value.questions.map(question => ({question,answer:'针对'+question+'的答复'}));
+    assert.equal((await step('reply',expertStaffId,{...request,questionAnswers:qa.slice().reverse()})).statusCode,400);
+    assert.equal((await step('reply',expertStaffId,{...request,questionAnswers:qa})).statusCode,200);
+    assert.deepEqual((await Case.findById(caseId).lean()).members[0].questionAnswers,qa);
+    assert.ok((await call('get','/staff/:id/materials',consultRequest(expertStaffId))).body.data.some(r => r.shared && String(r._id) === String(supplementId)));
+    caseId = originalCaseId;
     const sourceCase = (await Case.findById(caseId)).toObject();
     const autoCase = await Case.create({ tenantId, patientId, managerId, advisorId, initiationSource:'staff', type:'single', status:'expert', members:sourceCase.members.map(m=>({...m,repliedAt:null,reviewMode:'',revisions:[],changeRequests:[]})) });
     caseId=autoCase._id;

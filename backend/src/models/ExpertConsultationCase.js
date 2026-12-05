@@ -11,6 +11,7 @@ const member = new Schema({
   reviewMode: { type: String, enum: ['needed', 'not_needed', 'to_confirm', ''], default: '' },
   reviewNote: { type: String, default: '' },
   reviewRecommendations: [{ time: String, items: String }],
+  questionAnswers: [{ _id: false, question: String, answer: String }],
   opinion: { type: String, default: '' },
   nextStep: { type: String, default: '' },
   noBetterOption: { type: Boolean, default: false },

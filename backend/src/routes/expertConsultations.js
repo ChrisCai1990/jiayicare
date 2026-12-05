@@ -36,7 +36,7 @@ const availableReferral = row => ({ patientId: row.patientId,
   $and: [{ $or: [{ fromStaffId: row.advisorId }, { expertConsultationCaseId: row._id }] }],
   referralType: 'external_medical', status: { $in: ['pending', 'accepted'] },
   $or: [{ sourceOrderId: null }, ...(row.orderId ? [{ sourceOrderId: row.orderId }] : [])] });
-const referralFields = 'reason content referralPurpose questionList medicalExpertId medicalExpertSnapshot expertConsultationCaseId status createdAt contentVersion';
+const referralFields = 'clinicalLetter reason content referralPurpose questionList medicalExpertId medicalExpertSnapshot expertConsultationCaseId status createdAt contentVersion';
 async function eligibleExpertRows(row) {
   const fee = row.type === 'mdt' ? 'mdtFee' : 'singleConsultationFee';
   const mode = row.type === 'mdt' ? 'mdt' : 'single_consultation';
@@ -207,7 +207,7 @@ router.get('/staff/:id/referral-detail', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
   if (!row || !staffCanRead(row, req.staff)) return fail(res, 403, '无权查看本次转介信');
   const referral = await Referral.findOne({ _id: row.referralId, patientId: row.patientId })
-    .select('reason questionList content urgency contentVersion attachedHealthInfo linkedDiseaseSnapshots linkedDiseaseSnapshot sourceReports').lean();
+    .select('clinicalLetter reason questionList content urgency contentVersion attachedHealthInfo linkedDiseaseSnapshots linkedDiseaseSnapshot sourceReports').lean();
   if (!referral) return fail(res, 404, '尚未关联转介信');
   res.json({ success: true, data: { ...referral, contentVersion: referral.contentVersion || 0 } });
 });
@@ -245,9 +245,9 @@ const answeredReportIds = row => (row.correspondence || []).flatMap(item => item
 async function includedReportIds(row) {
   const { related } = await initialMaterials(row, '_id documentCategory sourceOrderId');
   const referral = row.referralId && await Referral.findOne({ _id: row.referralId, patientId: row.patientId })
-    .select('attachedHealthInfo.screeningRecords.来源报告编号').lean();
+    .select('attachedHealthInfo.screeningRecords.来源报告编号 clinicalLetter.reports').lean();
   const screeningIds = (referral?.attachedHealthInfo?.screeningRecords || []).map(item => item?.来源报告编号).filter(valid);
-  return [...new Set([...(row.materialReportIds || []), ...related, ...answeredReportIds(row), ...screeningIds].map(id))];
+  return [...new Set([...(row.materialReportIds || []), ...related, ...answeredReportIds(row), ...screeningIds, ...(referral?.clinicalLetter?.reports || []).map(r => r.reportId)].map(id))];
 }
 const supplementFilter = row => ({ user: row.patientId, documentCategory: { $in: materialCategories } });
 router.get('/staff/:id/supplement-options', staffAuth, async (req, res) => {
@@ -265,7 +265,8 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
   if (!row) return fail(res, 404, '咨询服务不存在');
   if (!staffCanRead(row, req.staff)) return fail(res, 403, '无权查看该服务资料');
   const { selected, related } = await initialMaterials(row, materialFields);
-  const supplementIds = answeredReportIds(row);
+  const linked = row.referralId && await Referral.findOne({ _id: row.referralId, patientId: row.patientId }).select('clinicalLetter.reports').lean();
+  const supplementIds = [...answeredReportIds(row), ...(linked?.clinicalLetter?.reports || []).map(report => report.reportId)];
   const supplements = supplementIds.length ? await MedicalReport.find({ user: row.patientId, _id: { $in: supplementIds } })
     .select(materialFields + ' reportItems.name reportItems.value reportItems.unit reportItems.referenceRange reportItems.findings reportItems.diagnosis reportItems.conclusion').lean() : [];
   const sharedIds = new Set([...selected, ...related, ...supplements].map(id));
@@ -621,7 +622,7 @@ router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
 });
 
 function returnExpertReply(member, reason, actorId) {
-  member.revisions.push({ opinion: member.opinion, nextStep: member.nextStep, noBetterOption: member.noBetterOption, repliedAt: member.repliedAt, reviewMode: member.reviewMode, reviewNote: member.reviewNote, reviewRecommendations: member.reviewRecommendations.toObject() });
+  member.revisions.push({ questionAnswers: member.questionAnswers.toObject(), opinion: member.opinion, nextStep: member.nextStep, noBetterOption: member.noBetterOption, repliedAt: member.repliedAt, reviewMode: member.reviewMode, reviewNote: member.reviewNote, reviewRecommendations: member.reviewRecommendations.toObject() });
   member.changeRequests.push({ reason, actorId, at: new Date() });
   member.repliedAt = null;
 }
@@ -653,13 +654,23 @@ router.post('/staff/:id/reply', staffAuth, async (req, res) => {
   if (row.correspondence.some(item => !item.answers.length)) return fail(res, 409, '尚有补充资料要求未回复，请先由健康顾问说明资料情况');
   const opinion = text(req.body?.opinion), nextStep = text(req.body?.nextStep), noBetterOption = req.body?.noBetterOption === true;
   if (!opinion || !nextStep) return fail(res, 400, '即使没有更合适方案，也需写明分析依据和下一步');
+  const referral = row.referralId && await Referral.findOne({ _id: row.referralId, patientId: row.patientId }).select('clinicalLetter.questions questionList').lean();
+  const questions = referral?.clinicalLetter?.questions || (referral?.questionList || row.referralQuestions || '').split(/\r?\n/).map(q => q.trim()).filter(Boolean);
+  const answers = req.body?.questionAnswers;
+  if (referral?.clinicalLetter || answers !== undefined) {
+    if (!Array.isArray(answers) || answers.length !== questions.length || answers.some((item, i) =>
+      item?.question !== questions[i] || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 4000))
+      return fail(res, 400, '请按当前转介信逐项回答会诊诉求；如诉求已更新，请刷新');
+  }
   const reviewMode = req.body?.reviewMode;
+  if (referral?.clinicalLetter && !reviewMode) return fail(res, 400, '请选择复查与随访安排');
   const reviewNote = text(req.body?.reviewNote);
   const recommendations = Array.isArray(req.body?.reviewRecommendations) ? req.body.reviewRecommendations.map(item => ({ time: text(item?.time, 200), items: text(item?.items, 1000) })) : [];
   if (reviewMode !== undefined && !['needed', 'not_needed', 'to_confirm'].includes(reviewMode)) return fail(res, 400, '请选择复查安排');
   if (recommendations.length > 20 || (reviewMode === 'needed' && (!recommendations.length || recommendations.some(item => !item.time || !item.items)))) return fail(res, 400, '请逐条填写复查时间和项目，最多20条');
   if (['not_needed', 'to_confirm'].includes(reviewMode) && !reviewNote) return fail(res, 400, '请说明暂不复查或待确认的原因');
-  if (member.repliedAt) member.revisions.push({ opinion: member.opinion, nextStep: member.nextStep, noBetterOption: member.noBetterOption, repliedAt: member.repliedAt, reviewMode: member.reviewMode, reviewNote: member.reviewNote, reviewRecommendations: member.reviewRecommendations.toObject() });
+  if (member.repliedAt) member.revisions.push({ questionAnswers: member.questionAnswers.toObject(), opinion: member.opinion, nextStep: member.nextStep, noBetterOption: member.noBetterOption, repliedAt: member.repliedAt, reviewMode: member.reviewMode, reviewNote: member.reviewNote, reviewRecommendations: member.reviewRecommendations.toObject() });
+  member.questionAnswers = (answers || []).map(({question, answer}) => ({question, answer: answer.trim()}));
   member.opinion = opinion; member.nextStep = nextStep; member.noBetterOption = noBetterOption; member.repliedAt = new Date();
   if (reviewMode !== undefined) { member.reviewMode = reviewMode; member.reviewNote = reviewNote; member.reviewRecommendations = reviewMode === 'needed' ? recommendations : []; }
   member.changeRequests.forEach(request => { if (!request.resolvedAt) request.resolvedAt = new Date(); });

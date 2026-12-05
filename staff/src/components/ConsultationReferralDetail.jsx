@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
+import { LetterView } from './ClinicalReferralLetter'
 import HealthInfo from './ConsultationHealthInfo'
 export default function ConsultationReferralDetail({ caseId, isExpert, onViewed }) {
   const [snapshot, setSnapshot] = useState(null)
@@ -24,8 +25,8 @@ export default function ConsultationReferralDetail({ caseId, isExpert, onViewed 
     {error && <p role="alert" style={{ color: '#B42318' }}>{error}</p>}
     {open && snapshot && <div style={{ padding: 14, border: '1px solid #DDE8E1', borderRadius: 8, marginTop: 8 }}>
       <button className="btn btn-secondary btn-sm" onClick={() => setOpen(false)}>收起</button>
-      <p><b>转介原因：</b>{snapshot.reason}</p><p><b>需要解决的问题：</b>{snapshot.questionList || '未填写'}</p>
-      <p style={{ whiteSpace: 'pre-wrap' }}>{snapshot.content}</p>
+      {snapshot.clinicalLetter ? <LetterView referral={snapshot} /> : <><p><b>转介原因：</b>{snapshot.reason}</p><p><b>需要解决的问题：</b>{snapshot.questionList || '未填写'}</p>
+      <p style={{ whiteSpace: 'pre-wrap' }}>{snapshot.content}</p></>}
       {(snapshot.linkedDiseaseSnapshots?.length ? snapshot.linkedDiseaseSnapshots : snapshot.linkedDiseaseSnapshot ? [snapshot.linkedDiseaseSnapshot] : []).map((disease, i) => <div key={i}><b>专病档案：{disease.name}</b><HealthInfo info={{ diseaseSummary: disease.summary, diseaseCourse: disease.recentCourseEntries }} /></div>)}
       <HealthInfo info={snapshot.attachedHealthInfo} />
       {!!snapshot.sourceReports?.length && <div><b>附带报告</b>{snapshot.sourceReports.map((r, i) => <p key={i}>{r.title || r.name || '报告'} · {r.checkDate || ''}</p>)}</div>}

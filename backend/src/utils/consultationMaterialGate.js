@@ -1,6 +1,6 @@
 const MedicalReport = require('../models/MedicalReport');
 module.exports = async function materialGate(row, referral) {
-  const ids = [...new Set([...(row.materialReportIds || []).map(String), ...(referral?.attachedHealthInfo?.screeningRecords || []).map(r => r.来源报告编号).filter(Boolean)])];
+  const ids = [...new Set([...(row.materialReportIds || []).map(String), ...(referral?.clinicalLetter?.reports || []).map(r => String(r.reportId)), ...(referral?.attachedHealthInfo?.screeningRecords || []).map(r => r.来源报告编号).filter(Boolean)])];
   if (!ids.length) return '';
   const reports = await MedicalReport.find({ _id: { $in:ids }, user:row.patientId }).select('_id title audit_status').lean();
   if (reports.length !== ids.length) return '部分所选报告不存在或不属于本客户，请在客户报告中核实';

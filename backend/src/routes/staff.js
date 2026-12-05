@@ -9250,12 +9250,14 @@ router.post('/referrals', staffAuth, async (req, res) => {
     const issue = await require('../utils/consultationMaterialGate')({ patientId }, { attachedHealthInfo });
     if (issue) return res.status(409).json({success:false,message:issue});
   }
+  const letter = await require('../utils/clinicalReferralLetter')(req.body, patientId);
+  if (letter.error) return res.status(400).json({ success: false, message: letter.error });
   const resolvedToStaffId = referralType === 'external_medical' ? (expert?.linkedStaffId || null) : toStaffId;
   const referral = await Referral.create({
     fromStaffId: req.staff._id, toStaffId: consultationDraft ? null : resolvedToStaffId, patientId,
     expertConsultationCaseId: consultationDraft?._id || null,
     reminderStatus: !consultationDraft && resolvedToStaffId ? 'queued' : undefined,
-    reason, content: content || '', urgency: urgency || 'normal',
+    clinicalLetter: letter.value, reason, content: content || '', urgency: urgency || 'normal',
     attachedHealthInfo: attachedHealthInfo || null,
     linkedDiseaseRecordIds: linkedDiseases.map(d => d._id),
     linkedDiseaseSnapshots: linkedDiseases.map(diseaseSnapshot),
@@ -9309,7 +9311,7 @@ router.get('/referrals', staffAuth, async (req, res) => {
       .populate('fromStaffId', 'name role title')
       .populate('toStaffId', 'name role title')
       .populate('patientId', 'name phone chronicDiseases assignedHealthManager assignedFamilyDoctor assignedNutritionist assignedSpecialist assignedTcmDoctor assignedPsychologist assignedRehabSpecialist assignedMedicalAssistant assignedHealthPlanner')
-      .populate({ path: 'expertConsultationCaseId', select: 'deletedAt status referralId correspondence reconciliation followupPlan followupItems followupReviewedAt members.changeRequests members.staffId members.reviewMode members.reviewNote members.reviewRecommendations members.opinion members.nextStep members.noBetterOption members.revisions members.expertId members.dispatchedAt members.viewedAt members.viewedReferralId members.viewedVersion members.repliedAt', populate: { path: 'members.expertId', select: 'name' } }),
+      .populate({ path: 'expertConsultationCaseId', select: 'deletedAt status referralId correspondence reconciliation followupPlan followupItems followupReviewedAt members.questionAnswers members.changeRequests members.staffId members.reviewMode members.reviewNote members.reviewRecommendations members.opinion members.nextStep members.noBetterOption members.revisions members.expertId members.dispatchedAt members.viewedAt members.viewedReferralId members.viewedVersion members.repliedAt', populate: { path: 'members.expertId', select: 'name' } }),
     Referral.countDocuments(filter),
   ]);
   const visibleIds = req.staff.role === 'superadmin' ? null : (await getVisibleStaffIds(req.staff)).map(String);
@@ -9359,14 +9361,17 @@ router.patch('/referrals/:id/resubmit', staffAuth, async (req, res) => {
       expert = await MedicalExpert.findOne({ _id:medicalExpertId, status:'active' }).populate('institutionId', 'name level region').populate('departmentId', 'name campus').lean();
       if (!expert) return res.status(400).json({ success:false, message:'请选择有效的外部专家' });
     } else if (!req.body.toStaffId) return res.status(400).json({ success:false, message:'请选择接收人' });
+    const letter = await require('../utils/clinicalReferralLetter')(req.body, referral.patientId);
+    if (letter.error || (referral.clinicalLetter && !letter.value)) return res.status(400).json({ success: false, message: letter.error || '请刷新页面，使用当前转介信编辑' });
     referral.contentVersion = (referral.contentVersion || 0) + 1;
     referral.revisionHistory.push({
       attachedHealthInfo: referral.attachedHealthInfo, linkedDiseaseRecordIds: referral.linkedDiseaseRecordIds, linkedDiseaseSnapshots: referral.linkedDiseaseSnapshots, linkedDiseaseRecordId: referral.linkedDiseaseRecordId, linkedDiseaseSnapshot: referral.linkedDiseaseSnapshot, linkedDiseaseName: referral.linkedDiseaseName, status: referral.status,
-      reason: referral.reason, content: referral.content, questionList: referral.questionList, urgency: referral.urgency,
+      clinicalLetter: referral.clinicalLetter?.toObject(), reason: referral.reason, content: referral.content, questionList: referral.questionList, urgency: referral.urgency,
       response: referral.response, responseAnalysis: referral.responseAnalysis, responseOpinion: referral.responseOpinion,
       returnedAt: referral.respondedAt, revisedAt: new Date(), revisedById: req.staff._id, revisedByName: req.staff.name || req.staff.username || '',
     });
     referral.revisionHistory = referral.revisionHistory.slice(-30);
+    referral.clinicalLetter = letter.value;
     referral.reason = reason;
     referral.content = cleanMedicalText(req.body.content, 5000);
     referral.questionList = cleanMedicalText(req.body.questionList, 5000);

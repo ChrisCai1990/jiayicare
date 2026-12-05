@@ -6,6 +6,7 @@ import SleepAssessmentPreparation from '../components/SleepAssessmentPreparation
 import PsychologyPage from './PsychologyPage'
 import ReferralRecordCard from '../components/ReferralRecordCard'
 import ConsultationCorrespondence from '../components/ConsultationCorrespondence'
+import { LetterEditor, LetterView } from '../components/ClinicalReferralLetter'
 import ConsultationReadStatus from '../components/ConsultationReadStatus'
 import ReferralScreeningList, { ScreeningResult } from '../components/ReferralScreeningList'
 import { currentRecords, screeningAttachments, diseaseHistoryAttachments } from '../utils/referralAttachments.mjs'
@@ -11727,9 +11728,9 @@ export default function PatientDetailPage() {
                         发起：<strong>{r.fromStaffId?.name}</strong> → {r.referralType === 'external_medical' ? <>外部专家：<strong>{r.medicalExpertSnapshot?.name}</strong>{r.medicalExpertSnapshot?.title ? `（${r.medicalExpertSnapshot.title}）` : ''}</> : <>接收：<strong>{r.toStaffId?.name}</strong>（{r.toStaffId?.title || REFERRAL_CAT_MAP[r.toStaffId?.role] || r.toStaffId?.role}）</>}
                       </div>
                       {r.medicalExpertSnapshot && <div style={{fontSize:12,color:'#65776F',marginBottom:6,padding:'7px 10px',background:'#F5F8F7',borderRadius:6}}>{r.medicalExpertSnapshot.institutionName} · {r.medicalExpertSnapshot.departmentName}{r.medicalExpertSnapshot.campus?` · ${r.medicalExpertSnapshot.campus}`:''}{r.medicalExpertSnapshot.expertise?.length?`｜擅长：${r.medicalExpertSnapshot.expertise.join('、')}`:''}</div>}
-                      {r.content && <div style={{ fontSize: 13, color: '#666', marginBottom: 6 }}>{r.content}</div>}
+                      {r.content && !r.clinicalLetter && <div style={{ fontSize: 13, color: '#666', marginBottom: 6 }}>{r.content}</div>}
                       <div style={{ fontSize:12, color:'#65776F', marginBottom:5 }}>关联专病：<strong>{r.linkedDiseaseName || '待明确'}</strong>{r.referralPurpose ? ` · 目的：${r.referralPurpose}` : ''}</div>
-                      {r.questionList && <div style={{ fontSize:12, color:'#65776F', marginBottom:6 }}>需解决问题：{r.questionList}</div>}
+                      {r.clinicalLetter ? <LetterView referral={r} /> : r.questionList && <div style={{ fontSize:12, color:'#65776F', marginBottom:6 }}>需解决问题：{r.questionList}</div>}
                       {r.expertConsultationCaseId && <ConsultationCorrespondence consultation={r.expertConsultationCaseId} />}
                       {r.expertConsultationCaseId && <ConsultationReadStatus consultation={r.expertConsultationCaseId} referral={r} />}
                       {r.expertConsultationCaseId?.deletedAt && <p>关联咨询已删除</p>}
@@ -16261,7 +16262,7 @@ function ReferralEntry(props) {
       const diseases = source.linkedDiseases || []
       const shared = (result.data || []).filter(report => report.shared)
       if (active) setContext({
-        type: source.type, reports: shared,
+        type: source.type, reports: shared, clientRequest: source.clientRequest,
         defaults: {
           reason: source.referralPurpose || (source.type === 'mdt' ? '多学科会诊' : '专科会诊'),
           questionList: source.referralQuestions || source.clientRequest || '',
@@ -16286,6 +16287,14 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   const [savedConsultationDraft,setSavedConsultationDraft] = useState(null)
   const diseaseOptions = Array.isArray(patientUser?.diseaseRecords) ? patientUser.diseaseRecords : []
   const [form, setForm] = useState(() => ({ referralType:initialReferral?.referralType || defaultReferralType, toStaffId:initialReferral?.toStaffId?._id || initialReferral?.toStaffId || '', medicalExpertId:initialReferral?.medicalExpertId?._id || initialReferral?.medicalExpertId || '', reason:initialReferral?.reason || '', content:initialReferral?.content || '', urgency:initialReferral?.urgency || 'normal', linkedDiseaseRecordIds: initialReferral?.linkedDiseaseRecordIds?.length ? initialReferral.linkedDiseaseRecordIds : initialReferral?.linkedDiseaseRecordId ? [initialReferral.linkedDiseaseRecordId] : [], linkedDiseaseRecordId:initialReferral?.linkedDiseaseRecordId || '', linkedDiseaseName:initialReferral?.linkedDiseaseName || '', referralPurpose:initialReferral?.referralPurpose || '', questionList:initialReferral?.questionList || '', requiresConclusion:initialReferral?.requiresConclusion !== false, ...consultationContext?.defaults }))
+  const useLetter = Boolean(consultationCaseId || initialReferral?.expertConsultationCaseId || initialReferral?.clinicalLetter)
+  const savedLetter = initialReferral?.clinicalLetter
+  const [complaint, setComplaint] = useState(initialReferral?.reason || '')
+  const [letter, setLetter] = useState(() => ({
+    history: savedLetter?.history ?? form.content, treatment: savedLetter?.treatment || '', effect: savedLetter?.effect || '',
+    focus: savedLetter?.focus || '', reportIds: (savedLetter?.reports || []).map(r => r.reportId),
+    questions: savedLetter?.questions?.length ? savedLetter.questions : (form.questionList || '').split(/\r?\n/),
+  }))
   const [medicalResources, setMedicalResources] = useState({ institutions:[], departments:[], experts:[] })
   const [selectedHealthSections, setSelectedHealthSections] = useState(() => initialReferral?.attachedHealthInfo
     ? [...new Set(Object.keys(initialReferral.attachedHealthInfo).map(key => key === 'longTermMeds' ? 'medicationRecords' : key === 'longTermSups' ? 'supplementRecords' : key))]
@@ -16469,14 +16478,20 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   }
 
   const handleSubmit = async () => {
-    if (consultationCaseId && (!form.reason.trim() || !form.questionList.trim())) { setError('请填写转介原因和需要专家解决的问题'); return }
+    if (useLetter && (!complaint.trim() || !letter.questions.some(q => q.trim()))) { setError('请填写主诉和至少一条会诊诉求'); return }
     if (selectedHealthSections.includes('diseaseHistory') && !selectedDiseaseHistory.length && !initialReferral?.attachedHealthInfo?.diseaseHistory) { setError('请选择需要附带的疾病史条目；暂无资料时可取消该项'); return }
     if (attachmentLoading || attachmentError) { setError(attachmentError || '附带资料正在加载，请稍候'); return }
     if (selectedHealthSections.includes('screeningRecords') && !selectedScreening.length) { setError('请勾选需要附带的专项筛查项目'); return }
-    if (!form.reason || (form.referralType === 'internal_collaboration' ? !form.toStaffId : !form.medicalExpertId)) { setError(form.referralType === 'external_medical' ? '外部专家和转介原因不能为空' : '接收人和转介原因不能为空'); return }
+    if (!(useLetter ? complaint.trim() : form.reason) || (form.referralType === 'internal_collaboration' ? !form.toStaffId : !form.medicalExpertId)) { setError(form.referralType === 'external_medical' ? '外部专家和转介原因不能为空' : '接收人和转介原因不能为空'); return }
     setSaving(true); setError('')
     try {
       const payload = { patientId, ...form, consultationCaseId, expectedUpdatedAt: initialReferral?.updatedAt, attachedHealthInfo: buildAttachedHealthInfo() }
+      if (useLetter) {
+        payload.reason = complaint.trim()
+        payload.clinicalLetter = { ...letter, questions: letter.questions.map(q => q.trim()).filter(Boolean) }
+        payload.questionList = payload.clinicalLetter.questions.join('\n')
+        payload.content = [['现病史与当前情况',letter.history],['治疗经过',letter.treatment],['治疗效果与不良反应',letter.effect],['资料关注点',letter.focus]].filter(([,v]) => v.trim()).map(([k,v]) => k + '：' + v).join('\n\n')
+      }
       if (form.referralType === 'internal_collaboration' && selectedRecipient?.role === 'psychologist') {
         if (initialReferral || consultationCaseId) { setError('已有转介或专家咨询事项请保留原流程；长期心理咨询请从客户页面新建内部转介'); return }
         const diseases = diseaseOptions.filter(d => form.linkedDiseaseRecordIds.map(String).includes(String(d._id)))
@@ -16515,8 +16530,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
         </div>
         {error && <div className="login-err" style={{ margin: '0 20px 8px' }}>⚠️ {error}</div>}
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {consultationContext && <section aria-label="本次咨询资料"><b>已带入本次咨询资料</b><p>请核对会诊问题并选择专家。</p>{consultationContext.reports.length > 0 && <details><summary>随咨询共享的检查单与报告（{consultationContext.reports.length}）</summary><ul>{consultationContext.reports.map(report => <li key={report._id}>{report.title || '未命名资料'}</li>)}</ul></details>}</section>}
-          {!consultationCaseId && <div className="form-group">
+          {!useLetter && <div className="form-group">
             <label className="form-label">转介类型 *</label>
             <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
               <button type="button" className={`btn ${form.referralType === 'internal_collaboration' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'internal_collaboration', medicalExpertId:'' }))}>内部专业协作</button>
@@ -16654,6 +16668,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
               {selectedExpert.linkedStaffId ? '已关联医护端账号，可在线接收' : '外部专家未关联账号，由团队线下联系'}
             </div>}
           </div>}
+          {useLetter ? <LetterEditor patientId={patientId} complaint={complaint} clientRequest={consultationContext?.clientRequest} onComplaint={setComplaint} letter={letter} change={(key,value) => setLetter(prev => ({...prev,[key]:value}))} carried={consultationContext?.reports} /> : <>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label">转介原因 *</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -16689,6 +16704,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
             </div>
             <textarea className="form-input" rows={3} placeholder="病情描述、需要协助的具体内容..." value={form.content} onChange={set('content')} />
           </div>
+          </>}
           {/* 健康档案附件选择 */}
           {HEALTH_SECTIONS.length > 0 && (
             <div className="form-group" style={{ marginBottom: 0 }}>

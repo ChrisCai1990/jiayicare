@@ -1,0 +1,10 @@
+.clinical-letter { display:grid; gap:12px; min-width:0; }
+.clinical-letter fieldset,.letter-read section,.expert-reply-block { min-width:0; margin:0; border:1px solid #d7e5de; border-radius:10px; padding:12px; }
+.clinical-letter legend,.expert-reply-block legend { font-weight:650; color:#214c3b; padding:0 5px; }
+.clinical-letter textarea,.expert-reply-block textarea { display:block; width:100%; box-sizing:border-box; }
+.clinical-letter button { margin:4px 6px 0 0; }
+.letter-options { max-height:200px; overflow:auto; }
+.letter-options label,.letter-question label { display:block; margin:5px 0; }
+.letter-read { white-space:pre-wrap; overflow-wrap:anywhere; }
+.letter-read p,.letter-read ol { margin:5px 0; }
+.expert-reply-block { margin:12px 0; }
