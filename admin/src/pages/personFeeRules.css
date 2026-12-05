@@ -26,3 +26,26 @@
 .fee-threshold {margin:12px 0;padding:10px 0;color:#456154;border-bottom:1px solid #dce7df}
 .fee-current-product {margin:16px 0 4px;font-size:16px}
 @media(max-width:580px){.fee-catalog-tools{grid-template-columns:1fr}.fee-catalog{padding:10px}}
+.fee-node-plan {grid-column:1/-1;min-width:0;border:1px solid #d2e3da;border-radius:14px;background:#fff;overflow:hidden}
+.fee-node-plan header,.fee-node-plan footer,.fee-node-budget {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 18px}
+.fee-node-plan header {background:#eff7f2;border-bottom:1px solid #dfebe3}
+.fee-node-plan h4 {margin:0;font-size:17px;color:#214b39}
+.fee-node-plan label,.fee-node-amount {display:grid;min-width:0;gap:5px;color:#4a6357;font-size:13px;font-weight:600}
+.fee-node-plan .form-input {width:100%;min-width:0;box-sizing:border-box}
+.fee-node-budget {justify-content:flex-start;background:#f8fbf9}
+.fee-node-budget span,.fee-node-plan footer span {font-size:13px;color:#4b6356}
+.fee-node-rows {padding:0 18px}
+.fee-node-row {display:grid;grid-template-columns:minmax(130px,2fr) minmax(84px,1fr) minmax(90px,1fr) auto;gap:14px;align-items:end;padding:12px 0;border-bottom:1px solid #e2eae5}
+.fee-node-amount strong {display:flex;align-items:center;min-height:40px;font-size:16px;color:#245741;font-variant-numeric:tabular-nums}
+.fee-node-remove {background:transparent;color:#93483b;border:0;font:inherit;cursor:pointer;padding:10px}
+@media(max-width:640px){.fee-node-row{grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px}.fee-node-remove{justify-self:end}.fee-node-amount{display:flex;align-items:center;gap:6px}.fee-node-budget label{width:100%}.fee-node-rows{padding:0 12px}.fee-node-plan header,.fee-node-plan footer,.fee-node-budget{padding:12px}}
+.fee-products-summary h3 {margin:0 0 12px;font-size:17px}
+.fee-products-summary .table td:first-child {font-weight:600;color:#254536}
+@media(max-width:640px){
+  .fee-products-summary thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .fee-products-summary .table,.fee-products-summary tbody {display:block;width:100%}
+  .fee-products-summary tr {display:grid;gap:6px;padding:12px 0;border-bottom:1px solid #dce7df}
+  .fee-products-summary .table td {display:block;padding:0;border:0;white-space:normal}
+  .fee-products-summary td:nth-child(3)::before {content:"推广佣金　";color:#51685c}
+  .fee-products-summary:has(th:nth-child(6)) td:nth-child(4)::before {content:"业务服务费　";color:#51685c}
+}

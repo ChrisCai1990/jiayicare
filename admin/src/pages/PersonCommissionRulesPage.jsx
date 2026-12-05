@@ -127,7 +127,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     }
     return [...latest.values()]
   }
-  const currentPromotionRows = useMemo(() => latestRulesFor(personId).filter(item => tab === 'staff' ? Number(item.rule.referrerRate) > 0
+  const configuredProducts = useMemo(() => latestRulesFor(personId).filter(item => tab === 'staff' ? Number(item.rule.referrerRate) > 0 || Number(item.rule.fulfillerRate) > 0 || item.rule.nodePlan
       : !item.rule.disabled && (Number(item.rule.firstBasisPoints) > 0 || Number(item.rule.repeatBasisPoints) > 0
         || (item.rule.renewalBasisPoints || []).some(year => year.basisPoints > 0)))
       .map(item => {
@@ -154,9 +154,9 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     .toLowerCase().includes(configuredSearch.trim().toLowerCase()))
   const peoplePageCount = Math.max(1, Math.ceil(matchedConfiguredPeople.length / pageSize))
   const visiblePeoplePage = Math.min(peoplePage, peoplePageCount)
-  const promotionPageCount = Math.max(1, Math.ceil(currentPromotionRows.length / pageSize))
+  const promotionPageCount = Math.max(1, Math.ceil(configuredProducts.length / pageSize))
   const visiblePromotionPage = Math.min(promotionPage, promotionPageCount)
-  const pagedPromotionRows = currentPromotionRows.slice((visiblePromotionPage - 1) * pageSize, visiblePromotionPage * pageSize)
+  const pagedPromotionRows = configuredProducts.slice((visiblePromotionPage - 1) * pageSize, visiblePromotionPage * pageSize)
 
   const loadExisting = (id, nextCategory, nextProductId, nextTab = tab) => {
     const row = nextTab === 'staff'
@@ -307,10 +307,9 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
       </div>}
       </details>}
     </div>
-    {!serviceMode && person && currentPromotionRows.length > 0 && <details className="fee-summary" style={card}><summary>{person ? `${person.name} · 有推广佣金的产品（${currentPromotionRows.length}）` : '人员推广佣金总览'}</summary>
-      <p style={{ color: '#667a6d' }}>选择人员后直接查看当前有推广佣金的产品，并在此编辑或移除。逐笔推荐须在本次订单提供该合伙人推荐码；历史订单保留原规则。</p>
+    {person && configuredProducts.length > 0 && <section className="fee-products-summary" style={card}><h3>{person.name} · 已配置产品（{configuredProducts.length}）</h3>
       {person && <><div style={{ overflowX: 'auto' }}><table className="table"><thead><tr>
-        <th>产品／服务包</th><th>类别</th><th>推广佣金</th><th>销售状态</th><th>操作</th>
+        <th>产品／服务包</th><th>类别</th><th>推广佣金</th>{tab === 'staff' && <th>业务服务费</th>}<th>销售状态</th><th>操作</th>
       </tr></thead><tbody>{pagedPromotionRows.map(item => <tr key={item.id}>
         <td>{item.name}</td><td>{item.category}</td>
         <td>{tab === 'staff' ? `${item.rule.referrerRate}%` : item.rule.kind === 'annual'
@@ -319,9 +318,13 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
           : item.rule.kind === 'every'
             ? `首次 ${item.rule.firstBasisPoints / 100}%；再次推荐 ${(item.rule.repeatBasisPoints ?? item.rule.firstBasisPoints) / 100}% · 逐笔确认`
             : `${item.rule.firstBasisPoints / 100}% · 仅首次`}</td>
+        {tab === 'staff' && <td>{item.rule.nodePlan ? `¥${item.rule.nodePlan.budgetCents/100} · ${item.rule.nodePlan.nodes?.length || 0} 个节点` : Number(item.rule.fulfillerRate) > 0 ? item.rule.fulfillerRate+'%' : '—'}</td>}
         <td>{item.onSale ? '在售' : '已下架／不可售'}</td>
-        <td><button className="btn btn-sm" disabled={busy || !item.onSale} onClick={() => editPromotion(item)}>直接编辑</button>{' '}
-          <button className="btn btn-sm" disabled={busy} onClick={() => removePromotionRow(item)}>移除推广佣金</button></td>
+        <td>{tab === 'staff' ? <button className="btn btn-sm" disabled={busy || !item.onSale} onClick={()=>{
+          setCategory(item.category);loadExisting(personId,item.category,item.id)
+          requestAnimationFrame(()=>document.querySelector('.fee-current-product')?.scrollIntoView({block:'start'}))
+        }}>编辑规则</button> : <button className="btn btn-sm" disabled={busy || !item.onSale} onClick={() => editPromotion(item)}>直接编辑</button>}{' '}
+          {(tab === 'partner' || Number(item.rule.referrerRate)>0) && <button className="btn btn-sm" disabled={busy} onClick={() => removePromotionRow(item)}>移除推广佣金</button>}</td>
       </tr>).flatMap((entry, index) => {
         const item = pagedPromotionRows[index]
         if (rowEdit?.id !== item.id) return [entry]
@@ -349,17 +352,14 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
           <button className="btn btn-ghost" onClick={() => setRowEdit(null)}>取消</button>
         </div></td></tr>]
       })}</tbody></table></div>
-        {!currentPromotionRows.length && <p>该人员当前没有生效且比例大于 0 的推广佣金产品。</p>}
-        {currentPromotionRows.length > pageSize && <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
+        {!configuredProducts.length && <p>该人员当前没有生效且比例大于 0 的推广佣金产品。</p>}
+        {configuredProducts.length > pageSize && <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
           <button className="btn btn-sm" disabled={visiblePromotionPage === 1} onClick={() => { setPromotionPage(visiblePromotionPage - 1); setRowEdit(null) }}>上一页</button>
           <span>第 {visiblePromotionPage} / {promotionPageCount} 页，每页最多 10 项</span>
           <button className="btn btn-sm" disabled={visiblePromotionPage === promotionPageCount} onClick={() => { setPromotionPage(visiblePromotionPage + 1); setRowEdit(null) }}>下一页</button>
         </div>}</>}
-    </details>}
+    </section>}
     {person && <div style={card} id="fee-editor"><h3>{person.name} · 产品规则设置</h3>
-      {serviceMode && person && <><strong>{person.name}的服务费规则</strong>{latestRulesFor(personId).filter(({rule})=>rule.nodePlan || Number(rule.fulfillerRate)>0).map(({rule,id})=><p key={id}>
-        {([...allProducts,...allPackages].find(p=>String(p._id)===id)?.name || '已下架产品')} · {rule.nodePlan ? '节点总额 ¥'+rule.nodePlan.budgetCents/100 : rule.fulfillerRate+'%'}
-        <button className="btn btn-sm" onClick={()=>{setCategory(rule.category);loadExisting(personId,rule.category,id)}}>编辑服务费</button></p>)}</>}
       {loading ? <p>加载中...</p> : <>
         <section className="fee-catalog">
           <div className="fee-catalog-tools"><label>搜索产品<input className="form-input" type="search" placeholder="搜索产品、服务包或类别" value={search} onChange={e=>setSearch(e.target.value)} /></label>
@@ -396,13 +396,23 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
               <input className="form-input" type="number" min="0" max="100" step="0.01" value={repeatRate}
                 onChange={event => setRepeatRate(event.target.value)} /></div>}
             {tab === 'staff' && serviceEnabled && <label><input type="checkbox" checked={fixed} onChange={e=>setFixed(e.target.checked)} /> 按固定服务节点结算</label>}
-            {tab === 'staff' && serviceEnabled && fixed && <fieldset><legend>节点服务费</legend>
-              <label>本产品服务费总额（元）<input type="number" className="form-input" value={budget} onChange={e=>setBudget(e.target.value)} /></label>
-              {nodes.map((n,i)=><div key={i}><label>服务节点<input className="form-input" value={n.label} onChange={e=>setNodes(nodes.map((v,j)=>i===j?{...v,label:e.target.value}:v))}/></label><label>占比 %<input type="number" className="form-input" value={n.percent} onChange={e=>setNodes(nodes.map((v,j)=>i===j?{...v,percent:e.target.value}:v))}/></label><button type="button" onClick={()=>setNodes(nodes.filter((_,j)=>i!==j))}>移除</button></div>)}
-              <button type="button" onClick={()=>setNodes([...nodes,{label:'',percent:0}])}>添加节点</button>
-              <button type="button" onClick={()=>{setBudget('1200');setNodes([1,2,3,4,5,6,9,12].map(m=>({label:m===1?'首评':'第'+m+'月复评',percent:m===1?30:10})))}}>套用甲亢年度方案</button>
-              <p>按审核完成月份结算，次月{['specialist','psychologist','rehabSpecialist'].includes(expertOnly ? 'specialist' : activeStaff?.nodePlan?.role || person?.role)?10:20}日付款。</p>
-            </fieldset>}
+            {tab === 'staff' && serviceEnabled && fixed && <section className="fee-node-plan" aria-labelledby="fee-node-title">
+              <header><h4 id="fee-node-title">节点服务费</h4>
+                <button className="btn btn-secondary" type="button" onClick={()=>{setBudget('1200');setNodes([1,2,3,4,5,6,9,12].map(m=>({label:m===1?'首评':'第'+m+'月复评',percent:m===1?30:10})))}}>套用甲亢年度方案</button>
+              </header>
+              <div className="fee-node-budget"><label>本产品服务费总额（元）<input type="number" min="0" step="0.01" className="form-input" value={budget} onChange={e=>setBudget(e.target.value)} /></label>
+                <span>按审核完成月份结算，次月{['specialist','psychologist','rehabSpecialist'].includes(expertOnly ? 'specialist' : activeStaff?.nodePlan?.role || person?.role)?10:20}日付款。</span>
+              </div>
+              <div className="fee-node-rows">{nodes.map((n,i)=><div className="fee-node-row" key={i}>
+                <label>服务节点<input className="form-input" value={n.label} onChange={e=>setNodes(nodes.map((v,j)=>i===j?{...v,label:e.target.value}:v))}/></label>
+                <label>占比（%）<input type="number" min="0" max="100" step="0.01" className="form-input" value={n.percent} onChange={e=>setNodes(nodes.map((v,j)=>i===j?{...v,percent:e.target.value}:v))}/></label>
+                <div className="fee-node-amount">预计金额<strong>{budget && n.percent !== '' ? '¥'+(Number(budget)*Number(n.percent)/100).toFixed(2) : '—'}</strong></div>
+                <button type="button" className="fee-node-remove" aria-label={'移除'+(n.label || '节点'+(i+1))} onClick={()=>setNodes(nodes.filter((_,j)=>i!==j))}>移除</button>
+              </div>)}</div>
+              <footer><button type="button" className="btn btn-secondary" onClick={()=>setNodes([...nodes,{label:'',percent:0}])}>＋ 添加节点</button>
+                <span>已分配 <strong>{Number(nodes.reduce((sum,n)=>sum+Number(n.percent),0).toFixed(2))}%</strong> / 100%</span>
+              </footer>
+            </section>}
             {tab === 'staff' && serviceEnabled && !fixed && <div><label style={label}>服务比例 %</label><input className="form-input" type="number"
               min="0" max="100" step="0.01" value={fulfillerRate} onChange={event => setFulfillerRate(event.target.value)} /></div>}
             {tab === 'partner' && kind === 'annual' && <><div><label style={label}>第 2 年推广比例 %</label>
