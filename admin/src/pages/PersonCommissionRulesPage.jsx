@@ -10,11 +10,24 @@ const isSingleConsult = product => product?.fulfillmentType !== 'subscription_se
     (['expert_consultation','mdt_consultation'].includes(product?.serviceWorkflow?.key) && !/年度|季度|管理包|疗程/.test(product?.name || '')))
 const feeOptions = product => [...(product?.servicePrices || []).filter(p=>p.label).map(p=>({key:'price:'+p.label,label:p.label,price:p.price})),
   ...(product?.skus || []).filter(p=>p.active!==false && p.code).map(p=>({key:'sku:'+p.code,label:p.label,price:p.price}))]
-const serviceFeeText = (rule, single) => {
+function ServiceFee({rule, single}) {
   if (!rule.nodePlan) return Number(rule.fulfillerRate) > 0 ? rule.fulfillerRate+'%' : '—'
-  if (rule.nodePlan.specFees?.length) return rule.nodePlan.specFees.map(f=>f.label+' ¥'+(f.amountCents/100).toFixed(2)).join(' / ')
+  if (rule.nodePlan.specFees?.length) return <dl className="fee-spec-breakdown" aria-label="各规格业务服务费">
+    {rule.nodePlan.specFees.map(f=><div key={f.key}><dt>{f.label}</dt><dd>¥{(f.amountCents/100).toFixed(2)}</dd></div>)}
+  </dl>
   const amount = '¥'+(rule.nodePlan.budgetCents/100).toFixed(2)
   return single ? amount+'/次' : amount+' · '+rule.nodePlan.nodes.length+' 个节点'
+}
+function StaffRuleSummary({rule, single}) {
+  return <article className="fee-rule-summary">
+    <header><strong>版本 v{rule.version}</strong>
+      {rule.effectiveFrom && <span>{rule.effectiveFrom.slice(0,10)}{rule.effectiveUntil ? ' 至 '+rule.effectiveUntil.slice(0,10) : ' 起生效'}</span>}
+    </header>
+    <div className="fee-rule-columns">
+      <section><h4>业绩推广费</h4><strong>{Number(rule.referrerRate)>0 ? rule.referrerRate+'%' : '未设置'}</strong></section>
+      <section><h4>业务服务费</h4><ServiceFee rule={rule} single={single}/></section>
+    </div>
+  </article>
 }
 const pageSize = 10
 const lineName = { consumer365: '365会员', annualAdvisor: '年度顾问', premiumAdvisor: '高端顾问',
@@ -350,7 +363,7 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
           : item.rule.kind === 'every'
             ? `首次 ${item.rule.firstBasisPoints / 100}%；再次推荐 ${(item.rule.repeatBasisPoints ?? item.rule.firstBasisPoints) / 100}% · 逐笔确认`
             : `${item.rule.firstBasisPoints / 100}% · 仅首次`}</td>
-        {tab === 'staff' && <td>{serviceFeeText(item.rule,item.singleConsult)}</td>}
+        {tab === 'staff' && <td><ServiceFee rule={item.rule} single={item.singleConsult}/></td>}
         <td>{item.onSale ? '在售' : '已下架／不可售'}</td>
         <td>{tab === 'staff' ? <button className="btn btn-sm" disabled={busy || !item.onSale} onClick={()=>{
           setCategory(item.category);loadExisting(personId,item.category,item.id)
@@ -475,14 +488,13 @@ export default function PersonCommissionRulesPage({serviceMode = false}) {
     </div>}
     {person && productId && <section className="fee-panel fee-versions"><h2>当前生效规则</h2><p>修改后生成新版本，历史订单沿用原规则。</p>
       {productId && personId && <div>{tab === 'staff'
-        ? activeStaff ? `员工规则 v${activeStaff.version} · 推广 ${activeStaff.referrerRate}% · 服务 ${serviceFeeText(activeStaff,singleConsult)}` : '该产品尚未设置员工规则'
+        ? activeStaff ? <StaffRuleSummary rule={activeStaff} single={singleConsult}/> : '该产品尚未设置员工规则'
         : activePartner ? `合伙人规则 v${activePartner.version} · ${activePartner.kind === 'annual' ? '年度首续' : activePartner.kind === 'every' ? '每次（逐笔推荐）' : '仅首次'} · 首次 ${activePartner.firstBasisPoints / 100}%${activePartner.kind === 'every' ? ` · 再次推荐 ${(activePartner.repeatBasisPoints ?? activePartner.firstBasisPoints) / 100}%` : ''}` : '该产品尚未设置合伙人规则'}</div>}
       {productId && personId && <details style={{ marginTop: 12 }}><summary>该产品历史版本</summary>
         {!historyRows.length && <p>暂无历史版本。</p>}
-        {historyRows          .map(row => <div key={row._id} style={{ padding: 6, borderBottom: '1px solid #edf0ed' }}>
-            v{row.version} · {tab === 'staff' ? `${row.productIds?.length || 0} 项 · 推广 ${row.referrerRate}% · 服务 ${serviceFeeText(row,singleConsult && row.nodePlan?.nodes?.length===1)}`
-              : `${{ annual:'年度首续', every:'逐笔推荐', first:'仅首次' }[row.kind] || row.kind} · 推广 ${row.firstBasisPoints / 100}%`} · {row.effectiveFrom?.slice(0, 10)} 至 {row.effectiveUntil?.slice(0, 10)}
-          </div>)}
+        {historyRows.map(row=>tab === 'staff'
+          ? <StaffRuleSummary key={row._id} rule={row} single={singleConsult && row.nodePlan?.nodes?.length===1}/>
+          : <p key={row._id}>v{row.version} · {({annual:'年度首续',every:'逐笔推荐',first:'仅首次'})[row.kind] || row.kind} · 推广 {row.firstBasisPoints/100}% · {row.effectiveFrom?.slice(0,10)} 至 {row.effectiveUntil?.slice(0,10)}</p>)}
       </details>}
     </section>}
   </div>

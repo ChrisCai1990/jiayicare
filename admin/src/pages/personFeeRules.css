@@ -89,3 +89,17 @@
 .fee-specs p,.fee-specs small {color:#52695d;font-size:13px}
 .fee-specs label {display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,130px);gap:10px;align-items:center;padding:10px 0;border-top:1px solid #dae5df}
 .fee-specs label span {display:grid;gap:3px}
+
+.fee-rule-summary {margin:12px 0;font-weight:400;border:1px solid #d8e4dd;border-radius:10px;overflow:hidden;background:#fff}
+.fee-rule-summary header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;background:#f1f7f3}
+.fee-rule-summary header span {font-size:13px;color:#51685c}
+.fee-rule-columns {display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,3fr)}
+.fee-rule-columns section {padding:14px 16px;min-width:0}
+.fee-rule-columns section+section {border-left:1px solid #e2eae5}
+.fee-rule-columns h4 {margin:0 0 8px;color:#51685c;font-size:13px}
+.fee-spec-breakdown {display:grid;margin:0;min-width:0}
+.fee-spec-breakdown>div {display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0}
+.fee-spec-breakdown>div+div {border-top:1px solid #e5ece7}
+.fee-spec-breakdown dt {font-weight:400;white-space:normal;overflow-wrap:anywhere}
+.fee-spec-breakdown dd {margin:0;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650;color:#194936}
+@media(max-width:640px){.fee-rule-columns{grid-template-columns:1fr}.fee-rule-columns section+section{border-left:0;border-top:1px solid #e2eae5}}
