@@ -99,6 +99,14 @@ async function consultationSelections(body, patient) {
   return { reportIds, linkedDiseases };
 }
 
+async function plannedExpertsValid(ids, count, context) {
+  if (ids === undefined) return true;
+  if (!Array.isArray(ids) || ids.length > count || !ids.every(value => typeof value === 'string' && valid(value)) || new Set(ids).size !== ids.length) return false;
+  if (!ids.length) return true;
+  const eligible = await eligibleReferralExperts(context);
+  return ids.every(value => eligible.has(value));
+}
+
 router.post('/staff', staffAuth, async (req, res) => {
   if (!['healthManager', 'familyDoctor', 'healthPlanner', 'superadmin'].includes(req.staff.role))
     return fail(res, 403, '仅健管专员、健康顾问或健康规划师可发起咨询');
@@ -117,6 +125,8 @@ router.post('/staff', staffAuth, async (req, res) => {
     return fail(res, 403, '只能为本人负责的客户发起咨询');
   const { linkedDiseases, reportIds, error } = await consultationSelections(req.body, patient);
   if (error) return fail(res, 400, error);
+  if (!await plannedExpertsValid(req.body.plannedExpertIds, expertCount, { tenantId: req.staff.tenantId, type }))
+    return fail(res, 400, '所选专家重复或当前不可接收本次咨询，请重新选择');
   const managerId = patient.assignedHealthManager;
   if (!managerId || !await Admin.exists({ _id: managerId, tenantId: req.staff.tenantId, role: 'healthManager', staffStatus: 'active' }))
     return fail(res, 409, '客户所属健管专员资料异常，请先修正客户归属后发起');
@@ -125,7 +135,7 @@ router.post('/staff', staffAuth, async (req, res) => {
   const row = await Case.create({ tenantId: req.staff.tenantId, patientId: patient._id, type,
     initiationSource: 'staff', initiatedByStaff: req.staff._id,
     specificationLabel: type === 'mdt' ? `${expertCount}位专家` : '', managerId, advisorId, plannerId,
-    status: 'intake', clientRequest: request, letterDraft: req.body.letterDraft, materialReportIds: reportIds, linkedDiseases,
+    status: 'intake', plannedExpertIds: req.body.plannedExpertIds, clientRequest: request, letterDraft: req.body.letterDraft, materialReportIds: reportIds, linkedDiseases,
     history: [{ action: 'staff_requested', actorId: req.staff._id, at: new Date(), note: '' }] });
   res.status(201).json({ success: true, data: { id: row._id, status: row.status } });
 });
@@ -208,6 +218,7 @@ router.get('/staff', staffAuth, async (req, res) => {
 
 router.get('/staff/experts', staffAuth, async (req, res) => {
   if (!['healthManager', 'familyDoctor', 'healthPlanner', 'superadmin'].includes(req.staff.role)) return fail(res, 403, '无权查看咨询专家库');
+  if (['single','mdt'].includes(req.query.type)) return res.json({ success: true, data: await eligibleExpertRows({ type:req.query.type, tenantId:req.staff.tenantId }) });
   const rows = await MedicalExpert.find({ status: 'active', teamEligible: true, linkedStaffId: { $ne: null } })
     .select('_id name title profileKind organizationName specialty institutionId departmentId linkedStaffId serviceModes singleConsultationFee mdtFee').lean();
   const active = await Admin.find({ _id: { $in: rows.map(x => x.linkedStaffId) }, staffStatus: 'active' }).select('_id').lean();
@@ -299,7 +310,7 @@ router.get('/staff/:id/materials', staffAuth, async (req, res) => {
   const reports = await MedicalReport.find(reportFilter).select(materialFields).sort({ createdAt: -1 }).limit(100).lean();
   const consultation = assigned(row, req.staff, 'advisorId') ? {
     caseId: row._id, patientId: row.patientId, type: row.type,
-    clientRequest: row.clientRequest, letterDraft: row.letterDraft, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
+    primaryExpertId: row.confirmedExpertIds?.[0] || row.plannedExpertIds?.[0] || row.desiredExpertId, clientRequest: row.clientRequest, letterDraft: row.letterDraft, materialSummary: row.materialSummary, linkedDiseases: row.linkedDiseases,
     referralPurpose: row.referralPurpose, referralQuestions: row.referralQuestions, referralContext: row.referralContext,
   } : undefined;
   const visible = new Map([...reports, ...selected, ...related, ...supplements].map(report => [id(report), report]));
@@ -357,6 +368,9 @@ router.post('/staff/:id/edit', staffAuth, async (req, res) => {
     if (!patient) return fail(res, 404, '客户不存在');
     const selections = await consultationSelections(req.body, patient);
     if (selections.error) return fail(res, 400, selections.error);
+    if (!await plannedExpertsValid(req.body.plannedExpertIds, req.body.type === 'mdt' ? Number(req.body.expertCount) : 1, { tenantId: row.tenantId, type: req.body.type }))
+      return fail(res, 400, '所选专家重复或当前不可接收本次咨询，请重新选择');
+    if (req.body.plannedExpertIds !== undefined) row.plannedExpertIds = req.body.plannedExpertIds;
     if (req.body.letterDraft !== undefined) row.letterDraft = req.body.letterDraft;
     row.type = req.body.type;
     row.specificationLabel = row.type === 'mdt' ? Number(req.body.expertCount) + '位专家' : '';

@@ -16279,6 +16279,7 @@ function ReferralEntry(props) {
       if (active) setContext({
         letterDraft: source.letterDraft && { ...source.letterDraft, questions: source.letterDraft.questions?.join('\n') === (source.referralQuestions || source.clientRequest) ? source.letterDraft.questions : undefined }, type: source.type, reports: shared, clientRequest: source.clientRequest,
         defaults: {
+          medicalExpertId: source.primaryExpertId || '',
           reason: source.referralPurpose || (source.type === 'mdt' ? '多学科会诊' : '专科会诊'),
           questionList: source.referralQuestions || source.clientRequest || '',
           content: [source.referralContext, source.materialSummary].filter(Boolean).join('\n\n'),
@@ -16325,6 +16326,14 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   const [saving, setSaving] = useState(false)
   const [aiDraftLoading, setAiDraftLoading] = useState(false)
   const [error, setError] = useState('')
+  const [teamRecipients, setTeamRecipients] = useState([])
+  useEffect(() => {
+    if (form.referralType !== 'internal_collaboration') return
+    let active = true
+    staffAPI.getStaffList({ scope:'team_collaboration' }).then(result => { if (active) setTeamRecipients(result.data || []) })
+      .catch(e => { if (active) setError(e.message || '团队成员加载失败') })
+    return () => { active = false }
+  }, [form.referralType])
   const [recipientSearch, setRecipientSearch] = useState('')
   const [recipientMenuOpen, setRecipientMenuOpen] = useState(false)
   const [expertSearch, setExpertSearch] = useState('')
@@ -16334,9 +16343,9 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   const recipientLabel = (staff) => staff
     ? `${staff.name} · ${ROLE_LABEL_MAP[staff.role] || staff.role}${staff.title ? ` (${staff.title})` : ''}`
     : ''
-  const selectedRecipient = staffList.find(staff => String(staff._id) === String(form.toStaffId))
+  const selectedRecipient = teamRecipients.find(staff => String(staff._id) === String(form.toStaffId)) || (initialReferral && staffList.find(staff => String(staff._id) === String(form.toStaffId)))
   const normalizedRecipientSearch = recipientSearch.trim().toLowerCase()
-  const filteredRecipients = staffList.filter(staff => {
+  const filteredRecipients = teamRecipients.filter(staff => {
     if (!normalizedRecipientSearch) return true
     return [staff.name, staff.role, staff.roleLabel, ROLE_LABEL_MAP[staff.role], staff.title]
       .filter(Boolean)
@@ -16398,7 +16407,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
     return () => { active = false }
   }, [consultationCaseId])
 
-  const REASON_PRESETS = ['需要就医协助', '营养干预评估', '心理咨询介入', '运动康复指导', '中医体质评估', '专科会诊', '专项筛查评估', '健康方案制定', '体检报告解读']
+  const REASON_PRESETS = form.referralType === 'internal_collaboration' ? ['营养干预评估','心理咨询介入','运动康复指导','健康方案制定','体检报告解读'] : ['需要就医协助', '营养干预评估', '心理咨询介入', '运动康复指导', '中医体质评估', '专科会诊', '专项筛查评估', '健康方案制定', '体检报告解读']
 
   // 计算年龄
   const calcAge = (birthDate) => {
@@ -16548,9 +16557,9 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
           {!useLetter && <div className="form-group">
             <label className="form-label">转介类型 *</label>
             <div style={{ display:'flex', flexWrap:'wrap', gap:8 }}>
-              <button type="button" className={`btn ${form.referralType === 'internal_collaboration' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'internal_collaboration', medicalExpertId:'' }))}>内部专业协作</button>
-              {canLaunchExpert && <button type="button" className="btn btn-secondary" onClick={() => setCreatingExpertCase(true)}>专家咨询 / MDT 转介</button>}
-              <button type="button" className={`btn ${form.referralType === 'external_medical' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'external_medical', toStaffId:'' }))}>{initialReferral ? '外部医疗转介' : '外部机构转诊'}</button>
+              <button type="button" className={`btn ${form.referralType === 'internal_collaboration' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'internal_collaboration', medicalExpertId:'' }))}>团队协作</button>
+              {canLaunchExpert && <button type="button" className="btn btn-secondary" onClick={() => setCreatingExpertCase(true)}>专家会诊</button>}
+              <button type="button" className={`btn ${form.referralType === 'external_medical' ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setForm(f => ({ ...f, referralType:'external_medical', toStaffId:'' }))}>安排到院就诊</button>
             </div>
           </div>}
           <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">关联专病（可多选）</label><div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>{diseaseOptions.map(item => <label key={item._id}><input type="checkbox" checked={form.linkedDiseaseRecordIds.map(String).includes(String(item._id))} onChange={e => setForm(f => { const ids = e.target.checked ? [...f.linkedDiseaseRecordIds, String(item._id)] : f.linkedDiseaseRecordIds.filter(id => String(id) !== String(item._id)); return { ...f, linkedDiseaseRecordIds: ids, linkedDiseaseRecordId: ids[0] || '', linkedDiseaseName: diseaseOptions.filter(d => ids.includes(String(d._id))).map(d => d.name).join('、') } })} /> {item.name}</label>)}</div>{!form.linkedDiseaseRecordIds.length && <p>未选专病：待明确／新问题</p>}<div style={{ fontSize: 11, color: '#8AA89C', marginTop: 4 }}>接收方仅可查看本次所选专病的摘要及附带资料。</div></div>

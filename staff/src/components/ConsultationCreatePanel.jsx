@@ -33,6 +33,20 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
   }))
   const updateDraft = (key, value) => setDraft(current => ({ ...current, [key]: value }))
   const request = type === 'psychology' ? form.request : draft.questions.map(q => q.trim()).filter(Boolean).join('\n')
+  const [planned, setPlanned] = useState(() => (editingCase?.plannedExpertIds || []).map(expert => expert._id || expert))
+  const [experts, setExperts] = useState([])
+  const [expertStatus, setExpertStatus] = useState('')
+  const [expertAttempt, setExpertAttempt] = useState(0)
+  const slots = type === 'mdt' ? Number(form.expertCount) : 1
+  useEffect(() => {
+    if (type === 'psychology') return
+    let active = true
+    setExperts([]); setExpertStatus('loading')
+    staffAPI.expertConsultationExperts(type).then(result => {
+      if (active) { setExperts(result.data || []); setExpertStatus('ready') }
+    }).catch(() => { if (active) setExpertStatus('error') })
+    return () => { active = false }
+  }, [type, expertAttempt])
   const [diseases, setDiseases] = useState([])
   const [materials, setMaterials] = useState([])
   const [materialError, setMaterialError] = useState('')
@@ -59,7 +73,7 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
     if (type !== 'psychology' && request.trim().length > 1500) { setError('本次咨询问题最多可填写1500字，请精简后提交'); return }
     setBusy(true); setError('')
     try {
-      const payload = { patientId:form.patientId, type, request, letterDraft: { complaint:draft.complaint, history:draft.history, treatment:draft.treatment, effect:draft.effect, questions:draft.questions.map(q => q.trim()).filter(Boolean) }, expertCount:Number(form.expertCount), reportIds:form.reportIds, linkedDiseaseRecordIds:form.linkedDiseaseRecordIds }
+      const payload = { patientId:form.patientId, type, request, plannedExpertIds:planned.slice(0,slots).filter(Boolean), letterDraft: { complaint:draft.complaint, history:draft.history, treatment:draft.treatment, effect:draft.effect, questions:draft.questions.map(q => q.trim()).filter(Boolean) }, expertCount:Number(form.expertCount), reportIds:form.reportIds, linkedDiseaseRecordIds:form.linkedDiseaseRecordIds }
       const result = editingCase ? await staffAPI.expertConsultationAction(editingCase._id, 'edit', { ...payload, expectedVersion:editingCase.__v }) : type === 'psychology'
         ? await psychologyAPI.post('', { patientId:form.patientId, psychologistId:form.psychologistId, sharedBackground:form.request })
         : await staffAPI.createExpertConsultation(payload)
@@ -67,10 +81,22 @@ export default function ConsultationCreatePanel({ initialType, onClose, onCreate
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
   return <div className="consultation-create-backdrop"><section className="consultation-create-panel" role="dialog" aria-modal="true" aria-labelledby="consultation-create-title"><header><div><h2 id="consultation-create-title">{editingCase ? '编辑专家咨询' : fixedDisease ? '发起专家咨询' : '发起服务'}</h2><p>选择服务类型，填写本次协作需求。</p></div><button className="btn btn-secondary" type="button" disabled={busy} onClick={onClose} aria-label="关闭发起服务">关闭</button></header>
-    <form onSubmit={submit}><fieldset disabled={busy}><div className="service-type-options">{types.filter(([key]) => (expertOnly ? key !== 'psychology' : !fixedPatient || key === 'psychology') && (key !== 'psychology' || staff?.role === 'familyDoctor')).map(([key,title,description]) => <button key={key} type="button" className={type === key ? 'selected' : ''} aria-pressed={type === key} onClick={() => { setType(key); if (!fixedPatient && (key === 'psychology' || type === 'psychology') && key !== type) setForm(f => ({ ...f, patientId:fixedPatient?._id || '', reportIds:[], linkedDiseaseRecordIds:[] })); setError('') }}><strong>{title}</strong><span>{description}</span></button>)}</div>
+    <form onSubmit={submit}><fieldset disabled={busy}><div className="service-type-options">{types.filter(([key]) => (expertOnly ? key !== 'psychology' : !fixedPatient || key === 'psychology') && (key !== 'psychology' || staff?.role === 'familyDoctor')).map(([key,title,description]) => <button key={key} type="button" className={type === key ? 'selected' : ''} aria-pressed={type === key} onClick={() => { if (key !== type) setPlanned([]); setType(key); if (!fixedPatient && (key === 'psychology' || type === 'psychology') && key !== type) setForm(f => ({ ...f, patientId:fixedPatient?._id || '', reportIds:[], linkedDiseaseRecordIds:[] })); setError('') }}><strong>{title}</strong><span>{description}</span></button>)}</div>
       <div className="consultation-form-grid"><div className="form-group">{fixedPatient ? <><label className="form-label">服务客户</label><div className="form-input">{fixedPatient.name}</div></> : type === 'psychology' ? <SearchableStaffSelect inputId="consultation-patient" label="服务客户 *" people={options.patients} value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} getLabel={p => p.name} placeholder={loading ? '正在加载…' : '输入客户姓名搜索'} emptyMessage="未找到您负责的匹配客户" required disabled={busy || loading} /> : <><label className="form-label">服务客户 *</label><PatientPicker value={form.patientId} onChange={patientId => setForm(f => ({ ...f, patientId, reportIds:[], linkedDiseaseRecordIds:[] }))} /></>}</div>
       {type === 'psychology' && <div className="form-group"><SearchableStaffSelect inputId="consultation-psychologist" label="心理咨询师 *" people={options.psychologists} value={form.psychologistId} onChange={psychologistId => setForm(f => ({ ...f, psychologistId }))} getLabel={p => p.name} placeholder="输入咨询师姓名搜索" emptyMessage="未找到匹配的心理咨询师" required disabled={busy || loading} /></div>}
-      {type === 'mdt' && <div className="form-group"><label className="form-label" htmlFor="consultation-expert-count">专家人数</label><select id="consultation-expert-count" className="form-input" value={form.expertCount} onChange={change('expertCount')}><option value={2}>2 位专家</option><option value={3}>3 位专家</option></select></div>}</div>
+      {type === 'mdt' && <div className="form-group"><label className="form-label" htmlFor="consultation-expert-count">专家人数</label><select id="consultation-expert-count" className="form-input" value={form.expertCount} onChange={e => { setPlanned(current => current.slice(0,Number(e.target.value))); change('expertCount')(e) }}><option value={2}>2 位专家</option><option value={3}>3 位专家</option></select></div>}</div>
+      {type !== 'psychology' && <fieldset className="form-group"><legend>选择接收专家</legend>
+        <p>可在发起时选择，也可交由健康顾问在推送前确认。</p>
+        {Array.from({ length: slots }, (_, i) => <SearchableStaffSelect key={i} inputId={'consultation-expert-'+i}
+          label={slots === 1 ? '接收专家' : i === 0 ? '主接收专家' : '会诊专家 '+(i+1)}
+          people={experts.filter(x => planned[i] === x._id || !planned.includes(x._id))} value={planned[i] || ''}
+          onChange={value => setPlanned(old => { const next = [...old]; next[i] = value; return next })}
+          getLabel={expert => [expert.name,expert.organizationName,expert.specialty,expert.title].filter(Boolean).join(' · ')}
+          placeholder="搜索专家姓名、医院或专科" disabled={expertStatus !== 'ready' || busy} />)}
+        {expertStatus === 'loading' && <small>正在加载专家…</small>}
+        {expertStatus === 'error' && <p role="alert">专家名单加载失败。 <button type="button" onClick={() => setExpertAttempt(n => n+1)}>重试</button></p>}
+        {expertStatus === 'ready' && !experts.length && <p>暂无可在线接收此类咨询的专家。</p>}
+      </fieldset>}
       {type === 'psychology' ? <div className="form-group"><label className="form-label" htmlFor="consultation-request">咨询目标与必要背景 *</label><textarea id="consultation-request" className="form-input" required maxLength={20000} rows={5} value={form.request} onChange={change('request')} /></div> : <div className="clinical-letter">
         <LetterDictation patientId={form.patientId} letter={draft} change={updateDraft} complaint={draft.complaint} onComplaint={value => updateDraft('complaint', value)} busy={busy} />
         <ClinicalHistoryFields letter={draft} change={updateDraft} complaint={draft.complaint} onComplaint={value => updateDraft('complaint', value)} />

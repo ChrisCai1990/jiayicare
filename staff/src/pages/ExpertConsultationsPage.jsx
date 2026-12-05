@@ -225,6 +225,7 @@ function StandardExpertConsultationsPage({ embedded = false, hideCreate = false 
           <details key={`materials-${selectedId}`} style={{ marginTop: 24, borderTop: '1px solid #DDE8E1', paddingTop: 16 }}>
             <summary style={{ cursor: 'pointer', fontWeight: 600 }}>查看转介资料、预约记录与专家回复</summary>
           <p><Link to={`/patients/${id(selected.patientId)}?tab=reports`}>查看客户已上传报告</Link>　<Link to={`/patients/${id(selected.patientId)}`}>查看客户档案</Link></p>
+          {!!selected.plannedExpertIds?.length && ['team_assignment','intake','advisor','planner'].includes(selected.status) && <p>发起时选择的专家：{selected.plannedExpertIds.map(expert => expert.name).filter(Boolean).join('、')}</p>}
           {selected.desiredExpertId && <p>客户指定专家编号：{id(selected.desiredExpertId)}</p>}
           {selected.materialSummary && <p>资料摘要：{selected.materialSummary}</p>}
           {selected.referralId?.clinicalLetter ? null : selected.referralId ? <div style={{ background: '#F5F8F6', padding: 12, borderRadius: 8 }}><b>关联的转介信</b><p>原因：{selected.referralId.reason}</p><p>问题：{selected.referralId.questionList || '见转介说明'}</p><p style={{ whiteSpace: 'pre-wrap' }}>{selected.referralId.content}</p><Link to={`/patients/${id(selected.patientId)}?tab=referrals`}>查看原转介记录</Link></div> : selected.referralPurpose && <div style={{ background: '#F5F8F6', padding: 12, borderRadius: 8 }}><b>历史咨询转介内容</b><p>目的：{selected.referralPurpose}</p><p>问题：{selected.referralQuestions}</p><p>背景：{selected.referralContext}</p></div>}

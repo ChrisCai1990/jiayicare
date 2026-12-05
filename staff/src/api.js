@@ -146,7 +146,7 @@ export const staffAPI = {
   createExpertConsultation: data => req('/expert-consultations/staff', { method: 'POST', body: JSON.stringify(data) }),
   consultationDictation: (patientId, caseId, audio) => req('/expert-consultations/staff/dictation', { method:'POST', timeout:60000, body:JSON.stringify({patientId, caseId, audio}) }),
   expertConsultationMaterialOptions: patientId => req(`/expert-consultations/staff/material-options/${patientId}`),
-  expertConsultationExperts: () => req('/expert-consultations/staff/experts'),
+  expertConsultationExperts: type => req('/expert-consultations/staff/experts' + (type ? '?type=' + encodeURIComponent(type) : '')),
   expertConsultationCaseExperts: id => req(`/expert-consultations/staff/${id}/experts`),
   expertConsultationSupplementOptions: id => req(`/expert-consultations/staff/${id}/supplement-options`),
   uploadConsultationAttachment: (caseId,file) => {

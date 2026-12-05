@@ -4046,13 +4046,24 @@ router.get('/reports', staffAuth, async (req, res) => {
 
 // ── GET /api/staff/staff-list ─────────────────────────────────────
 // 获取同部门医护人员列表（用于会员分配下拉）
+async function collaborationRecipientsFilter() {
+  const expertIds = await MedicalExpert.distinct('linkedStaffId', { status: 'active', linkedStaffId: { $ne: null } });
+  return { role: { $in: ['familyDoctor','nutritionist','psychologist','rehabSpecialist'] }, staffStatus: { $in: ['active', null] }, _id: { $nin: expertIds } };
+}
+
+async function validCollaborationRecipient(value) {
+  if (!mongoose.isValidObjectId(value)) return false;
+  const filter = await collaborationRecipientsFilter();
+  return Admin.exists({ ...filter, _id: { ...filter._id, $eq: value } });
+}
+
 router.get('/staff-list', staffAuth, async (req, res) => {
   const { role = '', roles = '' } = req.query;
   // 下拉仅提供 Admin 员工设置中处于启用状态的员工；兼容历史未写 staffStatus 的账号。
   const filter = { staffStatus: { $in: ['active', null] } };
   if (role) filter.role = role;
   else if (roles) filter.role = { $in: roles.split(',').map(r => r.trim()).filter(Boolean) };
-  const list = await Admin.find(filter).select('name role title department').sort({ name: 1 });
+  const list = await Admin.find(req.query.scope === 'team_collaboration' ? await collaborationRecipientsFilter() : filter).select('name role title department').sort({ name: 1 });
   const ROLE_LABEL_MAP = ROLE_LABEL;
   const result = list.map(s => ({
     _id: s._id,
@@ -9224,6 +9235,8 @@ router.post('/patients/:id/message', staffAuth, async (req, res) => {
 // ── 跨角色转介 ──────────────────────────────────────────────
 // POST /api/staff/referrals — 发起转介
 router.post('/referrals', staffAuth, async (req, res) => {
+  if (!['internal_collaboration','external_medical'].includes(req.body.referralType || 'internal_collaboration')) return res.status(400).json({success:false,message:'转介类型无效'});
+  if (req.body.referralType !== 'external_medical' && !await validCollaborationRecipient(req.body.toStaffId)) return res.status(400).json({success:false,message:'请选择团队协作成员。专家请通过专家会诊发起'});
   if (req.body.referralType !== 'external_medical' && mongoose.isValidObjectId(req.body.toStaffId) && await Admin.exists({ _id: req.body.toStaffId, role: 'psychologist' })) return res.status(409).json({ success: false, message: '心理咨询请通过客户转介中的长期心理咨询流程提交' });
   const { patientId, toStaffId, reason, content, urgency, attachedHealthInfo, linkedDiseaseRecordId, linkedDiseaseName, referralPurpose, questionList, requiresConclusion, referralType = 'internal_collaboration', medicalExpertId } = req.body;
   if (!patientId || !reason || (referralType === 'internal_collaboration' ? !toStaffId : !medicalExpertId)) {
@@ -9361,6 +9374,7 @@ router.patch('/referrals/:id/resubmit', staffAuth, async (req, res) => {
       expert = await MedicalExpert.findOne({ _id:medicalExpertId, status:'active' }).populate('institutionId', 'name level region').populate('departmentId', 'name campus').lean();
       if (!expert) return res.status(400).json({ success:false, message:'请选择有效的外部专家' });
     } else if (!req.body.toStaffId) return res.status(400).json({ success:false, message:'请选择接收人' });
+    if (referralType === 'internal_collaboration' && (referral.referralType !== referralType || String(req.body.toStaffId) !== String(referral.toStaffId)) && (!await validCollaborationRecipient(req.body.toStaffId) || await Admin.exists({ _id:req.body.toStaffId, role:'psychologist' }))) return res.status(400).json({success:false,message:'请选择团队协作成员。心理咨询请发起长期心理咨询'});
     const letter = await require('../utils/clinicalReferralLetter')(req.body, referral.patientId, referral.expertConsultationCaseId, referral.clinicalLetter?.attachments);
     if (letter.error || (referral.clinicalLetter && !letter.value)) return res.status(400).json({ success: false, message: letter.error || '请刷新页面，使用当前转介信编辑' });
     referral.contentVersion = (referral.contentVersion || 0) + 1;
