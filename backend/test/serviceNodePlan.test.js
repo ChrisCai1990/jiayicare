@@ -29,3 +29,13 @@ test('fixed fees resolve against the purchased specification and skip unconfigur
   assert.throws(()=>normalizePlan({specFees:[fees[0],fees[0]]},'specialist',product));
   assert.equal(orderPlan(input,{}),input);
 });
+
+test('period plans select only the purchased term by sku or checkout label',()=>{
+  const product={servicePrices:[{label:'半年服务'},{label:'一年服务'}],skus:[{label:'半年服务',code:'half'},{label:'一年服务',code:'annual'}]};
+  const plans=[{label:'半年服务',budgetCents:60000,nodes:[{label:'首评',bps:10000}]},{label:'一年服务',...input}];
+  const rule=normalizePlan({periodPlans:plans},'specialist',product);
+  assert.equal(orderPlan(rule,{skuCode:'half'}).budgetCents,60000);
+  assert.equal(orderPlan(rule,{specificationLabel:'一年服务'}).nodes.length,8);
+  assert.equal(orderPlan(rule,{skuCode:'other',specificationLabel:'半年服务'}),null);
+  assert.throws(()=>normalizePlan({periodPlans:[{...plans[0],nodes:[]}]},'specialist',product));
+});

@@ -1,6 +1,10 @@
 const payDay = { specialist:10, psychologist:10, rehabSpecialist:10, familyDoctor:20, nutritionist:20, medicalAssistant:20, healthManager:20 };
 
 function orderPlan(plan, order) {
+  if (plan?.periodPlans?.length) {
+    const period = plan.periodPlans.find(p=>order.skuCode ? p.skuCodes.includes(order.skuCode) : p.label===order.specificationLabel);
+    return period ? {...period,role:plan.role,paymentDay:plan.paymentDay} : null;
+  }
   if (!plan?.specFees?.length) return plan;
   const key = order.skuCode ? 'sku:'+order.skuCode : 'price:'+order.specificationLabel;
   const fee = plan.specFees.find(item=>item.key===key);
@@ -10,6 +14,19 @@ function orderPlan(plan, order) {
 }
 function normalizePlan(input, role, product) {
   if (!input) return null;
+  if (input.periodPlans != null) {
+    const labels = new Set([...(product?.servicePrices || []), ...(product?.skus || []).filter(s=>s.active!==false)].map(o=>o.label).filter(Boolean));
+    const plans = input.periodPlans;
+    if (!Array.isArray(plans) || !plans.length || plans.length>labels.size || plans.some(p=>!labels.has(p?.label)) ||
+        new Set(plans.map(p=>p.label)).size!==plans.length) throw new Error('请选择有效的服务周期');
+    return {role,paymentDay:payDay[role],periodPlans:plans.map(p=>{
+      let normalized;
+      try { normalized=normalizePlan({budgetCents:p.budgetCents,nodes:p.nodes},role); }
+      catch(error) { throw new Error(p.label+'：'+error.message); }
+      return {label:p.label,budgetCents:normalized.budgetCents,nodes:normalized.nodes,
+        skuCodes:(product.skus || []).filter(s=>s.active!==false && s.label===p.label).map(s=>s.code)};
+    })};
+  }
   if (input.specFees != null) {
     const options = new Map([...(product?.servicePrices || []).filter(p=>p.label).map(p=>['price:'+p.label,p.label]),
       ...(product?.skus || []).filter(p=>p.active!==false && p.code).map(p=>['sku:'+p.code,p.label])]);

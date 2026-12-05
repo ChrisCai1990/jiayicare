@@ -103,3 +103,5 @@
 .fee-spec-breakdown dt {font-weight:400;white-space:normal;overflow-wrap:anywhere}
 .fee-spec-breakdown dd {margin:0;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650;color:#194936}
 @media(max-width:640px){.fee-rule-columns{grid-template-columns:1fr}.fee-rule-columns section+section{border-left:0;border-top:1px solid #e2eae5}}
+
+.fee-period-help {margin:12px 18px;color:#51685c;font-size:13px}
