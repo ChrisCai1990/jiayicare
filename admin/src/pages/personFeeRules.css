@@ -83,3 +83,9 @@
 .fee-versions details>p {margin:0;color:var(--fee-muted)}
 @media(min-width:760px){.fee-options:has(.fee-option:nth-child(2)){grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}.fee-options:has(.fee-node-plan){grid-template-columns:1fr}.fee-options:has(.fee-node-plan) .fee-rate-fields{max-width:360px}}
 @media(max-width:640px){.fee-save-bar{align-items:stretch;flex-direction:column}.fee-panel{padding:12px}.fee-option{padding:12px}.fee-configured,.fee-threshold,.fee-versions details{padding:10px}.fee-products-summary td[colspan]::before{content:none}}
+
+.fee-specs {margin-top:16px}
+.fee-specs h4,.fee-specs p {margin:6px 0}
+.fee-specs p,.fee-specs small {color:#52695d;font-size:13px}
+.fee-specs label {display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,130px);gap:10px;align-items:center;padding:10px 0;border-top:1px solid #dae5df}
+.fee-specs label span {display:grid;gap:3px}

@@ -3,7 +3,7 @@ const Order = require('../models/Order');
 const Rule = require('../models/StaffCommissionRule');
 const Commission = require('../models/Commission');
 const { commissionBlockReason } = require('./commissionLifecycle');
-const { dueDate } = require('./serviceNodePlan');
+const { dueDate, orderPlan } = require('./serviceNodePlan');
 function reject(message) { throw Object.assign(new Error(message),{status:400}); }
 
 async function options(tenantId, orderId) {
@@ -18,7 +18,9 @@ async function options(tenantId, orderId) {
   const people = rules.filter(r => {
     const key=String(r.staffId?._id || '');
     if (!key || seen.has(key)) return false;
-    seen.add(key); return !!r.nodePlan;
+    seen.add(key);
+    r.nodePlan = orderPlan(r.nodePlan, order);
+    return !!r.nodePlan;
   });
   const base={tenantId,patientId:order.user};
   const ids=people.map(r=>r.staffId._id);

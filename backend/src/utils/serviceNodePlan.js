@@ -1,7 +1,24 @@
 const payDay = { specialist:10, psychologist:10, rehabSpecialist:10, familyDoctor:20, nutritionist:20, medicalAssistant:20, healthManager:20 };
 
-function normalizePlan(input, role) {
+function orderPlan(plan, order) {
+  if (!plan?.specFees?.length) return plan;
+  const key = order.skuCode ? 'sku:'+order.skuCode : 'price:'+order.specificationLabel;
+  const fee = plan.specFees.find(item=>item.key===key);
+  if (!fee) return null;
+  return {role:plan.role,paymentDay:plan.paymentDay,budgetCents:fee.amountCents,
+    nodes:[{label:fee.label,bps:10000,amountCents:fee.amountCents}]};
+}
+function normalizePlan(input, role, product) {
   if (!input) return null;
+  if (input.specFees != null) {
+    const options = new Map([...(product?.servicePrices || []).filter(p=>p.label).map(p=>['price:'+p.label,p.label]),
+      ...(product?.skus || []).filter(p=>p.active!==false && p.code).map(p=>['sku:'+p.code,p.label])]);
+    const fees = input.specFees;
+    if (!payDay[role] || !Array.isArray(fees) || !fees.length || fees.length>options.size ||
+        fees.some(f=>!options.has(f?.key) || !Number.isSafeInteger(f.amountCents) || f.amountCents<1 || f.amountCents>100000000) ||
+        new Set(fees.map(f=>f.key)).size!==fees.length) throw new Error('请核对收费规格及对应的服务费');
+    return {role,paymentDay:payDay[role],specFees:fees.map(f=>({key:f.key,label:options.get(f.key),amountCents:f.amountCents}))};
+  }
   const cents = input.budgetCents, nodes = input.nodes;
   if (!payDay[role] || !Number.isSafeInteger(cents) || cents < 1 || cents > 100000000 ||
       !Array.isArray(nodes) || !nodes.length || nodes.length > 60 ||
@@ -21,4 +38,4 @@ function dueDate(at, day) {
   const local = new Date(new Date(at).getTime()+28800000);
   return new Date(Date.UTC(local.getUTCFullYear(),local.getUTCMonth()+1,day)-28800000);
 }
-module.exports = { normalizePlan, dueDate };
+module.exports = { normalizePlan, dueDate, orderPlan };

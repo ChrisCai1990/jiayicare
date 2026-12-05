@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {normalizePlan,dueDate}=require('../src/utils/serviceNodePlan');
+const {normalizePlan,dueDate,orderPlan}=require('../src/utils/serviceNodePlan');
 const {eligibility}=require('../src/utils/commissionEligibility');
 const input={budgetCents:120000,nodes:[1,2,3,4,5,6,9,12].map((m,i)=>({label:String(m),bps:i?1000:3000}))};
 test('approved node fees have the agreed separate next-month dates',()=>{
@@ -15,4 +15,17 @@ test('invalid allocation and unsupported role are rejected',()=>{
  assert.throws(()=>normalizePlan(input,'finance'));
  const small=normalizePlan({budgetCents:101,nodes:[{label:'a',bps:5000},{label:'b',bps:5000}]},'psychologist');
  assert.equal(small.nodes.reduce((s,n)=>s+n.amountCents,0),101);
+});
+
+test('fixed fees resolve against the purchased specification and skip unconfigured options',()=>{
+  const product={servicePrices:[{label:'图文'},{label:'视频'}],skus:[{code:'deep',label:'深度解析'}]};
+  const fees=[{key:'price:图文',amountCents:1000},{key:'price:视频',amountCents:2000},{key:'sku:deep',amountCents:3000}];
+  const plan=normalizePlan({specFees:fees},'specialist',product);
+  assert.equal(orderPlan(plan,{specificationLabel:'图文'}).nodes[0].amountCents,1000);
+  assert.equal(orderPlan(plan,{specificationLabel:'视频'}).nodes[0].amountCents,2000);
+  assert.equal(orderPlan(plan,{skuCode:'deep',specificationLabel:'视频'}).nodes[0].amountCents,3000);
+  assert.equal(orderPlan(plan,{specificationLabel:'未配置'}),null);
+  assert.throws(()=>normalizePlan({specFees:[{key:'price:其他',amountCents:1}]},'specialist',product));
+  assert.throws(()=>normalizePlan({specFees:[fees[0],fees[0]]},'specialist',product));
+  assert.equal(orderPlan(input,{}),input);
 });

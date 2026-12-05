@@ -9,6 +9,7 @@ const schema = new mongoose.Schema({
   effectiveFrom: { type: Date, required: true },
   effectiveUntil: { type: Date, default: null },
   nodePlan: { type: new mongoose.Schema({ budgetCents:Number, role:String, paymentDay:Number,
+    specFees: { type:[{ _id:false,key:String,label:String,amountCents:Number }], default:undefined },
     nodes:[{ _id:false, label:String, bps:Number, amountCents:Number }] }, { _id:false }), default:undefined },
   referrerRate: { type: Number, min: 0, max: 100, required: true },
   fulfillerRate: { type: Number, min: 0, max: 100, required: true },

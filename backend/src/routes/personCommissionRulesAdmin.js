@@ -124,16 +124,16 @@ router.post('/staff', async (req, res) => {
       return res.status(400).json({success:false,message:'该账号没有有效的本机构专家档案'});
     feeRole = 'specialist';
   }
-  try { nodePlan = require('../utils/serviceNodePlan').normalizePlan(req.body.nodePlan,feeRole); }
-  catch(error) { return res.status(400).json({success:false,message:error.message}); }
   const categoryName = String(category).trim();
   const products = await Product.find({ _id: { $in: productIds }, tenantId, category: categoryName,
-    status: 'on' }).select('_id').lean();
+    status: 'on' }).select('_id servicePrices.label skus.code skus.label skus.active').lean();
   const packages = categoryName === '365会员' ? await ServicePackage.find({ _id: { $in: productIds },
     active: true, 'activation.enabled': true, 'configuration.membershipTier': 'consumer365' })
     .select('_id').lean() : [];
   if (products.length + packages.length !== productIds.length)
     return res.status(400).json({ success: false, message: '项目须属于所选类别且正在销售' });
+  try { nodePlan = require('../utils/serviceNodePlan').normalizePlan(req.body.nodePlan,feeRole,products[0]); }
+  catch(error) { return res.status(400).json({success:false,message:error.message}); }
   const now = new Date();
   const latest = await StaffCommissionRule.findOne({ tenantId, staffId, category: categoryName })
     .sort({ version: -1 }).select('version').lean();
