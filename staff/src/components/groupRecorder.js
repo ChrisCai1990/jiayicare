@@ -6,7 +6,7 @@ export function nativeRecorderAvailable() {
 export function nativeRecorder(onComplete) {
  const key=window.__JIAYI_NATIVE_AUDIO_KEY;
  const status=window.StaffNativeAudio.start(key);
- if(status!=='ok') throw new Error(status==='permission_denied'?'请在手机设置中允许嘉医汇医护使用麦克风':'手机录音启动失败，请重试');
+ if(status!=='ok') throw Object.assign(new Error(status==='permission_denied'?'请在手机设置中允许嘉医汇医护使用麦克风':'手机录音启动失败，请重试'),{code:status});
  let stopped=false;
  const timer=setTimeout(()=>stop(false),60000);
  const stop=async(cancel=false)=>{
@@ -20,8 +20,22 @@ export function nativeRecorder(onComplete) {
 }
 
 export async function browserRecorder(onComplete) {
- if(nativeRecorderAvailable()) return nativeRecorder(onComplete);
- const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ const native = nativeRecorderAvailable();
+ if(native) {
+  try { return nativeRecorder(onComplete); }
+  catch(error) { if(error.code !== 'permission_denied') throw error; }
+ }
+ if(!navigator.mediaDevices?.getUserMedia) throw new Error('当前页面无法申请麦克风，请在手机设置中允许医护应用使用麦克风，或使用系统浏览器打开医护端。');
+ let stream;
+ try { stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
+ catch(error) {
+  if(['NotAllowedError','SecurityError'].includes(error.name)) throw new Error('麦克风权限未开启，请在手机设置中允许当前医护应用或浏览器使用麦克风，再点开始口述。');
+  throw error;
+ }
+ if(native) {
+  stream.getTracks().forEach(track=>track.stop());
+  return nativeRecorder(onComplete);
+ }
  let ctx,node,source,stopped=false,timer;
  try {
   const AudioContext=window.AudioContext||window.webkitAudioContext;ctx=new AudioContext();await ctx.resume();

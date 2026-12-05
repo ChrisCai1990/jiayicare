@@ -24,3 +24,20 @@ test('staff Android recording uses native WAV bridge and returns the captured au
     assert.deepEqual(calls, [['start', 'session-key'], ['stop', 'session-key', false]])
   } finally { delete globalThis.window }
 })
+
+test('an Android permission prompt releases its microphone stream before native recording retries',async t=>{
+  let attempts=0, released=false
+  globalThis.window={__JIAYI_NATIVE_AUDIO_KEY:'key',StaffNativeAudio:{
+    start(){attempts++;return released?'ok':'permission_denied'},stop(){return '{}'}
+  }}
+  t.after(()=>{delete globalThis.window})
+  const previous=Object.getOwnPropertyDescriptor(navigator,'mediaDevices')
+  Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{
+    async getUserMedia(){return {getTracks:()=>[{stop(){released=true}}]}}
+  }})
+  t.after(()=>{if(previous)Object.defineProperty(navigator,'mediaDevices',previous);else delete navigator.mediaDevices})
+  const recording=await browserRecorder(()=>{})
+  assert.equal(attempts,2)
+  assert.equal(released,true)
+  await recording.stop(true)
+})
