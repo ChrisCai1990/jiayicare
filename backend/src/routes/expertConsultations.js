@@ -616,14 +616,33 @@ router.get('/staff/:id/attachments/:filename', staffAuth, async (req, res) => {
 router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
   if (!row) return fail(res, 404, '咨询服务不存在');
-  if (row.status !== 'expert') return fail(res, 409, '当前阶段不能发起或回复补充资料要求');
+  const revising = req.body?.reviseQuestionId;
+  if (row.followupReviewedAt || (row.status !== 'expert' && !(revising && row.status === 'reconcile')))
+    return fail(res, 409, '当前阶段不能发起或回复补充资料要求');
   const content = text(req.body?.content);
   const requestId = req.body?.requestId;
-  if (requestId) {
+  if (revising) {
+    const item = valid(revising) && row.correspondence.id(revising);
+    const member = row.members.find(m => id(m.staffId) === id(req.staff._id));
+    if (!item || !member || id(item.expertStaffId) !== id(req.staff._id)) return fail(res, 403, '只能修改本人发送的补件要求');
+    if (item.supersededBy || req.body.expectedVersion !== row.__v) return fail(res, 409, '咨询内容已更新，请刷新后核对');
+    if (!content) return fail(res, 400, '请填写补件要求');
+    const revised = row.correspondence.create({ expertStaffId: req.staff._id, expertName: item.expertName, question: content,
+      requestedAt: new Date(), replacesId: item._id, answers: [] });
+    item.supersededBy = revised._id;
+    row.correspondence.push(revised);
+    if (member.repliedAt) {
+      row.lastExpertResendAt = revised.requestedAt;
+      returnExpertReply(member, '专家修改补件要求，待补件后更新正式意见', req.staff._id);
+    }
+    row.status = 'expert'; row.followupDraft = null;
+    event(row, 'expert_supplement_resent', req.staff._id);
+  } else if (requestId) {
     if (!valid(requestId)) return fail(res, 400, '补充资料要求编号无效');
     if (!assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅负责健康顾问可回复');
     const item = row.correspondence.id(requestId);
     if (!item) return fail(res, 404, '补充资料要求不存在');
+    if (item.supersededBy) return fail(res, 409, '专家已重发此要求，请刷新后回复最新版');
     const answerId = req.body.answerId;
     const previous = answerId && valid(answerId) && item.answers.id(answerId);
     if (answerId && !previous) return fail(res, 404, '该补件回复不存在');
@@ -699,10 +718,14 @@ router.post('/staff/:id/return-reply', staffAuth, async (req, res) => {
 router.post('/staff/:id/reply', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
   if (!row) return fail(res, 404, '咨询服务不存在');
-  if (row.status !== 'expert') return fail(res, 409, '当前阶段不能回复转介信');
+  if (row.followupReviewedAt || !['expert','reconcile'].includes(row.status)) return fail(res, 409, '当前阶段不能回复转介信');
   const member = row.members.find(x => id(x.staffId) === id(req.staff._id));
   if (!member) return fail(res, 403, '仅获派发专家本人可回复');
-  if (row.correspondence.some(item => !item.answers.length)) return fail(res, 409, '尚有补充资料要求未回复，请先由健康顾问说明资料情况');
+  const resending = Boolean(member.repliedAt);
+  if ((resending || req.body.expectedRepliedAt) && String(req.body.expectedRepliedAt || '') !== (member.repliedAt?.toISOString() || ''))
+    return fail(res, 409, '专家意见已更新，请刷新后核对当前版本');
+  if (row.status === 'reconcile' && !resending) return fail(res, 409, '请刷新后核对当前阶段');
+  if (row.correspondence.some(item => !item.supersededBy && !item.answers.length)) return fail(res, 409, '尚有补充资料要求未回复，请先由健康顾问说明资料情况');
   const opinion = text(req.body?.opinion), nextStep = text(req.body?.nextStep), noBetterOption = req.body?.noBetterOption === true;
   if (!opinion || !nextStep) return fail(res, 400, '即使没有更合适方案，也需写明分析依据和下一步');
   const referral = row.referralId && await Referral.findOne({ _id: row.referralId, patientId: row.patientId }).select('clinicalLetter.questions questionList').lean();
@@ -725,7 +748,8 @@ router.post('/staff/:id/reply', staffAuth, async (req, res) => {
   member.opinion = opinion; member.nextStep = nextStep; member.noBetterOption = noBetterOption; member.repliedAt = new Date();
   if (reviewMode !== undefined) { member.reviewMode = reviewMode; member.reviewNote = reviewNote; member.reviewRecommendations = reviewMode === 'needed' ? recommendations : []; }
   member.changeRequests.forEach(request => { if (!request.resolvedAt) request.resolvedAt = new Date(); });
-  event(row, 'expert_replied', req.staff._id);
+  if (resending) { row.lastExpertResendAt = member.repliedAt; row.followupDraft = null; }
+  event(row, resending ? 'expert_reply_resent' : 'expert_replied', req.staff._id);
   if (row.members.every(x => x.repliedAt)) row.status = 'reconcile';
   await row.save();
   if (row.status === 'reconcile') await require('../utils/consultationFollowupDraft').generate(row, req.staff);
@@ -777,6 +801,8 @@ router.post('/staff/:id/complete', staffAuth, async (req, res) => {
   if (!['reconcile', 'final_review', 'completed'].includes(row.status)) return fail(res, 409, '请等待全部专家提交回复');
   if (row.status === 'completed') return res.json({ success:true, data:row });
   if (row.status === 'reconcile' && !row.followupReviewedAt) {
+    if (row.lastExpertResendAt && req.body?.reviewedResendAt !== row.lastExpertResendAt.toISOString())
+      return fail(res, 409, '专家已重发正式意见，请刷新并核对最新版后发布');
     if (!text(req.body?.plan) || req.body?.confirmed !== true) return fail(res, 400, '请确认专家意见与随访安排后审核发布');
     const entries = req.body?.reviewItems;
     if (!Array.isArray(entries) || entries.length > 20) return fail(res, 400, '请确认复查项目');

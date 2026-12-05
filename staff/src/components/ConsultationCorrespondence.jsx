@@ -46,6 +46,17 @@ function AnswerReport({ attachment, report, caseId }) {
       <p key={index}>{[item.name, item.value, item.unit, item.referenceRange && `参考范围 ${item.referenceRange}`, item.findings, item.diagnosis, item.conclusion].filter(Boolean).join(' ')}</p>)}</details>}
   </div>
 }
+function ReviseQuestion({ item, version, busy, hasOpinion, send }) {
+  const [draft,setDraft] = useState(null)
+  if (!draft) return <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
+    onClick={() => setDraft({text:item.question,version})}>修改补件要求并重发</button>
+  return <fieldset disabled={busy}><legend>修改补件要求</legend><textarea className="form-input" aria-label="补件要求" rows={3} value={draft.text}
+    onChange={e => setDraft({...draft,text:e.target.value})}/>
+    <p>{hasOpinion ? '重发后，您已提交的正式意见将转为待修订，顾问补件后需再次提交意见。' : '重发后，顾问会收到新版要求的待办。'}</p>
+    <button type="button" className="btn btn-primary" disabled={!draft.text.trim() || draft.text.trim() === item.question}
+      onClick={async () => { if (await send({reviseQuestionId:item._id,expectedVersion:draft.version,content:draft.text})) setDraft(null) }}>重新发送给顾问</button>
+    <button type="button" className="btn btn-secondary" onClick={() => setDraft(null)}>取消修改</button></fieldset>
+}
 function ReviseAnswer({ answer, caseId, requestId, busy, onReply }) {
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState(null)
@@ -72,21 +83,23 @@ function ReviseAnswer({ answer, caseId, requestId, busy, onReply }) {
   </fieldset>
 }
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : ''
-export default function ConsultationCorrespondence({ consultation, advisor = false, reports = [], attachments = {}, onAttachments, selections = {}, onSelect, busy = false, drafts = {}, onDraft, onReply, returnDrafts = {}, onReturnDraft, onReturn }) {
+export default function ConsultationCorrespondence({ consultation, advisor = false, expertStaffId, onReviseQuestion, reports = [], attachments = {}, onAttachments, selections = {}, onSelect, busy = false, drafts = {}, onDraft, onReply, returnDrafts = {}, onReturnDraft, onReturn }) {
   if (!consultation) return null
   return <section className="consultation-disclosures" style={{ fontSize: 16, lineHeight: 1.8, overflowWrap: 'anywhere' }}>
     {!!consultation.correspondence?.length && <h4>补充资料与沟通记录</h4>}
     {consultation.correspondence?.map(item => <div key={item._id} style={{ border: '1px solid #DDE8E1', padding: 16, borderRadius: 10, marginBottom: 12 }}>
-      <b>{item.expertName || '专家'} · {item.answers?.length ? '已回复' : '待健康顾问回复'}</b><small style={{ display: 'block' }}>{time(item.requestedAt)}</small>
+      <b>{item.expertName || '专家'} · {item.supersededBy ? '历史要求 · 已重发' : item.answers?.length ? '已回复' : item.replacesId ? '已重发 · 待健康顾问回复' : '待健康顾问回复'}</b><small style={{ display: 'block' }}>{time(item.requestedAt)}</small>
       <p style={{ whiteSpace: 'pre-wrap' }}>{item.question}</p>
+      {!item.supersededBy && onReviseQuestion && expertStaffId === String(item.expertStaffId) && !consultation.followupReviewedAt && ['expert','reconcile'].includes(consultation.status) &&
+        <ReviseQuestion item={item} version={consultation.__v} busy={busy} hasOpinion={consultation.members.some(m => String(m.staffId?._id || m.staffId) === expertStaffId && m.repliedAt)} send={onReviseQuestion}/>}
       {item.answers?.map(answer => <div key={answer._id} style={{ background: '#F0F7F3', padding: 12, marginTop: 8 }}><b>{answer.actorName || '健康顾问'} · {time(answer.at)}{answer.revisions?.length ? ' · 已重新发送' : ''}</b>{answer.content && <p style={{ whiteSpace: 'pre-wrap' }}>{answer.content}</p>}<ConsultationAttachments items={answer.attachments} />{answer.reports?.map(attachment => <AnswerReport key={attachment.reportId} attachment={attachment} caseId={consultation._id} report={reports.find(report => report._id === attachment.reportId)} />)}
         {!!answer.revisions?.length && <details><summary>查看历史版本（{answer.revisions.length}）</summary>{answer.revisions.map((v,i) =>
           <div key={i}><b>第 {i+1} 版 · {v.actorName} · {time(v.at)}</b><p style={{whiteSpace:'pre-wrap'}}>{v.content}</p>
             {[...(v.reports || []).map(r => r.title), ...(v.attachments || []).map(f => f.name)].join('、')}</div>)}</details>}
-        {advisor && consultation.status === 'expert' && !consultation.members?.some(m => String(m.staffId?._id || m.staffId) === String(item.expertStaffId) && m.repliedAt) &&
+        {advisor && !item.supersededBy && consultation.status === 'expert' && !consultation.members?.some(m => String(m.staffId?._id || m.staffId) === String(item.expertStaffId) && m.repliedAt) &&
           <ReviseAnswer answer={answer} caseId={consultation._id} requestId={item._id} busy={busy} onReply={onReply}/>}
       </div>)}
-      {advisor && consultation.status === 'expert' && <div>
+      {advisor && !item.supersededBy && consultation.status === 'expert' && <div>
         {item.answers?.length > 0 && <b>追加一条补充回复</b>}
         <ReportPicker key={consultation.correspondence.reduce((count, request) => count + (request.answers?.length || 0), 0)} caseId={consultation._id} selected={selections[item._id] || []} onChange={ids => onSelect(item._id, ids)} />
         <ConsultationAttachments items={attachments[item._id]} disabled={busy} onChange={files => onAttachments(item._id,files)} />

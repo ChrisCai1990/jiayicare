@@ -55,7 +55,9 @@ const schema = new Schema({
   advisorSlotId: { type: Schema.Types.ObjectId, ref: 'StaffAvailability', default: null },
   managerSlotId: { type: Schema.Types.ObjectId, ref: 'StaffAvailability', default: null },
   members: { type: [member], default: [] },
+  lastExpertResendAt: Date,
   correspondence: [{
+    replacesId: Schema.Types.ObjectId, supersededBy: Schema.Types.ObjectId,
     expertStaffId: { type: Schema.Types.ObjectId, ref: 'Admin', required: true },
     expertName: String, question: String, requestedAt: Date,
     answers: [{ revisions: { type: [Schema.Types.Mixed], default: [] }, actorId: Schema.Types.ObjectId, actorName: String, content: String, at: Date, referralVersion: Number,

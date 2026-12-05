@@ -4,7 +4,7 @@ function consultationTodos(rows, staff) {
     const state = row.status === 'team_assignment' && row.initiationSource === 'staff' && row.managerId ? 'intake' : row.status;
     if (state === 'expert') {
       if (!row.patientId || row.patientId.isDeleted) return [];
-      const supplements = (staff.role === 'superadmin' || id(row.advisorId) === id(staff)) ? (row.correspondence || []).filter(item => !item.answers?.length).map(item => ({
+      const supplements = (staff.role === 'superadmin' || id(row.advisorId) === id(staff)) ? (row.correspondence || []).filter(item => !item.supersededBy && !item.answers?.length).map(item => ({
         id: `consultation_supplement_${id(row)}_${id(item)}`, type: 'expert_consultation_task', assignedTo: id(row.advisorId),
         label: '专家要求补充资料待回复', patientId: id(row.patientId), patientName: row.patientId.name || '客户', priority: 1,
         summary: item.question, createdAt: item.requestedAt, overdue: false, link: `/expert-consultations?caseId=${id(row)}`,
