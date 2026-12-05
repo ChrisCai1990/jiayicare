@@ -9,7 +9,7 @@ const referralSchema = new Schema({
   sourceOrderId: { type: Schema.Types.ObjectId, ref: 'Order', default: null, index: true },
   expertConsultationCaseId: { type: Schema.Types.ObjectId, ref: 'ExpertConsultationCase', default: null },
   clinicalLetter: { type: new Schema({ history: String, treatment: String, effect: String, focus: String,
-    questions: [String], reports: [{ _id: false, reportId: Schema.Types.ObjectId, title: String, checkDate: String }] }, { _id: false }), default: undefined },
+    questions: [String], attachments: [require('../utils/consultationAttachments').schema], reports: [{ _id: false, reportId: Schema.Types.ObjectId, title: String, checkDate: String }] }, { _id: false }), default: undefined },
   sourceReports: { type: [Schema.Types.Mixed], default: [] }, // 顾问明确授权给接收专科的本次报告快照
   contentVersion: { type: Number, default: 0 },
   reason:      { type: String, required: true },  // 转介原因（简述）

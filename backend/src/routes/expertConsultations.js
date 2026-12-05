@@ -581,6 +581,37 @@ router.post('/staff/:id/meeting', staffAuth, async (req, res) => {
   await row.save(); res.json({ success: true, data: row });
 });
 
+const attachmentRules = require('../utils/consultationAttachments');
+const multer = require('multer');
+const attachmentUpload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fileSize: 10 * 1024 * 1024, fields: 0 } }).single('file');
+
+router.post('/staff/:id/attachments', staffAuth, async (req, res) => {
+  const row = valid(req.params.id) && await Case.findById(req.params.id);
+  if (!row || !assigned(row, req.staff, 'advisorId')) return fail(res, 403, '仅本次健康顾问可上传附件');
+  try { await new Promise((resolve, reject) => attachmentUpload(req, res, err => err ? reject(err) : resolve())); }
+  catch { return fail(res, 400, '请上传单个10 MB以内的文件'); }
+  const mime = req.file && attachmentRules.fileType(req.file.buffer);
+  if (!mime) return fail(res, 400, '附件须为 PDF、PNG、JPEG、GIF 或 WebP');
+  const { key } = await require('../utils/oss').uploadBuffer(req.file.buffer, mime, 'consultations/' + row._id);
+  res.json({ success: true, data: { key } });
+});
+
+router.get('/staff/:id/attachments/:filename', staffAuth, async (req, res) => {
+  const row = valid(req.params.id) && await Case.findById(req.params.id);
+  if (!row || !staffCanRead(row, req.staff)) return fail(res, 403, '无权查看本次转介附件');
+  if (!attachmentRules.filename.test(req.params.filename)) return fail(res, 404, '附件不存在');
+  const key = 'consultations/' + row._id + '/' + req.params.filename;
+  const inReply = row.correspondence.some(q => q.answers.some(answer => answer.attachments?.some(f => f.key === key)));
+  if (!inReply && !(row.referralId && await Referral.exists({ _id: row.referralId, patientId: row.patientId, 'clinicalLetter.attachments.key': key })))
+    return fail(res, 404, '本次转介未共享此附件');
+  const object = await require('../utils/oss').getObjectStream(key);
+  const ext = req.params.filename.split('.').pop();
+  res.set({ 'Content-Type': ext === 'pdf' ? 'application/pdf' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext),
+    'Content-Disposition': 'inline', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+  object.stream.on('error', () => res.destroy());
+  object.stream.pipe(res);
+});
+
 // Append-only correspondence belongs to the case and is displayed in the patient's linked referral archive.
 router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
   const row = valid(req.params.id) && await Case.findById(req.params.id);
@@ -596,7 +627,9 @@ router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
     const rawIds = req.body.reportIds ?? [];
     const ids = materialIds(rawIds);
     if (!Array.isArray(rawIds) || !rawIds.every(value => typeof value === 'string') || !materialSelectionValid(ids)) return fail(res, 400, '每次最多可选择30份有效资料');
-    if (!content && !ids.length) return fail(res, 400, '请选择资料或填写补充说明');
+    const attachments = req.body.attachments ?? [];
+    if (!attachmentRules.validAttachments(attachments, row._id)) return fail(res, 400, '附件无效或不属于当前咨询');
+    if (!content && !ids.length && !attachments.length) return fail(res, 400, '请选择资料、添加附件或填写补充说明');
     if (ids.length) {
       const included = new Set(await includedReportIds(row));
       if (ids.some(value => included.has(value.toLowerCase()))) return fail(res, 409, '所选资料已包含在本次转介中，请刷新后选择新增资料');
@@ -605,7 +638,7 @@ router.post('/staff/:id/correspondence', staffAuth, async (req, res) => {
       .select('title checkDate').lean() : [];
     if (reports.length !== ids.length) return fail(res, 400, '所选资料已变化，请刷新并选择本会员已审核的资料');
     const referral = await Referral.findOne({ _id: row.referralId, patientId: row.patientId }).select('contentVersion');
-    item.answers.push({ actorId: req.staff._id, actorName: req.staff.name || '健康顾问', content, reports: reports.map(report => ({ reportId: report._id, title: report.title, checkDate: report.checkDate })), at: new Date(), referralVersion: referral?.contentVersion || 0 });
+    item.answers.push({ actorId: req.staff._id, actorName: req.staff.name || '健康顾问', content, attachments, reports: reports.map(report => ({ reportId: report._id, title: report.title, checkDate: report.checkDate })), at: new Date(), referralVersion: referral?.contentVersion || 0 });
     event(row, 'supplement_answered', req.staff._id);
   } else {
     const member = row.members.find(x => id(x.staffId) === id(req.staff._id));

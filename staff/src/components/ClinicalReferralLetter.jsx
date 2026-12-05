@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
+import ConsultationAttachments from './ConsultationAttachments'
 import './ClinicalReferralLetter.css'
 
 const sections = [
@@ -7,7 +8,7 @@ const sections = [
   ['treatment', '治疗经过', '已采取的治疗、调整时间和目前用药', ['尚未治疗', '情况不详']],
   ['effect', '治疗效果与不良反应', '症状和指标变化，以及疑似不良反应', ['疗效暂无法评估', '情况不详']],
 ]
-export function LetterEditor({ patientId, letter, change, complaint, clientRequest, onComplaint, carried = [] }) {
+export function LetterEditor({ patientId, letter, change, complaint, clientRequest, onComplaint, busy, carried = [] }) {
   const [options, setOptions] = useState([])
   const [error, setError] = useState('')
   const [attempt, retry] = useState(0)
@@ -32,7 +33,7 @@ export function LetterEditor({ patientId, letter, change, complaint, clientReque
         <div className="letter-options">{options.filter(r => !carriedIds.has(r._id)).map(r => <label key={r._id}><input type="checkbox" checked={letter.reportIds.includes(r._id)} disabled={r.audit_status !== 'audited' || (letter.reportIds.length >= 30 && !letter.reportIds.includes(r._id))}
           onChange={e => change('reportIds', e.target.checked ? [...letter.reportIds, r._id] : letter.reportIds.filter(id => id !== r._id))} /> {r.title || '会员资料'} {r.checkDate} {r.audit_status !== 'audited' && '· 待审核'}</label>)}</div>
         {!error && !options.some(r => !carriedIds.has(r._id)) && <small>暂无其他可选资料</small>}
-      </details><textarea aria-label="资料关注点" className="form-input" rows={2} maxLength={5000} placeholder="希望专家重点查看的项目（选填）" value={letter.focus} onChange={e => change('focus', e.target.value)} />
+      </details><ConsultationAttachments items={letter.attachments} onChange={value => change('attachments',value)} disabled={busy} /><textarea aria-label="资料关注点" className="form-input" rows={2} maxLength={5000} placeholder="希望专家重点查看的项目（选填）" value={letter.focus} onChange={e => change('focus', e.target.value)} />
     </fieldset>
     <fieldset><legend>会诊诉求 *</legend>{letter.questions.map((q, i) => <div key={i} className="letter-question"><label>问题 {i+1}<textarea className="form-input" maxLength={2000} rows={2} value={q} onChange={e => change('questions', letter.questions.map((v,j) => i === j ? e.target.value : v))} /></label>
       {letter.questions.length > 1 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => change('questions', letter.questions.filter((_,j) => i !== j))}>移除问题 {i+1}</button>}</div>)}
@@ -46,6 +47,7 @@ export function LetterView({ referral }) {
     <section><b>主诉</b><p>{referral.reason}</p></section>
     <section><b>会诊诉求</b><ol>{letter.questions.map((q,i) => <li key={i}>{q}</li>)}</ol></section>
     {sections.filter(([key]) => letter[key]).map(([key,label]) => <section key={key}><b>{label}</b><p>{letter[key]}</p></section>)}
+    <ConsultationAttachments items={letter.attachments} />
     {(letter.focus || letter.reports?.length > 0) && <section><b>相关检查与资料</b>{letter.reports?.map(r => <p key={r.reportId}>{r.title} {r.checkDate}</p>)}{letter.focus && <p>{letter.focus}</p>}</section>}
   </div>
 }

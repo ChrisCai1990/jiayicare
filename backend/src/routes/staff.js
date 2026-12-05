@@ -9250,7 +9250,7 @@ router.post('/referrals', staffAuth, async (req, res) => {
     const issue = await require('../utils/consultationMaterialGate')({ patientId }, { attachedHealthInfo });
     if (issue) return res.status(409).json({success:false,message:issue});
   }
-  const letter = await require('../utils/clinicalReferralLetter')(req.body, patientId);
+  const letter = await require('../utils/clinicalReferralLetter')(req.body, patientId, consultationDraft?._id);
   if (letter.error) return res.status(400).json({ success: false, message: letter.error });
   const resolvedToStaffId = referralType === 'external_medical' ? (expert?.linkedStaffId || null) : toStaffId;
   const referral = await Referral.create({
@@ -9361,7 +9361,7 @@ router.patch('/referrals/:id/resubmit', staffAuth, async (req, res) => {
       expert = await MedicalExpert.findOne({ _id:medicalExpertId, status:'active' }).populate('institutionId', 'name level region').populate('departmentId', 'name campus').lean();
       if (!expert) return res.status(400).json({ success:false, message:'请选择有效的外部专家' });
     } else if (!req.body.toStaffId) return res.status(400).json({ success:false, message:'请选择接收人' });
-    const letter = await require('../utils/clinicalReferralLetter')(req.body, referral.patientId);
+    const letter = await require('../utils/clinicalReferralLetter')(req.body, referral.patientId, referral.expertConsultationCaseId, referral.clinicalLetter?.attachments);
     if (letter.error || (referral.clinicalLetter && !letter.value)) return res.status(400).json({ success: false, message: letter.error || '请刷新页面，使用当前转介信编辑' });
     referral.contentVersion = (referral.contentVersion || 0) + 1;
     referral.revisionHistory.push({

@@ -6,6 +6,7 @@ import SleepAssessmentPreparation from '../components/SleepAssessmentPreparation
 import PsychologyPage from './PsychologyPage'
 import ReferralRecordCard from '../components/ReferralRecordCard'
 import ConsultationCorrespondence from '../components/ConsultationCorrespondence'
+import { saveAttachments } from '../components/ConsultationAttachments'
 import { LetterEditor, LetterView } from '../components/ClinicalReferralLetter'
 import ConsultationReadStatus from '../components/ConsultationReadStatus'
 import ReferralScreeningList, { ScreeningResult } from '../components/ReferralScreeningList'
@@ -16292,7 +16293,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
   const [complaint, setComplaint] = useState(initialReferral?.reason || '')
   const [letter, setLetter] = useState(() => ({
     history: savedLetter?.history ?? form.content, treatment: savedLetter?.treatment || '', effect: savedLetter?.effect || '',
-    focus: savedLetter?.focus || '', reportIds: (savedLetter?.reports || []).map(r => r.reportId),
+    focus: savedLetter?.focus || '', attachments: savedLetter?.attachments || [], reportIds: (savedLetter?.reports || []).map(r => r.reportId),
     questions: savedLetter?.questions?.length ? savedLetter.questions : (form.questionList || '').split(/\r?\n/),
   }))
   const [medicalResources, setMedicalResources] = useState({ institutions:[], departments:[], experts:[] })
@@ -16488,7 +16489,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
       const payload = { patientId, ...form, consultationCaseId, expectedUpdatedAt: initialReferral?.updatedAt, attachedHealthInfo: buildAttachedHealthInfo() }
       if (useLetter) {
         payload.reason = complaint.trim()
-        payload.clinicalLetter = { ...letter, questions: letter.questions.map(q => q.trim()).filter(Boolean) }
+        payload.clinicalLetter = { ...letter, attachments: await saveAttachments(consultationCaseId || initialReferral?.expertConsultationCaseId?._id || initialReferral?.expertConsultationCaseId,letter.attachments), questions: letter.questions.map(q => q.trim()).filter(Boolean) }
         payload.questionList = payload.clinicalLetter.questions.join('\n')
         payload.content = [['现病史与当前情况',letter.history],['治疗经过',letter.treatment],['治疗效果与不良反应',letter.effect],['资料关注点',letter.focus]].filter(([,v]) => v.trim()).map(([k,v]) => k + '：' + v).join('\n\n')
       }
@@ -16668,7 +16669,7 @@ function ReferralModal({ patientId, patientName, patientUser, staffList, initial
               {selectedExpert.linkedStaffId ? '已关联医护端账号，可在线接收' : '外部专家未关联账号，由团队线下联系'}
             </div>}
           </div>}
-          {useLetter ? <LetterEditor patientId={patientId} complaint={complaint} clientRequest={consultationContext?.clientRequest} onComplaint={setComplaint} letter={letter} change={(key,value) => setLetter(prev => ({...prev,[key]:value}))} carried={consultationContext?.reports} /> : <>
+          {useLetter ? <LetterEditor busy={saving} patientId={patientId} complaint={complaint} clientRequest={consultationContext?.clientRequest} onComplaint={setComplaint} letter={letter} change={(key,value) => setLetter(prev => ({...prev,[key]:value}))} carried={consultationContext?.reports} /> : <>
           <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label">转介原因 *</label>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>

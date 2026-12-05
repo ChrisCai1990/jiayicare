@@ -8,3 +8,10 @@
 .letter-read { white-space:pre-wrap; overflow-wrap:anywhere; }
 .letter-read p,.letter-read ol { margin:5px 0; }
 .expert-reply-block { margin:12px 0; }
+
+.consultation-attachments fieldset { margin:10px 0; min-width:0; border:1px solid #d7e5de; border-radius:8px; padding:10px; }
+.consultation-paste { border:1px dashed #659880; background:#f4f8f6; border-radius:6px; padding:12px; margin-bottom:8px; cursor:text; }
+.consultation-paste:focus { outline:2px solid #20664a; }
+.consultation-attachments input { max-width:100%; }
+.consultation-attachments small { display:block; color:#546c60; }
+.consultation-attachments button { max-width:100%; overflow-wrap:anywhere; }

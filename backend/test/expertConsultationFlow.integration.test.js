@@ -169,6 +169,14 @@ test('paid single consultation runs from customer request through booked schedul
     await structuredReferral.save();
     const structuredCase = await Case.create({ orderId:oid(), tenantId, patientId, managerId, advisorId, referralId:structuredReferral._id, type:'single', status:'expert', members:[{staffId:expertStaffId,expertId}] });
     caseId = structuredCase._id;
+    const attachment = { key: 'consultations/' + caseId + '/a81349ba-8a53-4204-8a50-597ca220c613.png', name: '截图.png' };
+    const letterWithImage = { ...letterBody, clinicalLetter: { ...letterBody.clinicalLetter, attachments: [attachment] } };
+    assert.ok((await prepareLetter(letterWithImage, patientId, oid())).error);
+    assert.deepEqual((await prepareLetter(letterWithImage, patientId, caseId)).value.attachments, [attachment]);
+    await step('correspondence',expertStaffId,{content:'请补一张截图'});
+    const imageRequest = (await Case.findById(caseId)).correspondence[0]._id;
+    assert.equal((await step('correspondence',advisorId,{requestId:imageRequest,attachments:[attachment]})).statusCode,200);
+    assert.deepEqual((await Case.findById(caseId).lean()).correspondence[0].answers[0].attachments,[attachment]);
     const request = { opinion:'评估意见', nextStep:'处理建议', reviewMode:'not_needed', reviewNote:'已说明随访条件' };
     assert.equal((await step('reply',expertStaffId,request)).statusCode,400);
     const qa = preparedLetter.value.questions.map(question => ({question,answer:'针对'+question+'的答复'}));

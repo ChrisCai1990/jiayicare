@@ -59,7 +59,7 @@ const schema = new Schema({
     expertStaffId: { type: Schema.Types.ObjectId, ref: 'Admin', required: true },
     expertName: String, question: String, requestedAt: Date,
     answers: [{ actorId: Schema.Types.ObjectId, actorName: String, content: String, at: Date, referralVersion: Number,
-      reports: [{ _id: false, reportId: Schema.Types.ObjectId, title: String, checkDate: String }] }],
+      attachments: [require('../utils/consultationAttachments').schema], reports: [{ _id: false, reportId: Schema.Types.ObjectId, title: String, checkDate: String }] }],
   }],
   meetingUrl: { type: String, default: '' },
   reconciliation: { type: String, default: '' },

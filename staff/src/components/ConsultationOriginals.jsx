@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { API_ORIGIN, staffAPI } from '../api'
 import { isPdfReportFile } from '../utils/reportFileType'
 
-function PdfPages({ src, onError }) {
+export function PdfPages({ src, onError }) {
   const canvas = useRef(null)
   const [doc, setDoc] = useState(null)
   const [page, setPage] = useState(1)

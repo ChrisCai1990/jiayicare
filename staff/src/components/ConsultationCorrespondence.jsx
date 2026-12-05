@@ -1,6 +1,7 @@
 import { consultationMaterialLabel } from '../utils/consultationMaterialLabel'
 import React, { useEffect, useState } from 'react'
 import { staffAPI } from '../api'
+import ConsultationAttachments from './ConsultationAttachments'
 import ConsultationOriginals from './ConsultationOriginals'
 
 function ReportPicker({ caseId, selected, onChange }) {
@@ -46,18 +47,19 @@ function AnswerReport({ attachment, report, caseId }) {
   </div>
 }
 const time = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : ''
-export default function ConsultationCorrespondence({ consultation, advisor = false, reports = [], selections = {}, onSelect, busy = false, drafts = {}, onDraft, onReply, returnDrafts = {}, onReturnDraft, onReturn }) {
+export default function ConsultationCorrespondence({ consultation, advisor = false, reports = [], attachments = {}, onAttachments, selections = {}, onSelect, busy = false, drafts = {}, onDraft, onReply, returnDrafts = {}, onReturnDraft, onReturn }) {
   if (!consultation) return null
   return <section className="consultation-disclosures" style={{ fontSize: 16, lineHeight: 1.8, overflowWrap: 'anywhere' }}>
     {!!consultation.correspondence?.length && <h4>补充资料与沟通记录</h4>}
     {consultation.correspondence?.map(item => <div key={item._id} style={{ border: '1px solid #DDE8E1', padding: 16, borderRadius: 10, marginBottom: 12 }}>
       <b>{item.expertName || '专家'} · {item.answers?.length ? '已回复' : '待健康顾问回复'}</b><small style={{ display: 'block' }}>{time(item.requestedAt)}</small>
       <p style={{ whiteSpace: 'pre-wrap' }}>{item.question}</p>
-      {item.answers?.map(answer => <div key={answer._id} style={{ background: '#F0F7F3', padding: 12, marginTop: 8 }}><b>{answer.actorName || '健康顾问'} · {time(answer.at)}</b>{answer.content && <p style={{ whiteSpace: 'pre-wrap' }}>{answer.content}</p>}{answer.reports?.map(attachment => <AnswerReport key={attachment.reportId} attachment={attachment} caseId={consultation._id} report={reports.find(report => report._id === attachment.reportId)} />)}</div>)}
+      {item.answers?.map(answer => <div key={answer._id} style={{ background: '#F0F7F3', padding: 12, marginTop: 8 }}><b>{answer.actorName || '健康顾问'} · {time(answer.at)}</b>{answer.content && <p style={{ whiteSpace: 'pre-wrap' }}>{answer.content}</p>}<ConsultationAttachments items={answer.attachments} />{answer.reports?.map(attachment => <AnswerReport key={attachment.reportId} attachment={attachment} caseId={consultation._id} report={reports.find(report => report._id === attachment.reportId)} />)}</div>)}
       {advisor && consultation.status === 'expert' && <div>
         <ReportPicker key={consultation.correspondence.reduce((count, request) => count + (request.answers?.length || 0), 0)} caseId={consultation._id} selected={selections[item._id] || []} onChange={ids => onSelect(item._id, ids)} />
+        <ConsultationAttachments items={attachments[item._id]} disabled={busy} onChange={files => onAttachments(item._id,files)} />
         <label>补充说明（选填）<textarea className="form-input" rows={4} style={{ width: '100%', fontSize: 16 }} value={drafts[item._id] || ''} onChange={e => onDraft(item._id, e.target.value)} placeholder="可补充说明，或告知专家资料准备进度" /></label>
-        <button className="btn btn-primary" disabled={busy || (!selections[item._id]?.length && !drafts[item._id]?.trim())} onClick={() => onReply(item._id, drafts[item._id], selections[item._id] || [])}>回复专家并留档</button>
+        <button className="btn btn-primary" disabled={busy || (!attachments[item._id]?.length && !selections[item._id]?.length && !drafts[item._id]?.trim())} onClick={() => onReply(item._id, drafts[item._id], selections[item._id] || [], attachments[item._id] || [])}>回复专家并留档</button>
       </div>}
     </div>)}
     {consultation.members?.filter(member => member.repliedAt || member.opinion).map((member, index) => <div key={index} style={{ background: '#F0F7F3', padding: 16, marginTop: 12 }}>

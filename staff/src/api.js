@@ -148,6 +148,18 @@ export const staffAPI = {
   expertConsultationExperts: () => req('/expert-consultations/staff/experts'),
   expertConsultationCaseExperts: id => req(`/expert-consultations/staff/${id}/experts`),
   expertConsultationSupplementOptions: id => req(`/expert-consultations/staff/${id}/supplement-options`),
+  uploadConsultationAttachment: (caseId,file) => {
+    const body = new FormData()
+    body.append('file',file)
+    return req(`/expert-consultations/staff/${caseId}/attachments`, {method:'POST',body})
+  },
+  async consultationAttachmentBlob(key) {
+    const [,caseId,filename] = key.split('/')
+    const response = await fetch(`${BASE}/expert-consultations/staff/${encodeURIComponent(caseId)}/attachments/${encodeURIComponent(filename)}`,
+      {headers:{Authorization:'Bearer '+getToken()}})
+    if (!response.ok) throw new Error('无法读取本次转介附件，请重新打开或刷新页面')
+    return response.blob()
+  },
   expertConsultationMaterials: id => req(`/expert-consultations/staff/${id}/materials`),
   expertConsultationReferrals: id => req(`/expert-consultations/staff/${id}/referrals`),
   expertConsultationReferralDetail: id => req(`/expert-consultations/staff/${id}/referral-detail`),
